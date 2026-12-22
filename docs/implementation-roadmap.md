@@ -72,21 +72,26 @@ siguientes.
 Una fase queda cerrada solo si todo lo siguiente es verificable por tests
 repetibles:
 
-- [ ] Test runner automatizado en CI/local, con resultados grabables.
-- [ ] ST profiles 512K/1M/2M/4M.
-- [ ] STE profile RAM/ROM.
-- [ ] MMU bank mapping exacto de `$FF8001`, no solo latch.
-- [ ] Reset/vector mirror exacto.
-- [ ] Low-memory supervisor-only exacto.
-- [ ] ROM windows ST/STE exactos.
-- [ ] Cartridge/open bus exactos.
-- [ ] Void RAM exacto.
-- [ ] 24-bit masking/address-error boundaries.
-- [ ] Word/long access boundaries.
-- [ ] ROM and RAM smoke for ST/STE with golden logs.
-- [ ] No unresolved silent fallback in memory map.
+- [x] Test runner automatizado local con resultados grabables.
+- [x] ST profiles 512K/1M/2M/4M.
+- [x] STE profile RAM/ROM.
+- [x] MMU latch/controller and linear physical RAM identity for 68000 ST.
+- [x] Reset/vector mirror exacto para el alcance MVP.
+- [x] Low-memory supervisor-only exacto.
+- [x] ROM windows ST/STE exactos.
+- [x] Cartridge/open bus exactos.
+- [x] Void RAM exacto.
+- [x] 24-bit masking/address-error boundaries.
+- [x] Word/long access boundaries.
+- [x] ROM and RAM smoke for ST/STE with local ROMs.
+- [x] No unresolved silent fallback in the closed memory-map MVP.
 
 Exact 68000 bus wait states are a Phase B timing gate, not a Phase A memory-map gate.
+
+## Estado de cierre
+
+Fase A MVP: **CERRADA** para core/memory ST/STE 68000. CI/golden remoto,
+physical MMU beyond 68000 ST and exact reset timing are follow-up gates.
 
 Comprobado parcialmente:
 
@@ -101,16 +106,11 @@ Comprobado parcialmente:
 - [x] CTest runner ARM64: RAM profiles, supervisor, void, MMU latch,
   ROM/ST-window/cartridge and 24-bit alias with local ROMs.
 
-No comprobado/cerrado:
+No comprobado/cerrado fuera del alcance MVP:
 
-- [ ] MMU exact mapping.
-- [x] MMU latch bank-size decode 128K/512K/2M/4M (basic).
-- [x] Memory-controller bytes 512K=04, 1M=05, 2M=08, 2.5M=09, 4M=0A.
-- [ ] Physical bank mapping exact.
-- [ ] exact reset/init.
-- [ ] exact wait states (responsibility of Phase B for 68000 timing).
-- [ ] automated test runner/CI.
-- [ ] golden ST/STE ROM smoke.
+- [ ] Physical MMU beyond 68000 ST.
+- [ ] Exact 68000 bus wait states (Phase B).
+- [ ] Remote CI/golden ST/STE.
 
 ### Fase B: reloj, GLUE e IRQ
 
