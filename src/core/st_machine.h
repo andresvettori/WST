@@ -49,6 +49,8 @@ private:
     mutable unsigned glueLine_ = 0;
     mutable bool hblPending_ = false;
     mutable bool vblPending_ = false;
+    mutable unsigned hblInterruptCycles_ = 0;
+    mutable unsigned vblInterruptCycles_ = 0;
     mutable std::set<moira::u32> loggedReads_;
     mutable std::set<moira::u32> loggedWrites_;
     mutable unsigned loggedMmioReadCount_ = 0;

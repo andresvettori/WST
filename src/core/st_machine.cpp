@@ -76,12 +76,19 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         while (glueCycleAccumulator_ >= kCyclesPerPalLine) {
             glueCycleAccumulator_ -= kCyclesPerPalLine;
             hblPending_ = true;
+            hblInterruptCycles_ = 64;
             ++glueLine_;
             if (glueLine_ >= 313) {
                 glueLine_ = 0;
                 vblPending_ = true;
+                vblInterruptCycles_ = 64;
             }
         }
+
+        if (hblInterruptCycles_ > 0) --hblInterruptCycles_;
+        if (vblInterruptCycles_ > 0) --vblInterruptCycles_;
+        hblPending_ = hblInterruptCycles_ > 0;
+        vblPending_ = vblInterruptCycles_ > 0;
 
         if (mfp_.interruptPending()) {
             setIPL(6);
@@ -92,9 +99,6 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         } else {
             setIPL(0);
         }
-
-        hblPending_ = false;
-        vblPending_ = false;
     }
     return executed;
 }

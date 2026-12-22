@@ -72,3 +72,9 @@ Se agregaron offsets STE de Shifter/hscroll y shells de:
 - YM2149 $FF8800-$FF8802.
 
 Son registros y estado inicial, no synthesis, DMA samples ni timing raster.
+
+## GLUE interrupt pulses
+
+HBL/VBL se mantienen activos durante pulsos cortos entre instrucciones para
+que Moira pueda ver IPL 2/4 en el limite de ejecucion. Esto es provisional:
+acknowledgement/vector GLUE y duracion 1:1 aun no estan implementados.
