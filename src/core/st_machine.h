@@ -12,6 +12,7 @@
 #include "atari_shifter.h"
 #include "atari_acia.h"
 #include "atari_dma_fdc.h"
+#include "atari_ste_audio.h"
 
 namespace wst {
 
@@ -42,6 +43,8 @@ private:
     mutable AtariShifter shifter_;
     mutable AtariAcia acia_;
     mutable AtariDmaFdc dmaFdc_;
+    mutable AtariSteAudio steAudio_;
+    mutable AtariYm2149 ym2149_;
     mutable std::uint64_t glueCycleAccumulator_ = 0;
     mutable unsigned glueLine_ = 0;
     mutable bool hblPending_ = false;

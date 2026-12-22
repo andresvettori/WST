@@ -24,6 +24,9 @@ private:
     std::uint8_t lineOffset_ = 0;
     std::uint8_t sync_ = 0;
     std::uint8_t mode_ = 0;
+    std::uint8_t lineOffsetSte_ = 0;
+    std::uint8_t hscroll_ = 0;
+    std::uint8_t vscroll_ = 0;
 };
 
 } // namespace wst

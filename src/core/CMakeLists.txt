@@ -4,6 +4,7 @@ add_library(wst_core STATIC
     atari_shifter.cpp
     atari_acia.cpp
     atari_dma_fdc.cpp
+    atari_ste_audio.cpp
 )
 
 target_include_directories(wst_core

@@ -57,6 +57,8 @@ void StMachine::reset() {
     shifter_.reset();
     acia_.reset();
     dmaFdc_.reset();
+    steAudio_.reset();
+    ym2149_.reset();
     Moira::reset();
 }
 
@@ -127,6 +129,8 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     if (dmaFdc_.handles(addr)) {
         return dmaFdc_.read(addr);
     }
+    if (steAudio_.handles(addr)) return steAudio_.read(addr);
+    if (ym2149_.handles(addr)) return ym2149_.read(addr);
     if (shifter_.handlesRead(addr)) {
         return shifter_.read(addr);
     }
@@ -194,6 +198,8 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
         dmaFdc_.write(addr, val);
         return;
     }
+    if (steAudio_.handles(addr)) { steAudio_.write(addr, val); return; }
+    if (ym2149_.handles(addr)) { ym2149_.write(addr, val); return; }
     if (shifter_.handlesWrite(addr)) {
         shifter_.write(addr, val);
         return;

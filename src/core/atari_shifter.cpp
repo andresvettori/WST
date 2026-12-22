@@ -8,6 +8,7 @@ void AtariShifter::reset() {
     lineOffset_ = 0;
     sync_ = 0;
     mode_ = 0;
+    lineOffsetSte_ = hscroll_ = vscroll_ = 0;
 }
 
 bool AtariShifter::handlesRead(std::uint32_t address) const {
@@ -32,7 +33,10 @@ std::uint8_t AtariShifter::read(std::uint32_t address) const {
     case 0xFF820D: return baseLow_;
     case 0xFF820A: return sync_;
     case 0xFF820F: return lineOffset_;
+    case 0xFF820E: return lineOffsetSte_;
     case 0xFF8260: return mode_;
+    case 0xFF8264: return hscroll_;
+    case 0xFF8265: return hscroll_;
     default: return 0;
     }
 }
@@ -51,7 +55,10 @@ void AtariShifter::write(std::uint32_t address, std::uint8_t value) {
     case 0xFF820D: baseLow_ = value; break;
     case 0xFF820A: sync_ = value; break;
     case 0xFF820F: lineOffset_ = value; break;
+    case 0xFF820E: lineOffsetSte_ = value; break;
     case 0xFF8260: mode_ = value & 3; break;
+    case 0xFF8264: hscroll_ = value & 0x0F; break;
+    case 0xFF8265: hscroll_ = value & 0x0F; break;
     default: break;
     }
 }

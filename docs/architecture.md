@@ -63,3 +63,12 @@ Se agregaron respuestas iniciales para:
 Estas capas son shells de arranque, no emulacion WD1772/floppy ni IKBD.
 El smoke 30K STE muestra hardware adicional que no estaba cubierto:
 I/O STE extendido, DMA sound, top I/O y mappings $FF8xxx/$FFFExx.
+
+## Shifter STE y audio shells
+
+Se agregaron offsets STE de Shifter/hscroll y shells de:
+
+- DMA sound $FF8900-$FF8943.
+- YM2149 $FF8800-$FF8802.
+
+Son registros y estado inicial, no synthesis, DMA samples ni timing raster.
