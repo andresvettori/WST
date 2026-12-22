@@ -73,6 +73,8 @@ El submodulo debe estar limpio.
 - Rama: `arm64-msvc-move16`
 - Commit publicado: `e6ef67fabfcde791f562936f723499a05797e844`
 - `.gitmodules` del padre apunta al fork.
+- Pull request upstream: https://github.com/dirkwhoffmann/Moira/pull/68
+- Estado al abrirlo: `OPEN`, `MERGEABLE`.
 
 Para actualizar una clonacion:
 
