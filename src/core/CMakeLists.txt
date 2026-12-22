@@ -1,5 +1,7 @@
 add_library(wst_core STATIC
     st_machine.cpp
+    atari_mfp.cpp
+    atari_shifter.cpp
 )
 
 target_include_directories(wst_core

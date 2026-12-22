@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "Moira.h"
+#include "atari_mfp.h"
+#include "atari_shifter.h"
 
 namespace wst {
 
@@ -31,6 +33,8 @@ private:
     std::vector<std::uint8_t> ram_;
     std::vector<std::uint8_t> rom_;
     std::vector<std::uint8_t> ports_;
+    mutable AtariMfp mfp_;
+    mutable AtariShifter shifter_;
     mutable std::set<moira::u32> loggedReads_;
     mutable std::set<moira::u32> loggedWrites_;
     mutable unsigned loggedMmioReadCount_ = 0;

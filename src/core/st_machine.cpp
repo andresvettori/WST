@@ -46,6 +46,8 @@ void StMachine::reset() {
         throw std::runtime_error("ROM is not loaded or is too small");
     }
 
+    mfp_.reset();
+    shifter_.reset();
     Moira::reset();
 }
 
@@ -53,6 +55,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
         execute();
+        setIPL(mfp_.interruptPending() ? 6 : 0);
     }
     return executed;
 }
@@ -70,6 +73,13 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     }
     if (addr >= kRomBase && addr - kRomBase < rom_.size()) {
         return rom_[addr - kRomBase];
+    }
+
+    if (mfp_.handles(addr)) {
+        return mfp_.read(addr);
+    }
+    if (shifter_.handlesRead(addr)) {
+        return shifter_.read(addr);
     }
 
     if (addr >= kPortsBase && addr <= kPortsEnd) {
@@ -117,6 +127,15 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
     if (addr >= kRomBase && addr - kRomBase < rom_.size()) {
         logUnmapped(addr, true);
         throw moira::BusError(addr);
+    }
+
+    if (mfp_.handles(addr)) {
+        mfp_.write(addr, val);
+        return;
+    }
+    if (shifter_.handlesWrite(addr)) {
+        shifter_.write(addr, val);
+        return;
     }
 
     if (addr >= kPortsBase && addr <= kPortsEnd) {
