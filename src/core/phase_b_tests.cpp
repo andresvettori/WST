@@ -21,6 +21,10 @@ int main() {
     machine.write8(0xFFFA23, 0x01);
     machine.mfpTick(100000);
     REQUIRE(machine.mfpInterruptPending());
+    moira::u8 vector = 0;
+    REQUIRE(machine.readIrqVector(6, &vector) == moira::IrqMode::USER);
+    REQUIRE(!machine.mfpInterruptPending());
+    REQUIRE(vector != 0);
 
     std::puts("PASS phase B");
     return 0;

@@ -122,6 +122,7 @@ Estado inicial: scheduler PAL básico verificable con CTest
 - [ ] HBL/VBL/DE timing real;
 - [ ] MFP timers/IRQ completos;
 - [ ] interrupt acknowledge/STOP wake;
+- [ ] STOP/wake test requires a valid ROM/reset CPU fixture.
 - [ ] frame golden.
 
 1. Cronometro PAL/NTSC.
