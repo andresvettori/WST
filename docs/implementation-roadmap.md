@@ -214,6 +214,8 @@ No anadir otro periferico. Implementar:
 2. Explicit ST vs STE profiles.
 3. 24-bit mask in every CPU bus access.
 4. ROM/RAM/void regions and BusError with logs.
+   Estado: MFP level6 IRQ vector integrated as USER; STE 30K smoke unchanged,
+   so next work is interrupt scheduling/wake, not more MMIO shells.
 5. Real Moira clock delta and instruction cycle budget.
 6. GLUE HBL/VBL events generated from a shared CPU cycle counter.
 7. MFP interrupt delegate and acknowledge.

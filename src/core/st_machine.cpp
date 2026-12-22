@@ -140,6 +140,14 @@ void StMachine::didJumpToVector(int nr, moira::u32 addr) {
                 static_cast<unsigned>(getPC() & 0xFFFFFF));
 }
 
+moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) const {
+    if (level == 6) {
+        *vector = const_cast<AtariMfp&>(mfp_).acknowledgeVector();
+        return moira::IrqMode::USER;
+    }
+    return moira::IrqMode::AUTO;
+}
+
 moira::u8 StMachine::read8(moira::u32 addr) const {
     addr &= kAddressSpaceMask;
     switch (classifyAddress(addr)) {

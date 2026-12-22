@@ -34,6 +34,7 @@ public:
     void write32(moira::u32 addr, moira::u32 val) const override;
     void willInterrupt(moira::u8 level) override;
     void didJumpToVector(int nr, moira::u32 addr) override;
+    moira::IrqMode readIrqVector(moira::u8 level, moira::u8 *vector) const override;
 
 private:
     enum class AddressRegion {

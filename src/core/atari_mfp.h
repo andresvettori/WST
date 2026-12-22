@@ -17,6 +17,7 @@ public:
     void tick(std::uint64_t cpuCycles);
     bool interruptPending() const;
     void acknowledge();
+    std::uint8_t acknowledgeVector();
 
 private:
     std::array<std::uint8_t, 24> registers_{};

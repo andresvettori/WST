@@ -69,6 +69,28 @@ void AtariMfp::acknowledge() {
     registers_[6] = 0;
 }
 
+std::uint8_t AtariMfp::acknowledgeVector() {
+    const std::uint16_t pendingA = static_cast<std::uint16_t>(registers_[5]) << 8;
+    const std::uint16_t pendingB = registers_[6];
+    const std::uint16_t pending = pendingA | pendingB;
+    int channel = -1;
+    for (int candidate = 15; candidate >= 0; --candidate) {
+        if (pending & (1u << candidate)) {
+            channel = candidate;
+            break;
+        }
+    }
+    if (channel < 0) return 24;
+    if (channel < 8) registers_[6] &= static_cast<std::uint8_t>(~(1u << channel));
+    else registers_[5] &= static_cast<std::uint8_t>(~(1u << (channel - 8)));
+    const std::uint8_t vr = registers_[11];
+    if (vr & 0x08) {
+        if (channel >= 8) registers_[7] |= static_cast<std::uint8_t>(1u << (channel - 8));
+        else registers_[8] |= static_cast<std::uint8_t>(1u << channel);
+    }
+    return static_cast<std::uint8_t>((vr & 0xF0) | (channel & 0x0F));
+}
+
 void AtariMfp::timerUnderflow(unsigned timer) {
     timerCounter_[timer] = timerReload_[timer];
     constexpr std::uint8_t channels[4] = {13, 8, 5, 4};
