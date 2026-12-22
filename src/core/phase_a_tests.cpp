@@ -60,6 +60,8 @@ int main(int argc, char** argv) {
         romMachine.reset();
         REQUIRE(romMachine.read8(0x420) == 0x75);
         REQUIRE(romMachine.read8(0x424) == romMachine.mmuLatch());
+        REQUIRE(romMachine.read16(0x420) == 0x7520);
+        REQUIRE(romMachine.read32(0x420) == 0x752019F3);
         REQUIRE(romMachine.read8(0) == romMachine.read8(0x1000000));
         const bool ste = std::string(argv[i]).find("256k") != std::string::npos;
         REQUIRE(romMachine.read8(ste ? 0xE00000 : 0xFC0000) != 0);
