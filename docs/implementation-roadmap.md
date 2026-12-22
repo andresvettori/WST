@@ -96,6 +96,8 @@ Comprobado parcialmente:
 - [x] Low-memory supervisor smoke.
 - [x] 24-bit alias smoke.
 - [x] BusError outside decode smoke.
+- [x] CTest runner ARM64: RAM profiles, supervisor, void, MMU latch,
+  ROM/ST-window/cartridge and 24-bit alias with local ROMs.
 
 No comprobado/cerrado:
 
