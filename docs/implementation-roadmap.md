@@ -117,6 +117,7 @@ No comprobado/cerrado fuera del alcance MVP:
 Estado inicial: scheduler PAL básico verificable con CTest
 (`313 HBL`, `1 VBL` por frame). No cerrar hasta:
 
+- [x] MFP Timer C underflow + IER/IMR pending gate.
 - [ ] ciclos CPU reales 1:1;
 - [ ] HBL/VBL/DE timing real;
 - [ ] MFP timers/IRQ completos;

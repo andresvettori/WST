@@ -30,6 +30,8 @@ public:
     std::uint8_t mmuLatch() const { return mmuLatch_; }
     int busWaitCycles(moira::u32 address, moira::u32 size) const;
     void advanceGlueCycles(std::uint64_t cycles);
+    void mfpTick(std::uint64_t cpuCycles) { mfp_.tick(cpuCycles); }
+    bool mfpInterruptPending() const { return mfp_.interruptPending(); }
     std::uint64_t hblCount() const { return hblCount_; }
     std::uint64_t vblCount() const { return vblCount_; }
     std::uint64_t executeInstructions(std::uint64_t count);

@@ -15,6 +15,13 @@ int main() {
     REQUIRE(machine.hblCount() == 626);
     REQUIRE(machine.vblCount() == 2);
 
+    machine.write8(0xFFFA09, 0x20);
+    machine.write8(0xFFFA15, 0x20);
+    machine.write8(0xFFFA1D, 0x10);
+    machine.write8(0xFFFA23, 0x01);
+    machine.mfpTick(100000);
+    REQUIRE(machine.mfpInterruptPending());
+
     std::puts("PASS phase B");
     return 0;
 }
