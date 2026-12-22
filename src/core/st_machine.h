@@ -10,6 +10,8 @@
 #include "Moira.h"
 #include "atari_mfp.h"
 #include "atari_shifter.h"
+#include "atari_acia.h"
+#include "atari_dma_fdc.h"
 
 namespace wst {
 
@@ -38,6 +40,8 @@ private:
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;
     mutable AtariShifter shifter_;
+    mutable AtariAcia acia_;
+    mutable AtariDmaFdc dmaFdc_;
     mutable std::uint64_t glueCycleAccumulator_ = 0;
     mutable unsigned glueLine_ = 0;
     mutable bool hblPending_ = false;

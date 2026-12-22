@@ -52,3 +52,14 @@ aproximado de lineas. Smoke ARM64 con EmuTOS 192K UK alcanza rutas nuevas:
 
 Esto no es boot confirmado ni timing 1:1. Los proxima perifericos prioritarios
 son ACIA/IKBD y DMA/FDC, seguidos por IRQ vector/acknowledge mas fiel.
+
+## ACIA/DMA-FDC shells
+
+Se agregaron respuestas iniciales para:
+
+- ACIA 6850 keyboard/MIDI status TDRE y controles basicos.
+- DMA/FDC status, sector count y registros de direccion/modo.
+
+Estas capas son shells de arranque, no emulacion WD1772/floppy ni IKBD.
+El smoke 30K STE muestra hardware adicional que no estaba cubierto:
+I/O STE extendido, DMA sound, top I/O y mappings $FF8xxx/$FFFExx.

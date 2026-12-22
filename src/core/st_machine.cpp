@@ -55,6 +55,8 @@ void StMachine::reset() {
 
     mfp_.reset();
     shifter_.reset();
+    acia_.reset();
+    dmaFdc_.reset();
     Moira::reset();
 }
 
@@ -119,6 +121,12 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     if (mfp_.handles(addr)) {
         return mfp_.read(addr);
     }
+    if (acia_.handles(addr)) {
+        return acia_.read(addr);
+    }
+    if (dmaFdc_.handles(addr)) {
+        return dmaFdc_.read(addr);
+    }
     if (shifter_.handlesRead(addr)) {
         return shifter_.read(addr);
     }
@@ -176,6 +184,14 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
 
     if (mfp_.handles(addr)) {
         mfp_.write(addr, val);
+        return;
+    }
+    if (acia_.handles(addr)) {
+        acia_.write(addr, val);
+        return;
+    }
+    if (dmaFdc_.handles(addr)) {
+        dmaFdc_.write(addr, val);
         return;
     }
     if (shifter_.handlesWrite(addr)) {
