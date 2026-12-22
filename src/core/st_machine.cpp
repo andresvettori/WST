@@ -62,6 +62,30 @@ void StMachine::reset() {
     Moira::reset();
 }
 
+StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
+    address &= kAddressSpaceMask;
+    if (address < 8) return AddressRegion::VectorMirror;
+    if (address < 0x400000) return AddressRegion::Ram;
+    if (address >= romBase_ && address - romBase_ < rom_.size()) return AddressRegion::Rom;
+
+    if (mfp_.handles(address)) return AddressRegion::Mfp;
+    if (acia_.handles(address)) return AddressRegion::Acia;
+    if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
+    if (steAudio_.handles(address)) return AddressRegion::SteAudio;
+    if (ym2149_.handles(address)) return AddressRegion::Ym2149;
+    if (shifter_.handlesRead(address)) return AddressRegion::Shifter;
+    if ((address >= 0xFF8C00 && address <= 0xFF8FFF) ||
+        (address >= 0xFF9200 && address <= 0xFF93FF)) return AddressRegion::SteShadow;
+
+    if (isSte_ && address >= kRomBase && address < 0xFF0000) return AddressRegion::OpenBus;
+    if (address >= 0xFA0000 && address < kRomBase) return AddressRegion::Cartridge;
+    if (address >= kPortsBase && address <= kPortsEnd) return AddressRegion::GenericPorts;
+
+    if (address >= kPortsEnd + 1) return AddressRegion::BusError;
+    if (address >= 0x400000 && address < kPortsBase) return AddressRegion::Void;
+    return AddressRegion::BusError;
+}
+
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
@@ -118,60 +142,38 @@ void StMachine::didJumpToVector(int nr, moira::u32 addr) {
 
 moira::u8 StMachine::read8(moira::u32 addr) const {
     addr &= kAddressSpaceMask;
-
-    // The ST mirrors the first eight ROM bytes (reset SSP/PC) at address zero.
-    if (addr < 8 && !rom_.empty()) {
+    switch (classifyAddress(addr)) {
+    case AddressRegion::VectorMirror:
         return rom_[addr];
-    }
-
-    if (addr < ram_.size()) {
+    case AddressRegion::Ram:
+        if (addr >= ram_.size()) return 0;
         return ram_[addr];
-    }
-    if (addr >= romBase_ && addr - romBase_ < rom_.size()) {
+    case AddressRegion::Rom:
         return rom_[addr - romBase_];
-    }
-
-    // 256K ROMs are decoded at $E00000 and leave the $FC0000 ST ROM window
-    // decoded but empty; reads float/open bus rather than faulting.
-    if (isSte_ && addr >= kRomBase && addr < 0xFF0000) {
-        return 0xFF;
-    }
-
-    if (mfp_.handles(addr)) {
+    case AddressRegion::Mfp:
         return mfp_.read(addr);
-    }
-    if (acia_.handles(addr)) {
+    case AddressRegion::Acia:
         return acia_.read(addr);
-    }
-    if (dmaFdc_.handles(addr)) {
+    case AddressRegion::DmaFdc:
         return dmaFdc_.read(addr);
-    }
-    if (steAudio_.handles(addr)) return steAudio_.read(addr);
-    if (ym2149_.handles(addr)) return ym2149_.read(addr);
-    if ((addr >= 0xFF8C00 && addr <= 0xFF8FFF) ||
-        (addr >= 0xFF9200 && addr <= 0xFF93FF)) {
-        return 0;
-    }
-    if (shifter_.handlesRead(addr)) {
+    case AddressRegion::SteAudio:
+        return steAudio_.read(addr);
+    case AddressRegion::Ym2149:
+        return ym2149_.read(addr);
+    case AddressRegion::Shifter:
         return shifter_.read(addr);
-    }
-
-    if (addr >= kPortsBase && addr <= kPortsEnd) {
+    case AddressRegion::SteShadow:
+        return 0;
+    case AddressRegion::GenericPorts:
         logMmioRead(addr);
         return ports_[addr - kPortsBase];
-    }
-
-    // Cartridge port: decoded ROM/open-bus region, reads float to FF.
-    if (addr >= 0xFA0000 && addr < kRomBase) {
+    case AddressRegion::Cartridge:
+    case AddressRegion::OpenBus:
         return 0xFF;
-    }
-
-    if (addr >= kPortsEnd + 1) {
+    case AddressRegion::Void:
         logUnmapped(addr, false);
         throw moira::BusError(addr);
-    }
-
-    if (addr >= 0x400000 && addr < kPortsBase) {
+    case AddressRegion::BusError:
         logUnmapped(addr, false);
         throw moira::BusError(addr);
     }
@@ -188,64 +190,41 @@ moira::u32 StMachine::read32(moira::u32 addr) const {
 
 void StMachine::write8(moira::u32 addr, moira::u8 val) const {
     addr &= kAddressSpaceMask;
-    if (addr < 8) {
-        logUnmapped(addr, true);
-        throw moira::BusError(addr);
-    }
-
-    if (addr < ram_.size()) {
+    switch (classifyAddress(addr)) {
+    case AddressRegion::Ram:
+        if (addr >= ram_.size()) return;
         const_cast<std::vector<std::uint8_t>&>(ram_)[addr] = val;
         return;
-    }
-
-    if (addr >= romBase_ && addr - romBase_ < rom_.size()) {
-        logUnmapped(addr, true);
-        throw moira::BusError(addr);
-    }
-
-    if (isSte_ && addr >= kRomBase && addr < 0xFF0000) {
-        return;
-    }
-
-    if (mfp_.handles(addr)) {
+    case AddressRegion::Mfp:
         mfp_.write(addr, val);
         return;
-    }
-    if (acia_.handles(addr)) {
+    case AddressRegion::Acia:
         acia_.write(addr, val);
         return;
-    }
-    if (dmaFdc_.handles(addr)) {
+    case AddressRegion::DmaFdc:
         dmaFdc_.write(addr, val);
         return;
-    }
-    if (steAudio_.handles(addr)) { steAudio_.write(addr, val); return; }
-    if (ym2149_.handles(addr)) { ym2149_.write(addr, val); return; }
-    if ((addr >= 0xFF8C00 && addr <= 0xFF8FFF) ||
-        (addr >= 0xFF9200 && addr <= 0xFF93FF)) {
+    case AddressRegion::SteAudio:
+        steAudio_.write(addr, val);
         return;
-    }
-    if (shifter_.handlesWrite(addr)) {
+    case AddressRegion::Ym2149:
+        ym2149_.write(addr, val);
+        return;
+    case AddressRegion::Shifter:
         shifter_.write(addr, val);
         return;
-    }
-
-    if (addr >= kPortsBase && addr <= kPortsEnd) {
+    case AddressRegion::SteShadow:
+    case AddressRegion::Cartridge:
+    case AddressRegion::OpenBus:
+        return;
+    case AddressRegion::GenericPorts:
         logMmioWrite(addr, val);
         const_cast<std::vector<std::uint8_t>&>(ports_)[addr - kPortsBase] = val;
         return;
-    }
-
-    if (addr >= 0xFA0000 && addr < kRomBase) {
-        return;
-    }
-
-    if (addr >= kPortsEnd + 1) {
-        logUnmapped(addr, true);
-        throw moira::BusError(addr);
-    }
-
-    if (addr >= 0x400000 && addr < kPortsBase) {
+    case AddressRegion::VectorMirror:
+    case AddressRegion::Rom:
+    case AddressRegion::Void:
+    case AddressRegion::BusError:
         logUnmapped(addr, true);
         throw moira::BusError(addr);
     }

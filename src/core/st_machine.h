@@ -36,6 +36,26 @@ public:
     void didJumpToVector(int nr, moira::u32 addr) override;
 
 private:
+    enum class AddressRegion {
+        VectorMirror,
+        Ram,
+        Rom,
+        Cartridge,
+        OpenBus,
+        Mfp,
+        Acia,
+        DmaFdc,
+        SteAudio,
+        Ym2149,
+        Shifter,
+        SteShadow,
+        GenericPorts,
+        Void,
+        BusError
+    };
+
+    AddressRegion classifyAddress(moira::u32 address) const;
+
     std::vector<std::uint8_t> ram_;
     std::vector<std::uint8_t> rom_;
     moira::u32 romBase_ = 0xFC0000;
