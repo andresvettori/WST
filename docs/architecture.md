@@ -88,3 +88,10 @@ Se ampliaron respuestas abiertas para:
 - rangos STE $FF8C00-$FF8FFF y $FF9200-$FF93FF.
 
 Esto reduce errores de direccion no mapeada, pero no demuestra boot STE.
+
+## Diagnostico de vectores
+
+El smoke STE registra jumps a vectores; las ejecuciones iniciales incluyen
+vectores 2/4/11 y probes de bus posteriores vector 2. Esto permite distinguir
+instrucciones/ROM no soportadas de bus decoders incorrectos. El loop observado
+en `$E13CA2` debe correlacionarse con IRQ/timing antes de cambiar el mapa.

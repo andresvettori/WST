@@ -110,6 +110,12 @@ void StMachine::willInterrupt(moira::u8 level) {
     setIPL(0);
 }
 
+void StMachine::didJumpToVector(int nr, moira::u32 addr) {
+    std::printf("Exception vector %d -> $%06X PC=$%06X\n",
+                nr, static_cast<unsigned>(addr & 0xFFFFFF),
+                static_cast<unsigned>(getPC() & 0xFFFFFF));
+}
+
 moira::u8 StMachine::read8(moira::u32 addr) const {
     addr &= kAddressSpaceMask;
 

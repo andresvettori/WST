@@ -33,6 +33,7 @@ public:
     void write16(moira::u32 addr, moira::u16 val) const override;
     void write32(moira::u32 addr, moira::u32 val) const override;
     void willInterrupt(moira::u8 level) override;
+    void didJumpToVector(int nr, moira::u32 addr) override;
 
 private:
     std::vector<std::uint8_t> ram_;
