@@ -38,3 +38,9 @@ use it as a reference; copied/adapted material must retain the upstream notice.
 
 Moira is included as a submodule and is MIT licensed. The upstream WST fork and
 ARM64 compatibility branch are documented in `docs/moira-arm64.md`.
+
+## ASE
+
+ASE is GPLv3 and is used only as an architecture/behavior reference unless
+and until WST separately adopts compatible code through an explicit review.
+GPLv3 ASE source is not incorporated into WST under the WST MIT license.

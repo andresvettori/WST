@@ -18,6 +18,12 @@ the Hito 1 SDL worker skeleton and a first ARM64/MSVC integration of Moira.
 - Moira: builds as an ARM64 static library; not yet connected to the worker bus.
 - EmuTOS: images are stored locally in `roms/`; ROM files are not committed.
 
+## License
+
+WST is licensed under the MIT License. See [LICENSE](LICENSE). Third-party
+dependencies and references with separate licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Quick start (Windows ARM64)
 
 Open a terminal and load the ARM64 Visual Studio environment:
