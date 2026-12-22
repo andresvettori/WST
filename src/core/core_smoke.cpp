@@ -17,12 +17,27 @@ int main(int argc, char** argv) {
             return 1;
         }
 
+        machine.reset();
+        std::printf("Reset vector mirror byte0=$%02X\n",
+                    static_cast<unsigned>(machine.read8(0)));
+        machine.write8(0x200000, 0x5A);
+        std::printf("Void RAM read=$%02X\n",
+                    static_cast<unsigned>(machine.read8(0x200000)));
+        std::printf("24-bit alias byte0=$%02X\n",
+                    static_cast<unsigned>(machine.read8(0x1000000)));
+        bool busErrorObserved = false;
+        try {
+            (void)machine.read8(0x400000);
+        } catch (const moira::BusError&) {
+            busErrorObserved = true;
+        }
+        std::printf("Unmapped bus error observed=%s\n", busErrorObserved ? "yes" : "no");
+
         std::uint64_t instructionLimit = 100;
         if (argc >= 3) {
             instructionLimit = std::strtoull(argv[2], nullptr, 10);
         }
 
-        machine.reset();
         const auto initialPc = machine.getPC();
         std::uint64_t executed = 0;
         const std::uint64_t logEvery = instructionLimit > 20 ? instructionLimit / 20 : 1;

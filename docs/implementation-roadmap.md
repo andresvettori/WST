@@ -49,6 +49,8 @@ Pasos:
 4. Implementar ROM windows, cartridge, void regions y BusError.
    Estado inicial: mapa central ST/STE implementado; `$000000-$3FFFFF`
    distingue RAM de bancos no presentes sin BusError falso.
+   Smoke validado: mirror reset, void RAM read/write, mask 24-bit y BusError
+   en `$400000`.
 5. Implementar reset vectors and reset state.
 6. Integrar Moira clock/cycles con bus wait states.
 7. Tests: reset, RAM, ROM, mirrors, void, bus-error.
