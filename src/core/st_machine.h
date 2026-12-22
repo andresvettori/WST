@@ -28,6 +28,7 @@ public:
     std::size_t ramSize() const { return ram_.size(); }
     std::size_t mmuBankSize(bool bank0) const;
     std::uint8_t mmuLatch() const { return mmuLatch_; }
+    int busWaitCycles(moira::u32 address, moira::u32 size) const;
     std::uint64_t executeInstructions(std::uint64_t count);
 
     moira::u8 read8(moira::u32 addr) const override;

@@ -132,6 +132,29 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     return AddressRegion::BusError;
 }
 
+int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
+    address &= kAddressSpaceMask;
+    switch (classifyAddress(address)) {
+    case AddressRegion::Ram:
+        return address < ram_.size() ? 0 : 0;
+    case AddressRegion::Rom:
+        return 0;
+    case AddressRegion::Mfp:
+    case AddressRegion::Acia:
+    case AddressRegion::DmaFdc:
+    case AddressRegion::SteAudio:
+    case AddressRegion::Ym2149:
+    case AddressRegion::Shifter:
+    case AddressRegion::GenericPorts:
+        return size <= 2 ? 4 : 8;
+    case AddressRegion::Void:
+    case AddressRegion::BusError:
+        return -1;
+    default:
+        return 0;
+    }
+}
+
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {

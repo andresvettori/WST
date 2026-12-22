@@ -21,7 +21,14 @@ int main(int argc, char** argv) {
     }
 
     machine.setRamSize(1024 * 1024);
+    REQUIRE(machine.mmuLatch() == 0x05);
+    machine.setRamSize(2560 * 1024);
+    REQUIRE(machine.mmuLatch() == 0x09);
+    machine.setRamSize(1024 * 1024);
     REQUIRE(machine.read8(0xFF8001) == 0x05);
+    REQUIRE(machine.busWaitCycles(0x100000, 1) == 0);
+    REQUIRE(machine.busWaitCycles(0xFF8001, 1) == 4);
+    REQUIRE(machine.busWaitCycles(0x400000, 1) == -1);
     machine.write8(0xFF8001, 0x5A);
     REQUIRE(machine.read8(0xFF8001) == 0x5A);
     REQUIRE(machine.mmuBankSize(false) == 2 * 1024 * 1024);
@@ -58,6 +65,8 @@ int main(int argc, char** argv) {
         wst::StMachine romMachine;
         REQUIRE(romMachine.loadRom(argv[i]));
         romMachine.reset();
+        REQUIRE(romMachine.busWaitCycles(
+                    std::string(argv[i]).find("256k") != std::string::npos ? 0xE00000 : 0xFC0000, 1) == 0);
         REQUIRE(romMachine.read8(0x420) == 0x75);
         REQUIRE(romMachine.read8(0x424) == romMachine.mmuLatch());
         REQUIRE(romMachine.read16(0x420) == 0x7520);
