@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(WST VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(WST_BUILD_TESTS "Build tests" ON)
+
+find_package(SDL2 CONFIG REQUIRED)
+
+add_subdirectory(third_party/moira/Moira moira-build)
+
+add_subdirectory(src/worker)
+add_subdirectory(src/stexec)

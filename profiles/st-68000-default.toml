@@ -1,0 +1,10 @@
+[machine]
+cpu = "68000"
+machine = "ST"
+ram = "1M"
+rom = "emutos"
+rom_path = "../roms/emutos-192k-1.4/etos192uk.img"
+rom_size = 196608
+
+[video]
+monitor = "PAL"
