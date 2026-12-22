@@ -58,6 +58,28 @@ Pasos:
 Entregable: smoke que lee ROM/vectors, ejecuta CPU y reporta excepciones de bus
 sin respuestas `0` silenciosas.
 
+## Auditoria de Fase A (pendiente de cierre)
+
+Estado: **No declarar completa** hasta resolver:
+
+- [ ] RAM profiles 512K/1M/2M/4M seleccionables por perfil y MMU banks.
+- [ ] Low-memory `$000008-$0007FF` supervisor-only; vectors/ROM mirror exactos.
+- [ ] Reset RAM state and ROM copy/init behavior compared to reference.
+- [ ] 256K STE ROM window and 192K ST ROM window exact.
+- [ ] Cartridge/open-bus behavior exact.
+- [ ] Bus timing/wait states and CPU word/long access boundaries.
+- [ ] Tests reproducibles per profile, not only executable smoke.
+- [ ] 24-bit address behavior and address-error cases.
+
+Comprobado:
+
+- [x] Central address-region classification.
+- [x] Reset/vector mirror `$000000-$000007`.
+- [x] 1 MB default RAM.
+- [x] Void RAM in `$000000-$3FFFFF` reads `$FF` and writes ignored.
+- [x] 24-bit alias smoke.
+- [x] BusError outside decode.
+
 ### Fase B: reloj, GLUE e IRQ
 
 1. Cronometro PAL/NTSC.

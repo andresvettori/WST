@@ -20,6 +20,7 @@ class StMachine : public moira::Moira {
 public:
     StMachine();
     void setMachine(std::uint32_t romSize);
+    void setRamSize(std::size_t ramSize);
 
     bool loadRom(const std::string& path);
 

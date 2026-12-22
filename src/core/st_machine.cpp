@@ -26,6 +26,13 @@ void StMachine::setMachine(std::uint32_t romSize) {
     romBase_ = isSte_ ? kSteRomBase : kRomBase;
 }
 
+void StMachine::setRamSize(std::size_t ramSize) {
+    if (ramSize > 4 * 1024 * 1024) {
+        throw std::runtime_error("Unsupported ST RAM size");
+    }
+    ram_.assign(ramSize, 0);
+}
+
 bool StMachine::loadRom(const std::string& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input) {
@@ -154,7 +161,7 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     case AddressRegion::VectorMirror:
         return rom_[addr];
     case AddressRegion::Ram:
-        if (addr >= ram_.size()) return 0;
+        if (addr >= ram_.size()) return 0xFF;
         return ram_[addr];
     case AddressRegion::Rom:
         return rom_[addr - romBase_];
