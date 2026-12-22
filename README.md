@@ -9,6 +9,7 @@ the Hito 1 SDL worker skeleton and a first ARM64/MSVC integration of Moira.
 - [Moira ARM64/MSVC patch and submodule recovery](docs/moira-arm64.md)
 - [ROM layout and profile selection](docs/roms.md)
 - [Architecture notes](docs/architecture.md)
+- [Implementation roadmap](docs/implementation-roadmap.md)
 - [Third-party dependencies](third_party/README.md)
 
 ## Current status

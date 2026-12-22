@@ -1,0 +1,223 @@
+# Roadmap de implementacion completa
+
+Este documento reemplaza la estrategia de shells como objetivo final. Los shells
+actuales sirven solo para diagnostico y deben eliminarse o convertirse en
+implementaciones completas. La meta es una maquina ST/STE reproducible y
+cycle-correct, no una tabla de respuestas MMIO.
+
+## 1. Criterio de terminacion
+
+Un componente no se considera completo porque "compila" o devuelve un valor.
+Debe cumplir:
+
+- decode completo de registros/direcciones;
+- comportamiento observable en CPU/perifericos;
+- timing definido;
+- IRQ/DMA/estado coherente;
+- tests con casos conocidos;
+- reset/snapshot donde aplique;
+- notas de referencias/licencias.
+
+El primer nivel de aceptacion es: EmuTOS ST/STE PAL inicia hasta escritorio
+sin errores de CPU/periferico conocidos, con video visible y entrada basica.
+
+## 2. Arquitectura requerida
+
+1. Maquina con bus 24 bits y 68000, no fallbacks abiertos.
+2. Reloj unico de CPU/perifericos.
+3. Secuencia de eventos por ciclos.
+4. Memoria con RAM banks/MMU, ROM, cartridge, void/BusError.
+5. Dispositivos por direccion exacta.
+6. IRQ con niveles y ack/vector.
+7. Host SDL separado del core.
+
+WST no debe mantener una tabla general de puertos como "implementacion
+periferica".
+
+## 3. Fases
+
+### Fase A: Core de maquina correcto
+
+Objetivo: un ST/STE minimo sin mocks que pueda ejecutar EmuTOS y fallar
+diagnosticamente.
+
+Pasos:
+
+1. Definir ROM profiles y ROM 192K/256K.
+2. Implementar mapa ST/STE/MMU completo.
+3. Implementar RAM 512K/1M/2M/4M segun perfil.
+4. Implementar ROM windows, cartridge, void regions y BusError.
+5. Implementar reset vectors and reset state.
+6. Integrar Moira clock/cycles con bus wait states.
+7. Tests: reset, RAM, ROM, mirrors, void, bus-error.
+
+Entregable: smoke que lee ROM/vectors, ejecuta CPU y reporta excepciones de bus
+sin respuestas `0` silenciosas.
+
+### Fase B: reloj, GLUE e IRQ
+
+1. Cronometro PAL/NTSC.
+2. HBL/VBL cycle schedule.
+3. GLUE HBL/VBL lines and de.
+4. IRQ levels 2/4/6.
+5. CPU acknowledge/auto vector/user vector.
+6. MFP irq line and software EOI.
+7. STOP/interrupt wake.
+8. Tests: frame 313 PAL, VBL, HBL, interrupt masks.
+
+Entregable: EmuTOS entra a handlers de interrupcion en vez de permanecer en
+loop y el smoke puede contar HBL/VBL.
+
+### Fase C: MFP68901 completo
+
+1. GPIP, AER, DDR.
+2. IERA/IERB, IPRA/IPRB, ISRA/ISRB, IMRA/IMRB.
+3. Vector register/software EOI.
+4. Timers A-D controls/data/prescalers.
+5. Timer event modes and pulse modes.
+6. USART status/control/data.
+7. GPIP inputs/edges.
+8. IRQ channel priority and ack.
+9. Tests: timer underflow, GPIP edge, MFP IRQ, register masks.
+
+Los shells `atari_mfp.*` se reemplazan por esta implementacion. No se acepta
+como completo con solo registros.
+
+### Fase D: Shifter ST/STE completo
+
+1. Addresses and register decode exact.
+2. ST palette, base registers, sync, resolution/mode.
+3. STE extra base/line offset/hscroll.
+4. PAL/NTSC 50/60 Hz timing.
+5. HBL/line access and raster palette changes.
+6. Frame latch/base/mode/offset.
+7. Low/Medium/High rendering.
+8. Framebuffer host neutral.
+9. Tests: palette, resolution, frame timing.
+
+Entregable: framebuffer 320x200/640x200/640x400 o STE equivalent emitted once
+per frame/host.
+
+### Fase E: YM2149/PSG completo
+
+1. Tone periods A/B/C.
+2. Noise period.
+3. Mixer and envelopes.
+4. Port A/B and control.
+5. 8-bit sample synthesis.
+6. Bus register protocol.
+7. Tests: period-to-frequency, envelope/noise, mixer.
+
+Entregable: audio sample stream synchronized to CPU.
+
+### Fase C2: ACIA 6850 + IKBD completo
+
+1. Status/control/data exact.
+2. Master reset.
+3. RX overrun/RDRF/TDRE/IRQ.
+4. IKBD command protocol.
+5. Keyboard/mouse/joystick packets.
+6. MIDI ACIA/clock where included.
+7. MFP GPIP ACIA line.
+8. Tests: reset, TX/RX, IKBD packets, IRQ.
+
+Los shells `atari_acia.*` se reemplazan. No se acepta keyboard absent forever.
+
+### Fase F: DMA/FDC/WD1772 completo
+
+1. DMA mode/status/address/sector count exact.
+2. WD1772 command/status/track/sector/data.
+3. Commands restore/seek/step/read/write/read address.
+4. Disk/floppy image interfaces.
+5. DMA transfers to/from RAM.
+6. IRQ/DMA completion.
+7. MFP FDC GPIP.
+8. Tests: register protocol, sector read/write, step/seek.
+
+Entregable: boot con floppy `.ST` and write/read sector.
+
+### Fase G: STE special hardware
+
+1. STE Shifter extras.
+2. DMA sound: control/mode/start/end/count/interrupt.
+3. DMA sound sample playback.
+4. Microwire? optional initial.
+5. STe DMA pads/expanded I/O.
+6. Detect EmuTOS/ROM profile.
+
+Entregable: EmuTOS STE boots and basic STE features.
+
+### Fase H: host SDL
+
+1. Window/renderer texture.
+2. framebuffer from core.
+3. integer/aspect scaling.
+4. VSync/input/audio.
+5. 1 process 1 app.
+
+### Fase I: GEMDOS/TOS execution
+
+Solo despues de boot:
+
+1. Hostfs/GEMDOS bridge.
+2. Pexec.
+3. target autoexecute.
+4. 8.3/long-name mapping.
+
+## 4. Sustitucion de mocks actuales
+
+Eliminar/tratar como temporales:
+
+- `atari_acia.*`: replace with full ACIA/IKBD.
+- `atari_dma_fdc.*`: replace with DMA/WD1772.
+- `atari_mfp.*`: shell -> full MFP.
+- `atari_shifter.*`: register shell -> full video timing.
+- generic I/O latches and unmapped `0` responses.
+- broad STE alias ranges.
+- interrupt pulses 64 cycles.
+
+No se deben conservar broad aliases como comportamiento final.
+
+## 5. Referencias permitidas
+
+- esp32ste MIT: adaptacion por componentes con notice.
+- Clock-Signal/CLK MIT: arquitectura/timing, notice.
+- G33kST MIT: referencia C#, port escrito independentemente.
+- ASE GPLv3: solo arquitectura/referencia, no copying.
+- Hatari: referencia principal donde sea necesario; license review por componente.
+
+## 6. Secuencia de ejecucion propuesta
+
+1. Bus/core/memory.
+2. GLUE/IRQ/timing.
+3. MFP.
+4. Shifter/video.
+5. ACIA/IKBD.
+6. DMA/FDC.
+7. YM/audio.
+8. STE DMA sound.
+9. SDL/GEMDOS.
+
+El bus/core y IRQ/timing deben estabilizarse antes de avanzar FDC/DMA.
+
+# Proximo paso concreto
+
+Siguiente ejecucion: **Fase A3 + Fase B: bus core correcto y diagnostico IRQ**
+
+No anadir otro periferico. Implementar:
+
+1. Read-only memory map table instead of scattered fallback.
+2. Explicit ST vs STE profiles.
+3. 24-bit mask in every CPU bus access.
+4. ROM/RAM/void regions and BusError with logs.
+5. Real Moira clock delta and instruction cycle budget.
+6. GLUE HBL/VBL events generated from a shared CPU cycle counter.
+7. MFP interrupt delegate and acknowledge.
+8. Vector diagnostics grouped and capped.
+
+Acceptance:
+
+- 30K ST/STE no produces silent broad-fallback reads.
+- HBL/VBL counts for a known PAL frame.
+- Interrupt take/return is observable.
+- EmuTOS smoke advances or reports a specific missing MMIO/memory behavior.
