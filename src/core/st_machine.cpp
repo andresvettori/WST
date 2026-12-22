@@ -18,6 +18,7 @@ constexpr unsigned kMaxMmioLogEntries = 32;
 } // namespace
 
 StMachine::StMachine() : ram_(kRamSize), ports_(kPortsEnd - kPortsBase + 1) {
+    mmuLatch_ = 0x05;
     setModel(moira::CPUModel::M68000);
 }
 
@@ -31,6 +32,14 @@ void StMachine::setRamSize(std::size_t ramSize) {
         throw std::runtime_error("Unsupported ST RAM size");
     }
     ram_.assign(ramSize, 0);
+    switch (ramSize) {
+    case 512 * 1024: mmuLatch_ = 0x04; break;
+    case 1024 * 1024: mmuLatch_ = 0x05; break;
+    case 2 * 1024 * 1024: mmuLatch_ = 0x08; break;
+    case 2560 * 1024: mmuLatch_ = 0x09; break;
+    case 4 * 1024 * 1024: mmuLatch_ = 0x0A; break;
+    default: mmuLatch_ = 0;
+    }
 }
 
 std::size_t StMachine::mmuBankSize(bool bank0) const {

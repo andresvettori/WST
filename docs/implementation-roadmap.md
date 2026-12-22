@@ -103,6 +103,7 @@ No comprobado/cerrado:
 
 - [ ] MMU exact mapping.
 - [x] MMU latch bank-size decode 128K/512K/2M/4M (basic).
+- [x] Memory-controller bytes 512K=04, 1M=05, 2M=08, 2.5M=09, 4M=0A.
 - [ ] Physical bank mapping exact.
 - [ ] exact reset/init.
 - [ ] exact wait states.

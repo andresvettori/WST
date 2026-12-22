@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     }
 
     machine.setRamSize(1024 * 1024);
+    REQUIRE(machine.read8(0xFF8001) == 0x05);
     machine.write8(0xFF8001, 0x5A);
     REQUIRE(machine.read8(0xFF8001) == 0x5A);
     REQUIRE(machine.mmuBankSize(false) == 2 * 1024 * 1024);
