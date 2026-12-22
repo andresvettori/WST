@@ -117,11 +117,24 @@ No comprobado/cerrado fuera del alcance MVP:
 Estado inicial: scheduler PAL básico verificable con CTest
 (`313 HBL`, `1 VBL` por frame). No cerrar hasta:
 
-- [x] MFP Timer C underflow + IER/IMR pending gate.
+## Estado actual de Phase B
+
+Verificado y verde:
+
+- [x] Scheduler PAL básico: 313 HBL y 1 VBL por frame.
+- [x] MFP Timer C underflow con IER/IMR pending.
+- [x] MFP level 6 acknowledge devuelve vector USER y limpia pending.
+- [x] CTest Phase B pasa junto con CTest Phase A.
+
+Pendiente para cerrar Phase B:
+
 - [ ] ciclos CPU reales 1:1;
-- [ ] HBL/VBL/DE timing real;
-- [ ] MFP timers/IRQ completos;
-- [ ] interrupt acknowledge/STOP wake;
+- [ ] HBL/VBL/DE timing real y frame golden;
+- [ ] MFP timers A-D completos: prescalers, pulse/event modes;
+- [ ] GPIP, IERA/IERB, IPRA/IPRB, ISRA/ISRB, IMRA/IMRB completos;
+- [ ] HBL/VBL/ MFP interrupt acknowledge/vector exactos;
+- [ ] STOP/wake con fixture ROM/reset válido;
+- [ ] IRQ priority/masking and STOP wake integrated;
 - [ ] STOP/wake test requires a valid ROM/reset CPU fixture.
 - [ ] frame golden.
 
