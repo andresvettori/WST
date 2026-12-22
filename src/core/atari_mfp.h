@@ -16,6 +16,7 @@ public:
     void write(std::uint32_t address, std::uint8_t value);
     void tick(std::uint64_t cpuCycles);
     bool interruptPending() const;
+    void acknowledge();
 
 private:
     std::array<std::uint8_t, 24> registers_{};

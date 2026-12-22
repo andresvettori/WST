@@ -78,3 +78,13 @@ Son registros y estado inicial, no synthesis, DMA samples ni timing raster.
 HBL/VBL se mantienen activos durante pulsos cortos entre instrucciones para
 que Moira pueda ver IPL 2/4 en el limite de ejecucion. Esto es provisional:
 acknowledgement/vector GLUE y duracion 1:1 aun no estan implementados.
+
+## STE alias bus expansion
+
+Se ampliaron respuestas abiertas para:
+
+- ACIA aliases $FFFC00-$FFFC3F.
+- DMA density $FF860E/$FF860F.
+- rangos STE $FF8C00-$FF8FFF y $FF9200-$FF93FF.
+
+Esto reduce errores de direccion no mapeada, pero no demuestra boot STE.

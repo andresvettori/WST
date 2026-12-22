@@ -103,6 +103,13 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     return executed;
 }
 
+void StMachine::willInterrupt(moira::u8 level) {
+    if (level == 6) {
+        mfp_.acknowledge();
+    }
+    setIPL(0);
+}
+
 moira::u8 StMachine::read8(moira::u32 addr) const {
     addr &= kAddressSpaceMask;
 
@@ -135,6 +142,10 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     }
     if (steAudio_.handles(addr)) return steAudio_.read(addr);
     if (ym2149_.handles(addr)) return ym2149_.read(addr);
+    if ((addr >= 0xFF8C00 && addr <= 0xFF8FFF) ||
+        (addr >= 0xFF9200 && addr <= 0xFF93FF)) {
+        return 0;
+    }
     if (shifter_.handlesRead(addr)) {
         return shifter_.read(addr);
     }
@@ -204,6 +215,10 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
     }
     if (steAudio_.handles(addr)) { steAudio_.write(addr, val); return; }
     if (ym2149_.handles(addr)) { ym2149_.write(addr, val); return; }
+    if ((addr >= 0xFF8C00 && addr <= 0xFF8FFF) ||
+        (addr >= 0xFF9200 && addr <= 0xFF93FF)) {
+        return;
+    }
     if (shifter_.handlesWrite(addr)) {
         shifter_.write(addr, val);
         return;

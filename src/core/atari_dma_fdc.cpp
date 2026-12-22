@@ -8,7 +8,8 @@ void AtariDmaFdc::reset() {
 }
 
 bool AtariDmaFdc::handles(std::uint32_t address) const {
-    return address >= 0xFF8604 && address <= 0xFF860D;
+    return (address >= 0xFF8604 && address <= 0xFF860D) ||
+           address == 0xFF860E || address == 0xFF860F;
 }
 
 std::uint8_t AtariDmaFdc::read(std::uint32_t address) const {

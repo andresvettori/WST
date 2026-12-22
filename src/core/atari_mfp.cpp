@@ -64,6 +64,11 @@ bool AtariMfp::interruptPending() const {
     return false;
 }
 
+void AtariMfp::acknowledge() {
+    registers_[5] = 0;
+    registers_[6] = 0;
+}
+
 void AtariMfp::timerUnderflow(unsigned timer) {
     timerCounter_[timer] = timerReload_[timer];
     constexpr std::uint8_t channels[4] = {13, 8, 5, 4};
