@@ -41,6 +41,9 @@ periferica".
 Objetivo: un ST/STE minimo sin mocks que pueda ejecutar EmuTOS y fallar
 diagnosticamente.
 
+No se ejecuta Fase B hasta que el gate de 100% de esta sección esté verde.
+Un smoke manual no cuenta como closure.
+
 Pasos:
 
 1. Definir ROM profiles y ROM 192K/256K.
@@ -60,25 +63,47 @@ sin respuestas `0` silenciosas.
 
 ## Auditoria de Fase A (MVP cerrado)
 
-Comprobado:
+Estado: **NO COMPLETA / NO AUTORIZADA PARA FASE B**. La auditoría anterior
+mezcló smoke manual con closure. No es base suficiente para construir fases
+siguientes.
+
+### Gate obligatorio de 100%
+
+Una fase queda cerrada solo si todo lo siguiente es verificable por tests
+repetibles:
+
+- [ ] Test runner automatizado en CI/local, con resultados grabables.
+- [ ] ST profiles 512K/1M/2M/4M.
+- [ ] STE profile RAM/ROM.
+- [ ] MMU bank mapping exacto de `$FF8001`, no solo latch.
+- [ ] Reset/vector mirror exacto.
+- [ ] Low-memory supervisor-only exacto.
+- [ ] ROM windows ST/STE exactos.
+- [ ] Cartridge/open bus exactos.
+- [ ] Void RAM exacto.
+- [ ] 24-bit masking/address-error boundaries.
+- [ ] Word/long access boundaries.
+- [ ] Bus wait-state policy definida y testeada.
+- [ ] ROM and RAM smoke for ST/STE with golden logs.
+- [ ] No unresolved silent fallback in memory map.
+
+Comprobado parcialmente:
 
 - [x] Clasificacion central de regiones ST/STE.
-- [x] Reset/vector mirror `$000000-$000007`.
-- [x] RAM configurables 512K/1M/2M/4M via API.
-- [x] Void RAM in `$000000-$3FFFFF` reads `$FF` and writes ignored.
-- [x] Low-memory `$000008-$0007FF` supervisor-only en el bus.
-- [x] Latch MMU `$FF8001` accesible.
-- [x] ROM 192K `$FC0000` / 256K `$E00000`, cartridge open bus y ST window.
+- [x] Reset/vector mirror smoke `$000000-$000007`.
+- [x] RAM configurables via API.
+- [x] Void RAM read `$FF` and writes ignored smoke.
+- [x] Low-memory supervisor smoke.
 - [x] 24-bit alias smoke.
-- [x] BusError outside decode.
-- [x] Smoke reproducible ST/STE for core map.
+- [x] BusError outside decode smoke.
 
-Pendiente explicitamente para Phase B (no parte de A MVP):
+No comprobado/cerrado:
 
-- [ ] MMU banks/cycle mapping exacto por latch.
-- [ ] Reset/init RAM/ROM copy exacto con supervisor and address-error.
-- [ ] Wait states 1:1 and CPU word/long access boundaries.
-- [ ] Tests automatizados en runner, no solo executable smoke.
+- [ ] MMU exact mapping.
+- [ ] exact reset/init.
+- [ ] exact wait states.
+- [ ] automated test runner/CI.
+- [ ] golden ST/STE ROM smoke.
 
 ### Fase B: reloj, GLUE e IRQ
 
