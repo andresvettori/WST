@@ -62,6 +62,7 @@ private:
     std::vector<std::uint8_t> rom_;
     moira::u32 romBase_ = 0xFC0000;
     bool isSte_ = false;
+    mutable std::uint8_t mmuLatch_ = 0;
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;
     mutable AtariShifter shifter_;

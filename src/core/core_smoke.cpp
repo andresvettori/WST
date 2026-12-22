@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <string>
 
 int main(int argc, char** argv) {
     if (argc < 2) {
@@ -17,7 +18,37 @@ int main(int argc, char** argv) {
             return 1;
         }
 
+        machine.setRamSize(512 * 1024);
+        std::printf("512K RAM boundary=$%02X void=$%02X\n",
+                    static_cast<unsigned>(machine.read8(512 * 1024 - 1)),
+                    static_cast<unsigned>(machine.read8(512 * 1024)));
+        machine.setRamSize(1024 * 1024);
+        machine.setRamSize(2 * 1024 * 1024);
+        std::printf("2M RAM boundary=$%02X\n",
+                    static_cast<unsigned>(machine.read8(2 * 1024 * 1024 - 1)));
+        machine.setRamSize(4 * 1024 * 1024);
+        std::printf("4M RAM boundary=$%02X\n",
+                    static_cast<unsigned>(machine.read8(4 * 1024 * 1024 - 1)));
+        machine.setRamSize(1024 * 1024);
         machine.reset();
+        machine.write8(0xFF8001, 0x5A);
+        std::printf("MMU latch=$%02X\n",
+                    static_cast<unsigned>(machine.read8(0xFF8001)));
+        bool lowMemoryBusError = false;
+        machine.setSR(0);
+        try {
+            (void)machine.read8(0x100);
+        } catch (const moira::BusError&) {
+            lowMemoryBusError = true;
+        }
+        machine.setSR(0x2000);
+        std::printf("Low-memory user bus error=%s supervisor byte=$%02X\n",
+                    lowMemoryBusError ? "yes" : "no",
+                    static_cast<unsigned>(machine.read8(0x100)));
+        const bool steRom = std::string(argv[1]).find("256k") != std::string::npos;
+        std::printf("ROM window byte=$%02X cartridge=$%02X\n",
+                    static_cast<unsigned>(machine.read8(steRom ? 0xE00000 : 0xFC0000)),
+                    static_cast<unsigned>(machine.read8(0xFA0000)));
         std::printf("Reset vector mirror byte0=$%02X\n",
                     static_cast<unsigned>(machine.read8(0)));
         machine.write8(0x200000, 0x5A);

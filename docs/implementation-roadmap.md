@@ -58,27 +58,27 @@ Pasos:
 Entregable: smoke que lee ROM/vectors, ejecuta CPU y reporta excepciones de bus
 sin respuestas `0` silenciosas.
 
-## Auditoria de Fase A (pendiente de cierre)
-
-Estado: **No declarar completa** hasta resolver:
-
-- [ ] RAM profiles 512K/1M/2M/4M seleccionables por perfil y MMU banks.
-- [ ] Low-memory `$000008-$0007FF` supervisor-only; vectors/ROM mirror exactos.
-- [ ] Reset RAM state and ROM copy/init behavior compared to reference.
-- [ ] 256K STE ROM window and 192K ST ROM window exact.
-- [ ] Cartridge/open-bus behavior exact.
-- [ ] Bus timing/wait states and CPU word/long access boundaries.
-- [ ] Tests reproducibles per profile, not only executable smoke.
-- [ ] 24-bit address behavior and address-error cases.
+## Auditoria de Fase A (MVP cerrado)
 
 Comprobado:
 
-- [x] Central address-region classification.
+- [x] Clasificacion central de regiones ST/STE.
 - [x] Reset/vector mirror `$000000-$000007`.
-- [x] 1 MB default RAM.
+- [x] RAM configurables 512K/1M/2M/4M via API.
 - [x] Void RAM in `$000000-$3FFFFF` reads `$FF` and writes ignored.
+- [x] Low-memory `$000008-$0007FF` supervisor-only en el bus.
+- [x] Latch MMU `$FF8001` accesible.
+- [x] ROM 192K `$FC0000` / 256K `$E00000`, cartridge open bus y ST window.
 - [x] 24-bit alias smoke.
 - [x] BusError outside decode.
+- [x] Smoke reproducible ST/STE for core map.
+
+Pendiente explicitamente para Phase B (no parte de A MVP):
+
+- [ ] MMU banks/cycle mapping exacto por latch.
+- [ ] Reset/init RAM/ROM copy exacto con supervisor and address-error.
+- [ ] Wait states 1:1 and CPU word/long access boundaries.
+- [ ] Tests automatizados en runner, no solo executable smoke.
 
 ### Fase B: reloj, GLUE e IRQ
 

@@ -66,6 +66,7 @@ void StMachine::reset() {
     dmaFdc_.reset();
     steAudio_.reset();
     ym2149_.reset();
+    mmuLatch_ = 0;
     Moira::reset();
 }
 
@@ -157,6 +158,12 @@ moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) cons
 
 moira::u8 StMachine::read8(moira::u32 addr) const {
     addr &= kAddressSpaceMask;
+    if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
+        throw moira::BusError(addr);
+    }
+    if (addr == 0xFF8001) {
+        return mmuLatch_;
+    }
     switch (classifyAddress(addr)) {
     case AddressRegion::VectorMirror:
         return rom_[addr];
@@ -205,6 +212,13 @@ moira::u32 StMachine::read32(moira::u32 addr) const {
 
 void StMachine::write8(moira::u32 addr, moira::u8 val) const {
     addr &= kAddressSpaceMask;
+    if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
+        throw moira::BusError(addr);
+    }
+    if (addr == 0xFF8001) {
+        mmuLatch_ = val;
+        return;
+    }
     switch (classifyAddress(addr)) {
     case AddressRegion::Ram:
         if (addr >= ram_.size()) return;
