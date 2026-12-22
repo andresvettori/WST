@@ -3,6 +3,12 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
+build/
+
+# Local ROM distributions are kept outside Git. Keep only the directory README.
+roms/*
+!roms/README.md
+
 # dotenv files
 .env
 
