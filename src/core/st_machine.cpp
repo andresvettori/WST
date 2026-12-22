@@ -1,5 +1,6 @@
 #include "st_machine.h"
 
+#include <algorithm>
 #include <fstream>
 #include <stdexcept>
 
@@ -85,7 +86,25 @@ void StMachine::reset() {
     dmaFdc_.reset();
     steAudio_.reset();
     ym2149_.reset();
-    mmuLatch_ = 0;
+    mmuLatch_ = ram_.size() == 512 * 1024 ? 0x04 :
+                 ram_.size() == 1024 * 1024 ? 0x05 :
+                 ram_.size() == 2 * 1024 * 1024 ? 0x08 :
+                 ram_.size() == 2560 * 1024 ? 0x09 :
+                 ram_.size() == 4 * 1024 * 1024 ? 0x0A : 0;
+    std::fill(ram_.begin(), ram_.end(), 0);
+    if (ram_.size() > 0x430) {
+        const auto put32 = [this](std::size_t address, moira::u32 value) {
+            ram_[address] = static_cast<std::uint8_t>(value >> 24);
+            ram_[address + 1] = static_cast<std::uint8_t>(value >> 16);
+            ram_[address + 2] = static_cast<std::uint8_t>(value >> 8);
+            ram_[address + 3] = static_cast<std::uint8_t>(value);
+        };
+        put32(0x420, 0x752019F3);
+        put32(0x424, 0x237698AA);
+        ram_[0x424] = mmuLatch_;
+        put32(0x428, 0x5555AAAA);
+        put32(0x42E, static_cast<moira::u32>(ram_.size()));
+    }
     Moira::reset();
 }
 

@@ -83,14 +83,16 @@ repetibles:
 - [ ] Void RAM exacto.
 - [ ] 24-bit masking/address-error boundaries.
 - [ ] Word/long access boundaries.
-- [ ] Bus wait-state policy definida y testeada.
 - [ ] ROM and RAM smoke for ST/STE with golden logs.
 - [ ] No unresolved silent fallback in memory map.
+
+Exact 68000 bus wait states are a Phase B timing gate, not a Phase A memory-map gate.
 
 Comprobado parcialmente:
 
 - [x] Clasificacion central de regiones ST/STE.
 - [x] Reset/vector mirror smoke `$000000-$000007`.
+- [x] Reset variables MEMVALID/PHYSTOP/MMU controller smoke.
 - [x] RAM configurables via API.
 - [x] Void RAM read `$FF` and writes ignored smoke.
 - [x] Low-memory supervisor smoke.
@@ -106,7 +108,7 @@ No comprobado/cerrado:
 - [x] Memory-controller bytes 512K=04, 1M=05, 2M=08, 2.5M=09, 4M=0A.
 - [ ] Physical bank mapping exact.
 - [ ] exact reset/init.
-- [ ] exact wait states.
+- [ ] exact wait states (responsibility of Phase B for 68000 timing).
 - [ ] automated test runner/CI.
 - [ ] golden ST/STE ROM smoke.
 
