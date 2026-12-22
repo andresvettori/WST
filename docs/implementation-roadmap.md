@@ -114,6 +114,15 @@ No comprobado/cerrado fuera del alcance MVP:
 
 ### Fase B: reloj, GLUE e IRQ
 
+Estado inicial: scheduler PAL básico verificable con CTest
+(`313 HBL`, `1 VBL` por frame). No cerrar hasta:
+
+- [ ] ciclos CPU reales 1:1;
+- [ ] HBL/VBL/DE timing real;
+- [ ] MFP timers/IRQ completos;
+- [ ] interrupt acknowledge/STOP wake;
+- [ ] frame golden.
+
 1. Cronometro PAL/NTSC.
 2. HBL/VBL cycle schedule.
 3. GLUE HBL/VBL lines and de.

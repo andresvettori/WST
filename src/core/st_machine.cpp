@@ -86,6 +86,11 @@ void StMachine::reset() {
     dmaFdc_.reset();
     steAudio_.reset();
     ym2149_.reset();
+    glueCycleAccumulator_ = 0;
+    glueLine_ = 0;
+    hblPending_ = vblPending_ = false;
+    hblInterruptCycles_ = vblInterruptCycles_ = 0;
+    hblCount_ = vblCount_ = 0;
     mmuLatch_ = ram_.size() == 512 * 1024 ? 0x04 :
                  ram_.size() == 1024 * 1024 ? 0x05 :
                  ram_.size() == 2 * 1024 * 1024 ? 0x08 :
@@ -163,20 +168,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         const auto elapsed = getClock() - clockBefore;
         const auto cpuCycles = elapsed > 0 ? static_cast<std::uint64_t>(elapsed) : 0;
         mfp_.tick(cpuCycles);
-        glueCycleAccumulator_ += cpuCycles;
-
-        constexpr std::uint64_t kCyclesPerPalLine = 512;
-        while (glueCycleAccumulator_ >= kCyclesPerPalLine) {
-            glueCycleAccumulator_ -= kCyclesPerPalLine;
-            hblPending_ = true;
-            hblInterruptCycles_ = 64;
-            ++glueLine_;
-            if (glueLine_ >= 313) {
-                glueLine_ = 0;
-                vblPending_ = true;
-                vblInterruptCycles_ = 64;
-            }
-        }
+        advanceGlueCycles(cpuCycles);
 
         if (hblInterruptCycles_ > 0) --hblInterruptCycles_;
         if (vblInterruptCycles_ > 0) --vblInterruptCycles_;
@@ -194,6 +186,24 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         }
     }
     return executed;
+}
+
+void StMachine::advanceGlueCycles(std::uint64_t cycles) {
+    glueCycleAccumulator_ += cycles;
+    constexpr std::uint64_t kCyclesPerPalLine = 512;
+    while (glueCycleAccumulator_ >= kCyclesPerPalLine) {
+        glueCycleAccumulator_ -= kCyclesPerPalLine;
+        hblPending_ = true;
+        hblInterruptCycles_ = 64;
+        ++hblCount_;
+        ++glueLine_;
+        if (glueLine_ >= 313) {
+            glueLine_ = 0;
+            vblPending_ = true;
+            vblInterruptCycles_ = 64;
+            ++vblCount_;
+        }
+    }
 }
 
 void StMachine::willInterrupt(moira::u8 level) {

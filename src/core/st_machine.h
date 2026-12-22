@@ -29,6 +29,9 @@ public:
     std::size_t mmuBankSize(bool bank0) const;
     std::uint8_t mmuLatch() const { return mmuLatch_; }
     int busWaitCycles(moira::u32 address, moira::u32 size) const;
+    void advanceGlueCycles(std::uint64_t cycles);
+    std::uint64_t hblCount() const { return hblCount_; }
+    std::uint64_t vblCount() const { return vblCount_; }
     std::uint64_t executeInstructions(std::uint64_t count);
 
     moira::u8 read8(moira::u32 addr) const override;
@@ -80,6 +83,8 @@ private:
     mutable bool vblPending_ = false;
     mutable unsigned hblInterruptCycles_ = 0;
     mutable unsigned vblInterruptCycles_ = 0;
+    mutable std::uint64_t hblCount_ = 0;
+    mutable std::uint64_t vblCount_ = 0;
     mutable std::set<moira::u32> loggedReads_;
     mutable std::set<moira::u32> loggedWrites_;
     mutable unsigned loggedMmioReadCount_ = 0;
