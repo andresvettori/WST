@@ -44,10 +44,8 @@ namespace con una macro ARM64 del compilador.
 - Commit padre que agrega el parche:
   `04d22db`.
 
-El commit `e6ef67f` existe en el submodulo local y esta registrado por el padre,
-pero no se confirmo publicado en `origin`/Moira. Por tanto, un checkout limpio
-puede no poder resolverlo hasta que se publique en un fork/remoto o se cambie
-la estrategia de pins.
+El commit `e6ef67f` esta publicado en el fork
+https://github.com/andresvettori/Moira en la rama `arm64-msvc-move16`.
 
 ## Estado del submodulo
 
@@ -69,17 +67,19 @@ e6ef67fabfcde791f562936f723499a05797e844
 
 El submodulo debe estar limpio.
 
-## Ruta recomendada a largo plazo
+## Ruta publicada
 
-1. Crear o usar un fork de Moira.
-2. Subir `e6ef67f` y sus ancestros necesarios al fork.
-3. Actualizar `.gitmodules` para apuntar al fork o, si el commit es aceptado upstream,
-   mantener el remoto oficial.
-4. Verificar con `git submodule update --init --recursive`.
-5. Mantener el patch portable hasta que el fix forme parte del upstream o fork usado.
+- Fork: https://github.com/andresvettori/Moira
+- Rama: `arm64-msvc-move16`
+- Commit publicado: `e6ef67fabfcde791f562936f723499a05797e844`
+- `.gitmodules` del padre apunta al fork.
 
-Hasta que el commit exista en el remoto, no confiar en que
-`git clone --recurse-submodules` pueda recuperar el pin padre.
+Para actualizar una clonacion:
+
+```powershell
+git submodule sync --recursive
+git submodule update --init --recursive
+```
 
 ## Recuperacion con el parche portable
 

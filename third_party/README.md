@@ -9,6 +9,6 @@ For ARM64/MSVC setup, submodule pinning and patch recovery, see:
 - [docs/moira-arm64.md](../docs/moira-arm64.md)
 - [patches/moira-arm64-msvc.patch](../patches/moira-arm64-msvc.patch)
 
-The parent repository currently records a local Moira compatibility commit that
-must be published to a fork/remotes or replaced by an upstream/patched pin before
-normal clean clones can be guaranteed to resolve it.
+Moira is configured to use the published fork at
+https://github.com/andresvettori/Moira. The patch branch is
+`arm64-msvc-move16`.
