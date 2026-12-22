@@ -38,6 +38,10 @@ private:
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;
     mutable AtariShifter shifter_;
+    mutable std::uint64_t glueCycleAccumulator_ = 0;
+    mutable unsigned glueLine_ = 0;
+    mutable bool hblPending_ = false;
+    mutable bool vblPending_ = false;
     mutable std::set<moira::u32> loggedReads_;
     mutable std::set<moira::u32> loggedWrites_;
     mutable unsigned loggedMmioReadCount_ = 0;

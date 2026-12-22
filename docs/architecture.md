@@ -39,3 +39,16 @@ Limitaciones actuales:
   de hardware STE (DMA sound, Shifter STE, DMA pads, NVRAM/RTC segun perfil).
 - STE no debe considerarse compatible de forma completa hasta cubrir esas areas
   y validar contra EmuTOS/programas STE.
+
+## Smoke timing 68000 + GLUE/MFP
+
+Una primera integracion del reloj de Moira alimenta MFP y un scheduler PAL
+aproximado de lineas. Smoke ARM64 con EmuTOS 192K UK alcanza rutas nuevas:
+
+- ST supera el bucle inicial de `$FC019C`;
+- ST llega alrededor de `$FC602C` y despues espera en `$FCD042`;
+- STE supera `$E001A4` y puede llegar a rutas cercanas a `$E13BE6`.
+- Los siguientes MMIO observados incluyen DMA/FDC `$FF860F` y ACIA `$FFFCxx`.
+
+Esto no es boot confirmado ni timing 1:1. Los proxima perifericos prioritarios
+son ACIA/IKBD y DMA/FDC, seguidos por IRQ vector/acknowledge mas fiel.

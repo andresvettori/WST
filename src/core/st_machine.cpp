@@ -61,8 +61,36 @@ void StMachine::reset() {
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
+        const auto clockBefore = getClock();
         execute();
-        setIPL(mfp_.interruptPending() ? 6 : 0);
+        const auto elapsed = getClock() - clockBefore;
+        const auto cpuCycles = elapsed > 0 ? static_cast<std::uint64_t>(elapsed) : 0;
+        mfp_.tick(cpuCycles);
+        glueCycleAccumulator_ += cpuCycles;
+
+        constexpr std::uint64_t kCyclesPerPalLine = 512;
+        while (glueCycleAccumulator_ >= kCyclesPerPalLine) {
+            glueCycleAccumulator_ -= kCyclesPerPalLine;
+            hblPending_ = true;
+            ++glueLine_;
+            if (glueLine_ >= 313) {
+                glueLine_ = 0;
+                vblPending_ = true;
+            }
+        }
+
+        if (mfp_.interruptPending()) {
+            setIPL(6);
+        } else if (vblPending_) {
+            setIPL(4);
+        } else if (hblPending_) {
+            setIPL(2);
+        } else {
+            setIPL(0);
+        }
+
+        hblPending_ = false;
+        vblPending_ = false;
     }
     return executed;
 }
