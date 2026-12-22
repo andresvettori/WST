@@ -9,6 +9,7 @@ namespace {
 
 constexpr std::size_t kRamSize = 1024 * 1024;
 constexpr moira::u32 kRomBase = 0xFC0000;
+constexpr moira::u32 kSteRomBase = 0xE00000;
 constexpr moira::u32 kPortsBase = 0xFF8000;
 constexpr moira::u32 kPortsEnd = 0xFFFEFF;
 constexpr moira::u32 kAddressSpaceMask = 0xFFFFFF;
@@ -18,6 +19,11 @@ constexpr unsigned kMaxMmioLogEntries = 32;
 
 StMachine::StMachine() : ram_(kRamSize), ports_(kPortsEnd - kPortsBase + 1) {
     setModel(moira::CPUModel::M68000);
+}
+
+void StMachine::setMachine(std::uint32_t romSize) {
+    isSte_ = romSize >= 256 * 1024;
+    romBase_ = isSte_ ? kSteRomBase : kRomBase;
 }
 
 bool StMachine::loadRom(const std::string& path) {
@@ -38,6 +44,7 @@ bool StMachine::loadRom(const std::string& path) {
         return false;
     }
 
+    setMachine(static_cast<std::uint32_t>(rom_.size()));
     return true;
 }
 
@@ -71,8 +78,14 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     if (addr < ram_.size()) {
         return ram_[addr];
     }
-    if (addr >= kRomBase && addr - kRomBase < rom_.size()) {
-        return rom_[addr - kRomBase];
+    if (addr >= romBase_ && addr - romBase_ < rom_.size()) {
+        return rom_[addr - romBase_];
+    }
+
+    // 256K ROMs are decoded at $E00000 and leave the $FC0000 ST ROM window
+    // decoded but empty; reads float/open bus rather than faulting.
+    if (isSte_ && addr >= kRomBase && addr < 0xFF0000) {
+        return 0xFF;
     }
 
     if (mfp_.handles(addr)) {
@@ -124,9 +137,13 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
         return;
     }
 
-    if (addr >= kRomBase && addr - kRomBase < rom_.size()) {
+    if (addr >= romBase_ && addr - romBase_ < rom_.size()) {
         logUnmapped(addr, true);
         throw moira::BusError(addr);
+    }
+
+    if (isSte_ && addr >= kRomBase && addr < 0xFF0000) {
+        return;
     }
 
     if (mfp_.handles(addr)) {

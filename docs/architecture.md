@@ -28,3 +28,14 @@ Limitaciones actuales:
 - ASE fue usado como referencia arquitectonica; su licencia GPLv3 no autoriza copiar
   codigo a WST sin revisar compatibilidad/licencia. WST debe implementar el bus
   independientemente y documentar fuentes de referencia.
+
+## Compatibilidad inicial ST/STE
+
+- ST 192K EmuTOS se mapea en `$FC0000`.
+- STE 256K EmuTOS se mapea en `$E00000`.
+- La ventana ST `$FC0000-$FEFFFF` queda decodificada como abierta en perfiles 256K.
+- La seleccion de base ROM se deriva del tamano cargado.
+- El perfil STE inicial usa `etos256uk.img` y aun no incluye el conjunto completo
+  de hardware STE (DMA sound, Shifter STE, DMA pads, NVRAM/RTC segun perfil).
+- STE no debe considerarse compatible de forma completa hasta cubrir esas areas
+  y validar contra EmuTOS/programas STE.

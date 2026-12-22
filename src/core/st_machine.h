@@ -16,6 +16,7 @@ namespace wst {
 class StMachine : public moira::Moira {
 public:
     StMachine();
+    void setMachine(std::uint32_t romSize);
 
     bool loadRom(const std::string& path);
 
@@ -32,6 +33,8 @@ public:
 private:
     std::vector<std::uint8_t> ram_;
     std::vector<std::uint8_t> rom_;
+    moira::u32 romBase_ = 0xFC0000;
+    bool isSte_ = false;
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;
     mutable AtariShifter shifter_;
