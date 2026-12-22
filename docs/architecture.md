@@ -4,3 +4,27 @@
 - `worker` owns one SDL host, one emulated machine and one native window.
 - Core CPU/chipset code will be isolated from SDL and from host filesystem code.
 - The emulator CPU produces an Atari framebuffer; SDL uploads it once per frame.
+
+## Hito 2A: bus ST minimo
+
+El adaptador `StMachine` usa Moira 68000 y mantiene:
+
+- 1 MB de RAM ST.
+- ROM 192K EmuTOS mapeada en `$FC0000`.
+- espejo de los primeros 8 bytes de ROM en `$000000-$000007`.
+- puerto de cartucho `$FA0000-$FBFFFF` como ROM abierta (`$FF`).
+- puerto I/O `$FF8000-$FFFEFF` como latch de 32 KB.
+- `BusError` para regiones no decodificadas/minimo top I/O.
+
+El smoke `wst_core_smoke` carga una ROM, resetea Moira y ejecuta instrucciones.
+Registra PC/opcode y las primeras accesos MMIO/regiones no mapeadas.
+
+Limitaciones actuales:
+
+- I/O no implementa Shifter/MFP/Glue/MMU/ACIA; el rango I/O es solo un latch.
+- No hay wait states ni timing de periféricos.
+- El bucle observable puede ser STOP/WAIT o una ruta de chipset no implementado;
+  no se considera boot funcional todavía.
+- ASE fue usado como referencia arquitectonica; su licencia GPLv3 no autoriza copiar
+  codigo a WST sin revisar compatibilidad/licencia. WST debe implementar el bus
+  independientemente y documentar fuentes de referencia.

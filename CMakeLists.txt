@@ -12,5 +12,6 @@ find_package(SDL2 CONFIG REQUIRED)
 
 add_subdirectory(third_party/moira/Moira moira-build)
 
+add_subdirectory(src/core)
 add_subdirectory(src/worker)
 add_subdirectory(src/stexec)

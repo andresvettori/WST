@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "Moira.h"
+
+namespace wst {
+
+class StMachine : public moira::Moira {
+public:
+    StMachine();
+
+    bool loadRom(const std::string& path);
+
+    void reset();
+    std::uint64_t executeInstructions(std::uint64_t count);
+
+    moira::u8 read8(moira::u32 addr) const override;
+    moira::u16 read16(moira::u32 addr) const override;
+    moira::u32 read32(moira::u32 addr) const override;
+    void write8(moira::u32 addr, moira::u8 val) const override;
+    void write16(moira::u32 addr, moira::u16 val) const override;
+    void write32(moira::u32 addr, moira::u32 val) const override;
+
+private:
+    std::vector<std::uint8_t> ram_;
+    std::vector<std::uint8_t> rom_;
+    std::vector<std::uint8_t> ports_;
+    mutable std::set<moira::u32> loggedReads_;
+    mutable std::set<moira::u32> loggedWrites_;
+    mutable unsigned loggedMmioReadCount_ = 0;
+    mutable unsigned loggedMmioWriteCount_ = 0;
+
+    void logMmioRead(moira::u32 addr) const;
+    void logMmioWrite(moira::u32 addr, moira::u8 val) const;
+    void logUnmapped(moira::u32 addr, bool write) const;
+};
+
+} // namespace wst
