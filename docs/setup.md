@@ -1,0 +1,186 @@
+# Configuracion y compilacion
+
+Este documento describe el entorno usado para el primer esqueleto ARM64 de WST.
+Las rutas de Visual Studio Build Tools estan fijadas actualmente en
+`CMakePresets.json`; si la instalacion se encuentra en otro directorio o nivel de
+parche, actualizar el preset.
+
+## Requisitos
+
+- Windows 10/11 en ARM64 o con herramientas ARM64 disponibles.
+- Visual Studio 2022 Build Tools o IDE con:
+  - Desktop development with C++.
+  - MSVC x86/x64 and ARM64 build tools.
+  - Windows SDK.
+  - CMake tools for Windows.
+  - Ninja.
+- vcpkg integrado en Visual Studio o disponible localmente.
+- Git con soporte de submodulos.
+
+Rutas usadas por este repositorio en el entorno actual:
+
+```text
+Visual Studio: C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools
+ARM64 cl:      C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207\bin\Hostarm64\arm64\cl.exe
+ARM64 link:    C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207\bin\Hostarm64\arm64\link.exe
+CMake:         C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe
+Ninja:         C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe
+vcpkg:         C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg
+vcvarsarm64:   C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsarm64.bat
+```
+
+Las rutas pueden variar por edition, install location y patch de MSVC.
+
+## Inicializar el repositorio
+
+```powershell
+cd C:\Projects\Me\WST
+git submodule sync --recursive
+git submodule update --init --recursive
+```
+
+El submodulo de Moira requiere atencion especial. El padre apunta actualmente a
+`e6ef67fabfcde791f562936f723499a05797e844`, un commit creado localmente en el
+submodulo y que todavia no se confirmo publicado en el remoto usado por el padre.
+Consultar [moira-arm64.md](moira-arm64.md) antes de `submodule update` en una clonacion
+nueva.
+
+## Cargar el entorno ARM64
+
+Usar `vcvarsarm64.bat` en `cmd.exe`; no basta con abrir el shell actual de PowerShell
+si no contiene las variables y rutas generadas por el script:
+
+```cmd
+call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsarm64.bat"
+where cl
+where cmake
+where ninja
+where vcpkg
+```
+
+Se debe verificar que `cl` y `link` sean `Hostarm64\arm64`, no `Hostx64\x64`.
+
+## Configurar CMake
+
+Desde el entorno ARM64:
+
+```cmd
+cd /d C:\Projects\Me\WST
+"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" --preset windows-msvc-debug
+```
+
+Para Release:
+
+```cmd
+cmake --preset windows-msvc-release
+```
+
+El preset usa:
+
+- `generator: Ninja`.
+- target triplet vcpkg `arm64-windows`.
+- toolchain de la instalacion Visual Studio indicada.
+- compilador/linker ARM64 explicitados.
+- build directory `build/windows-msvc-debug` o
+  `build/windows-msvc-release`.
+
+La primera configuracion puede descargar/compilar SDL2 y tardar varios minutos.
+Los paquetes quedan registrados en el directorio de build.
+
+## Compilar
+
+```cmd
+cd /d C:\Projects\Me\WST
+cmake --build build\windows-msvc-debug --parallel
+```
+
+Targets principales:
+
+```cmd
+cmake --build build\windows-msvc-debug --target moira --parallel
+cmake --build build\windows-msvc-debug --target worker --parallel
+cmake --build build\windows-msvc-debug --target stexec --parallel
+```
+
+Salida actual:
+
+```text
+build\windows-msvc-debug\src\worker\worker.exe
+build\windows-msvc-debug\src\stexec\stexec.exe
+build\windows-msvc-debug\moira-build\moira.lib
+```
+
+## Verificar arquitectura
+
+```cmd
+dumpbin /headers build\windows-msvc-debug\src\worker\worker.exe | findstr /i "machine"
+dumpbin /headers build\windows-msvc-debug\src\stexec\stexec.exe | findstr /i "machine"
+dumpbin /headers build\windows-msvc-debug\moira-build\moira.lib | findstr /i "machine"
+```
+
+Los ejecutables deben informar `AA64 machine (ARM64)`.
+
+## vcpkg y baseline
+
+`vcpkg.json` declara SDL2 y un `builtin-baseline` de vcpkg:
+
+```text
+3af1d1e60af2b2abf55760538cd607829029b07a
+```
+
+Este baseline fue seleccionado por el snapshot instalado. Si se cambia o actualiza
+vcpkg, resolver la baseline compatible antes de asumir reproducibilidad.
+
+Para inspeccionar SDL2:
+
+```cmd
+vcpkg list
+vcpkg version
+```
+
+## Ajustar herramientas de otra instalacion
+
+Si Visual Studio/MSVC esta en otra ubicacion:
+
+1. Buscar `vcvarsarm64.bat`, CMake, Ninja y vcpkg.
+2. Cambiar las cuatro rutas relevantes en `CMakePresets.json`:
+   - `CMAKE_TOOLCHAIN_FILE`.
+   - `CMAKE_MAKE_PROGRAM`.
+   - `CMAKE_CXX_COMPILER`.
+   - `CMAKE_LINKER`.
+3. Eliminar el build dir y reconfigurar para evitar cacheado de un toolchain anterior.
+4. Verificar que el triplet permanezca `arm64-windows`.
+
+Ejemplo de limpieza:
+
+```cmd
+cmake -E remove_directory build\windows-msvc-debug
+cmake --preset windows-msvc-debug
+```
+
+## Problemas comunes
+
+### CMake genera /machine:x64
+
+Causas tipicas:
+
+- `vcvarsarm64.bat` no fue cargado.
+- CMake conserva un `CMAKE_CXX_COMPILER`/`CMAKE_LINKER` x64 en el cache.
+- El preset no se usa o hay otro build directory.
+
+Verificar `CMakeCache.txt` y eliminar el build dir.
+
+### Library machine type ARM64 conflicts con target machine type x64
+
+No mezclar SDL2 ARM64 con un linker/compilador x64 ni Windows SDK libs x64.
+El target triplet y el entorno deben ser ARM64 de punta a punta.
+
+### vcpkg exige builtin-baseline
+
+Agregar o actualizar `builtin-baseline` en `vcpkg.json` con un baseline valido para
+la instalacion de vcpkg usada.
+
+### Ninja no encontrado
+
+Verificar `CMAKE_MAKE_PROGRAM` y, si Ninja no existe en esa ruta, buscarlo en la
+instalacion de Visual Studio o agregar su directorio al entorno.
