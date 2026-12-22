@@ -23,6 +23,11 @@ int main(int argc, char** argv) {
     machine.setRamSize(1024 * 1024);
     machine.write8(0xFF8001, 0x5A);
     REQUIRE(machine.read8(0xFF8001) == 0x5A);
+    REQUIRE(machine.mmuBankSize(false) == 2 * 1024 * 1024);
+    REQUIRE(machine.mmuBankSize(true) == 2 * 1024 * 1024);
+    machine.write8(0xFF8001, 0x05);
+    REQUIRE(machine.mmuBankSize(false) == 512 * 1024);
+    REQUIRE(machine.mmuBankSize(true) == 512 * 1024);
 
     machine.setSR(0);
     bool lowMemoryFault = false;

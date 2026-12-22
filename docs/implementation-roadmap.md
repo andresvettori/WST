@@ -102,6 +102,8 @@ Comprobado parcialmente:
 No comprobado/cerrado:
 
 - [ ] MMU exact mapping.
+- [x] MMU latch bank-size decode 128K/512K/2M/4M (basic).
+- [ ] Physical bank mapping exact.
 - [ ] exact reset/init.
 - [ ] exact wait states.
 - [ ] automated test runner/CI.

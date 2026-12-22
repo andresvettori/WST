@@ -33,6 +33,16 @@ void StMachine::setRamSize(std::size_t ramSize) {
     ram_.assign(ramSize, 0);
 }
 
+std::size_t StMachine::mmuBankSize(bool bank0) const {
+    const unsigned code = bank0 ? (mmuLatch_ >> 2) & 3 : mmuLatch_ & 3;
+    switch (code) {
+    case 0: return 128 * 1024;
+    case 1: return 512 * 1024;
+    case 2: return 2 * 1024 * 1024;
+    default: return 4 * 1024 * 1024;
+    }
+}
+
 bool StMachine::loadRom(const std::string& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input) {
