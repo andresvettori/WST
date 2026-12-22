@@ -1,8 +1,8 @@
 # ROMs y perfiles
 
 Las imagenes EmuTOS estan bajo `roms/`, pero estan excluidas de Git mediante
-`roms/**/*.img`. No se deben commitear ni redistribuir sin revisar la licencia y
-el consentimiento aplicable.
+`roms/*` con excepcion de `roms/README.md`. No se deben commitear ni redistribuir
+sin revisar la licencia y el consentimiento aplicable.
 
 ## Variantes incluidas localmente
 
@@ -58,5 +58,6 @@ Antes de lanzar el Worker con una ROM:
 ## No incluidos
 
 - hashes/manifestos definitivos no reemplazan una revision de licencias.
-- el contenido `roms/` no se versiona por `.gitignore`.
+- las distribuciones locales bajo `roms/` no se versionan por `.gitignore`;
+  solo `roms/README.md` permanece rastreado.
 - no se incluyen ROMs TOS comerciales.
