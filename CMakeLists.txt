@@ -8,6 +8,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(WST_BUILD_TESTS "Build tests" ON)
 
+include(CTest)
+if(BUILD_TESTING)
+    enable_testing()
+endif()
+
 find_package(SDL2 CONFIG REQUIRED)
 
 add_subdirectory(third_party/moira/Moira moira-build)

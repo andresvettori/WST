@@ -136,6 +136,8 @@ Pendiente para cerrar Phase B:
 - [ ] STOP/wake con fixture ROM/reset válido;
 - [ ] IRQ priority/masking and STOP wake integrated;
 - [ ] STOP/wake test requires a valid ROM/reset CPU fixture.
+- [ ] STOP/wake fixture blocked: direct setPC/RAM STOP attempt triggered
+  Moira assertion `reg.pc == reg.pc0 + 2`; requires correct reset/prefetch fixture.
 - [ ] frame golden.
 
 1. Cronometro PAL/NTSC.
