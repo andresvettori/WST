@@ -1,0 +1,132 @@
+#include "st_machine.h"
+#include "atari_ste_audio.h"
+
+#include <cstdio>
+#include <vector>
+
+#define REQUIRE(condition) \
+    do { if (!(condition)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); return 1; } } while (0)
+
+static void w24(wst::AtariSteAudio& a, std::uint32_t base, std::uint32_t v) {
+    a.write(base, (v >> 16) & 0xFF); a.write(base + 2, (v >> 8) & 0xFF); a.write(base + 4, v & 0xFE);
+}
+
+static int testDmaSound() {
+    std::vector<std::uint8_t> ram(0x10000, 0);
+    for (unsigned i = 0; i < 0x1000; ++i) ram[0x2000 + i] = (i & 1) ? 0x40 : 0xC0;   // +64/-64 square
+    wst::AtariSteAudio a; a.reset();
+    w24(a, 0xFF8903, 0x2000);
+    w24(a, 0xFF890F, 0x2400);                    // 1 KB frame
+    a.write(0xFF8921, 0x81);                     // mono, 12.5 kHz
+    REQUIRE(a.sampleRate() == 12516);
+    a.write(0xFF8901, 0x01);                     // play once
+    REQUIRE(a.playing() && a.counter() == 0x2000);
+    bool ended = false;
+    for (int i = 0; i < 100 && !ended; ++i) ended = a.tick(8021247 / 100, ram.data(), ram.size());
+    REQUIRE(ended && !a.playing());              // single-shot stops at frame end
+    REQUIRE(a.counter() == 0x2400);
+
+    // Loop mode keeps playing and re-raises the end-of-frame event.
+    a.write(0xFF8901, 0x03);
+    unsigned events = 0;
+    for (int i = 0; i < 100; ++i) events += a.tick(8021247 / 100, ram.data(), ram.size());
+    REQUIRE(events >= 10 && a.playing());        // 1 KB @ 12.5 kHz => ~12 frames per second
+
+    // Output is stereo at 48 kHz and carries the signal.
+    std::vector<std::int16_t> out(2 * 60000);
+    const std::size_t n = a.drain(out.data(), 60000);
+    REQUIRE(n >= 47000 && n <= 49500);
+    int peak = 0; for (std::size_t i = 0; i < 2 * n; ++i) peak = std::max<int>(peak, std::abs(out[i]));
+    REQUIRE(peak > 1000);
+
+    // Stereo data: L from even byte, R from odd byte.
+    wst::AtariSteAudio s; s.reset();
+    for (unsigned i = 0; i < 64; i += 2) { ram[0x3000 + i] = 0x40; ram[0x3001 + i] = 0x00; }
+    w24(s, 0xFF8903, 0x3000); w24(s, 0xFF890F, 0x3040);
+    s.write(0xFF8921, 0x03);                     // stereo 50 kHz
+    s.write(0xFF8901, 0x03);
+    s.tick(100000, ram.data(), ram.size());
+    const std::size_t m = s.drain(out.data(), 60000);
+    bool lOk = false, rSilent = true;
+    for (std::size_t i = 0; i < m; ++i) { lOk |= out[2 * i] > 1000; rSilent &= out[2 * i + 1] == 0; }
+    REQUIRE(lOk && rSilent);
+
+    // Microwire master volume: write command (device 10, fn 011, data 0 = -80 dB) => silence.
+    const std::uint16_t cmd = (2u << 9) | (3u << 6) | 0u;
+    s.write(0xFF8924, 0x07); s.write(0xFF8925, 0xFF);   // mask 0x07FF first: the data write starts the transfer
+    s.write(0xFF8922, cmd >> 8); s.write(0xFF8923, cmd & 0xFF);
+    s.tick(100000, ram.data(), ram.size());
+    REQUIRE(s.volumeMaster() == 0);
+    (void)s.drain(out.data(), 60000);
+    s.tick(100000, ram.data(), ram.size());
+    const std::size_t q = s.drain(out.data(), 60000);
+    for (std::size_t i = 0; i < 2 * q; ++i) REQUIRE(out[i] == 0);
+    return 0;
+}
+
+static int testStePath(const char* rom) {
+    // STE machine: Timer A event input fed by DMA frame end.
+    wst::StMachine m;
+    REQUIRE(m.loadRom(rom));
+    m.reset();
+    m.write8(0xFF8903, 0x00); m.write8(0xFF8905, 0x20); m.write8(0xFF8907, 0x00);
+    m.write8(0xFF890F, 0x00); m.write8(0xFF8911, 0x20); m.write8(0xFF8913, 0x40);
+    m.write8(0xFF8921, 0x83);
+    m.write8(0xFFFA07, 0x20); m.write8(0xFFFA13, 0x20);   // IERA/IMRA timer A
+    m.write8(0xFFFA1F, 1); m.write8(0xFFFA19, 0x08);      // TADR=1, event count mode
+    m.write8(0xFF8901, 0x01);
+    for (int i = 0; i < 2000 && !m.mfpInterruptPending(); ++i) m.executeInstructions(1);
+    REQUIRE(m.mfpInterruptPending());
+    return 0;
+}
+
+static int testBlitter() {
+    wst::StMachine m;                                  // ST: no blitter -> bus error
+    bool fault = false;
+    try { (void)m.read8(0xFF8A3A); } catch (const moira::BusError&) { fault = true; }
+    REQUIRE(fault);
+    return 0;
+}
+
+static int testBlitterSte(const char* rom) {
+    wst::StMachine m;
+    REQUIRE(m.loadRom(rom));
+    m.reset();
+    for (unsigned i = 0; i < 8; ++i) m.write16(0x10000 + 2 * i, static_cast<std::uint16_t>(0x1100 + i));
+    for (unsigned i = 0; i < 8; ++i) m.write16(0x20000 + 2 * i, 0);
+    // Copy 4 words x 2 lines: src $10000 -> dst $20000, HOP=2 (source), OP=3 (S).
+    m.write16(0xFF8A20, 2);  m.write16(0xFF8A22, 2);   // src x/y inc
+    m.write16(0xFF8A28, 0xFFFF); m.write16(0xFF8A2A, 0xFFFF); m.write16(0xFF8A2C, 0xFFFF);
+    m.write16(0xFF8A2E, 2);  m.write16(0xFF8A30, 2);
+    m.write32(0xFF8A24, 0x10000); m.write32(0xFF8A32, 0x20000);
+    m.write16(0xFF8A36, 4);  m.write16(0xFF8A38, 2);
+    m.write16(0xFF8A3A, 0x0203);                       // HOP 2, OP 3
+    m.write16(0xFF8A3C, 0x8000);                       // BUSY, skew 0
+    REQUIRE((m.read8(0xFF8A3C) & 0x80) == 0);          // done
+    for (unsigned i = 0; i < 8; ++i) REQUIRE(m.read16(0x20000 + 2 * i) == 0x1100 + i);
+    REQUIRE(m.read16(0xFF8A38) == 0);                  // lines done
+    return 0;
+}
+
+static int testSteDesktop(const char* rom) {
+    wst::StMachine m;
+    REQUIRE(m.loadRom(rom));
+    m.reset();
+    while (m.vblCount() < 1800) m.executeInstructions(1000);
+    const auto& fb = m.framebuffer();
+    std::uint32_t first = fb.pixels[0]; unsigned diff = 0;
+    for (unsigned i = 0; i < 320 * 200; ++i) diff += fb.pixels[(i / 320) * wst::Framebuffer::kMaxWidth + i % 320] != first;
+    REQUIRE(diff > 1000);                                  // desktop drawn, no panic screen
+    REQUIRE(m.vectorCount(2) < 40);                        // bus errors only from probing
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (int rc = testDmaSound()) return rc;
+    if (int rc = testBlitter()) return rc;
+    if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
+    if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;
+    if (argc > 1) if (int rc = testSteDesktop(argv[1])) return rc;
+    std::puts("PASS phase G");
+    return 0;
+}

@@ -1,119 +1,257 @@
+// WST worker: one SDL host window driving one emulated Atari ST/STE machine.
 #include <SDL.h>
 
-#include <array>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "host_floppy.h"
+#include "st_machine.h"
 
 namespace {
 
-constexpr int kWidth = 320;
-constexpr int kHeight = 200;
+// SDL (USB HID) scancode -> Atari ST keyboard scancode (0 = unmapped).
+std::uint8_t toStScancode(SDL_Scancode sc) {
+    switch (sc) {
+    case SDL_SCANCODE_ESCAPE: return 0x01;
+    case SDL_SCANCODE_1: return 0x02; case SDL_SCANCODE_2: return 0x03; case SDL_SCANCODE_3: return 0x04;
+    case SDL_SCANCODE_4: return 0x05; case SDL_SCANCODE_5: return 0x06; case SDL_SCANCODE_6: return 0x07;
+    case SDL_SCANCODE_7: return 0x08; case SDL_SCANCODE_8: return 0x09; case SDL_SCANCODE_9: return 0x0A;
+    case SDL_SCANCODE_0: return 0x0B; case SDL_SCANCODE_MINUS: return 0x0C; case SDL_SCANCODE_EQUALS: return 0x0D;
+    case SDL_SCANCODE_BACKSPACE: return 0x0E; case SDL_SCANCODE_TAB: return 0x0F;
+    case SDL_SCANCODE_Q: return 0x10; case SDL_SCANCODE_W: return 0x11; case SDL_SCANCODE_E: return 0x12;
+    case SDL_SCANCODE_R: return 0x13; case SDL_SCANCODE_T: return 0x14; case SDL_SCANCODE_Y: return 0x15;
+    case SDL_SCANCODE_U: return 0x16; case SDL_SCANCODE_I: return 0x17; case SDL_SCANCODE_O: return 0x18;
+    case SDL_SCANCODE_P: return 0x19; case SDL_SCANCODE_LEFTBRACKET: return 0x1A;
+    case SDL_SCANCODE_RIGHTBRACKET: return 0x1B; case SDL_SCANCODE_RETURN: return 0x1C;
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return 0x1D;
+    case SDL_SCANCODE_A: return 0x1E; case SDL_SCANCODE_S: return 0x1F; case SDL_SCANCODE_D: return 0x20;
+    case SDL_SCANCODE_F: return 0x21; case SDL_SCANCODE_G: return 0x22; case SDL_SCANCODE_H: return 0x23;
+    case SDL_SCANCODE_J: return 0x24; case SDL_SCANCODE_K: return 0x25; case SDL_SCANCODE_L: return 0x26;
+    case SDL_SCANCODE_SEMICOLON: return 0x27; case SDL_SCANCODE_APOSTROPHE: return 0x28;
+    case SDL_SCANCODE_GRAVE: return 0x29; case SDL_SCANCODE_LSHIFT: return 0x2A;
+    case SDL_SCANCODE_BACKSLASH: return 0x2B;
+    case SDL_SCANCODE_Z: return 0x2C; case SDL_SCANCODE_X: return 0x2D; case SDL_SCANCODE_C: return 0x2E;
+    case SDL_SCANCODE_V: return 0x2F; case SDL_SCANCODE_B: return 0x30; case SDL_SCANCODE_N: return 0x31;
+    case SDL_SCANCODE_M: return 0x32; case SDL_SCANCODE_COMMA: return 0x33; case SDL_SCANCODE_PERIOD: return 0x34;
+    case SDL_SCANCODE_SLASH: return 0x35; case SDL_SCANCODE_RSHIFT: return 0x36;
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return 0x38; case SDL_SCANCODE_SPACE: return 0x39;
+    case SDL_SCANCODE_CAPSLOCK: return 0x3A;
+    case SDL_SCANCODE_F1: return 0x3B; case SDL_SCANCODE_F2: return 0x3C; case SDL_SCANCODE_F3: return 0x3D;
+    case SDL_SCANCODE_F4: return 0x3E; case SDL_SCANCODE_F5: return 0x3F; case SDL_SCANCODE_F6: return 0x40;
+    case SDL_SCANCODE_F7: return 0x41; case SDL_SCANCODE_F8: return 0x42; case SDL_SCANCODE_F9: return 0x43;
+    case SDL_SCANCODE_F10: return 0x44;
+    case SDL_SCANCODE_HOME: return 0x47; case SDL_SCANCODE_UP: return 0x48; case SDL_SCANCODE_LEFT: return 0x4B;
+    case SDL_SCANCODE_RIGHT: return 0x4D; case SDL_SCANCODE_DOWN: return 0x50;
+    case SDL_SCANCODE_INSERT: return 0x52; case SDL_SCANCODE_DELETE: return 0x53;
+    case SDL_SCANCODE_NONUSBACKSLASH: return 0x60;
+    case SDL_SCANCODE_KP_0: return 0x70; case SDL_SCANCODE_KP_1: return 0x6D; case SDL_SCANCODE_KP_2: return 0x6E;
+    case SDL_SCANCODE_KP_3: return 0x6F; case SDL_SCANCODE_KP_4: return 0x6A; case SDL_SCANCODE_KP_5: return 0x6B;
+    case SDL_SCANCODE_KP_6: return 0x6C; case SDL_SCANCODE_KP_7: return 0x67; case SDL_SCANCODE_KP_8: return 0x68;
+    case SDL_SCANCODE_KP_9: return 0x69; case SDL_SCANCODE_KP_PERIOD: return 0x71;
+    case SDL_SCANCODE_KP_ENTER: return 0x72; case SDL_SCANCODE_KP_MINUS: return 0x4A;
+    case SDL_SCANCODE_KP_PLUS: return 0x4E; case SDL_SCANCODE_KP_DIVIDE: return 0x65;
+    case SDL_SCANCODE_KP_MULTIPLY: return 0x66;
+    default: return 0;
+    }
+}
 
-std::uint32_t color(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-    return (0xffu << 24u) | (std::uint32_t(r) << 16u) |
-           (std::uint32_t(g) << 8u) | std::uint32_t(b);
+std::string findDefaultRom() {
+    namespace fs = std::filesystem;
+    for (fs::path dir = fs::current_path(); ; dir = dir.parent_path()) {
+        const fs::path candidate = dir / "roms" / "emutos-192k-1.4" / "etos192uk.img";
+        if (fs::exists(candidate)) return candidate.string();
+        if (dir == dir.parent_path()) break;
+    }
+    return {};
+}
+
+void usage() {
+    std::fprintf(stderr,
+        "Usage: worker [options] [program.prg|.tos]\n"
+        "  --rom file.img   EmuTOS ROM (default: roms/emutos-192k-1.4)\n"
+        "  --disk file.st   floppy image in drive A (written back on exit)\n"
+        "  --dir folder     build drive A from a host folder\n"
+        "  --ram KB  --scale N  --frames N (exit after N frames, for tests)\n"
+        "  F11 fullscreen, F12 release/capture mouse. --frames N exits after N frames (testing).\n");
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 1) {
-        std::printf("worker target: %s\n", argv[1]);
+    std::string romPath;
+    std::size_t ramKb = 1024;
+    int scale = 3;
+    std::uint64_t exitAfterFrames = 0;
+    std::string diskPath, dirPath, programPath;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--rom" && i + 1 < argc) romPath = argv[++i];
+        else if (a == "--ram" && i + 1 < argc) ramKb = std::strtoull(argv[++i], nullptr, 10);
+        else if (a == "--scale" && i + 1 < argc) scale = std::max(1, std::atoi(argv[++i]));
+        else if (a == "--disk" && i + 1 < argc) diskPath = argv[++i];
+        else if (a == "--dir" && i + 1 < argc) dirPath = argv[++i];
+        else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
+        else if (a == "-h" || a == "--help") { usage(); return 0; }
+        else if (a.size() > 4 && a.substr(a.size() - 4) == ".img") romPath = a;
+        else programPath = a;
     }
+    if (romPath.empty()) romPath = findDefaultRom();
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
-        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
-        return 1;
-    }
+    try {
+        wst::StMachine machine;
+        if (romPath.empty() || !machine.loadRom(romPath)) {
+            std::fprintf(stderr, "Cannot load ROM '%s'\n", romPath.c_str());
+            usage();
+            return 1;
+        }
+        machine.setRamSize(ramKb * 1024);
+        machine.reset();
 
-    SDL_Window* window = SDL_CreateWindow(
-        "WST Worker",
-        SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,
-        960,
-        600,
-        SDL_WINDOW_RESIZABLE);
-    if (!window) {
-        std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
-        SDL_Quit();
-        return 1;
-    }
+        // Drive A: explicit image, host folder, or a folder built around the requested program.
+        if (!diskPath.empty()) {
+            if (!machine.fdc().loadDisk(0, diskPath)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return 1; }
+        } else if (!dirPath.empty() || !programPath.empty()) {
+            namespace fs = std::filesystem;
+            wst::HostFloppyOptions opt;
+            fs::path root = dirPath.empty() ? fs::absolute(programPath).parent_path() : fs::absolute(dirPath);
+            if (!programPath.empty()) opt.autorun = fs::absolute(programPath);
+            std::vector<std::uint8_t> image;
+            std::string err;
+            if (!wst::buildHostFloppy(root, opt, image, err) && !programPath.empty()) {
+                // Folder too big/odd: fall back to the program alone.
+                std::fprintf(stderr, "Folder not usable as disk (%s); using the program only.\n", err.c_str());
+                const fs::path tmp = fs::temp_directory_path() / "wst_single";
+                fs::remove_all(tmp);
+                fs::create_directories(tmp);
+                fs::copy_file(programPath, tmp / fs::path(programPath).filename());
+                root = tmp;
+                opt.autorun = tmp / fs::path(programPath).filename();
+                err.clear();
+                wst::buildHostFloppy(root, opt, image, err);
+            }
+            if (!err.empty()) { std::fprintf(stderr, "Cannot build disk: %s\n", err.c_str()); return 1; }
+            machine.fdc().insertDisk(0, std::move(image));
+        }
 
-    SDL_Renderer* renderer =
-        SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!renderer) {
-        std::fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) != 0) {
+            std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+            return 1;
+        }
+        SDL_Window* window = SDL_CreateWindow("WST", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                              320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE);
+        SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
+        if (!renderer && window) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+        if (!renderer) {
+            std::fprintf(stderr, "SDL window/renderer failed: %s\n", SDL_GetError());
+            return 1;
+        }
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+        SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                                 wst::Framebuffer::kMaxWidth, wst::Framebuffer::kMaxHeight);
+        if (!texture) { std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError()); return 1; }
 
-    SDL_Texture* texture = SDL_CreateTexture(
-        renderer,
-        SDL_PIXELFORMAT_RGBA8888,
-        SDL_TEXTUREACCESS_STREAMING,
-        kWidth,
-        kHeight);
-    if (!texture) {
-        std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+        SDL_AudioSpec want{}, have{};
+        want.freq = wst::AtariYm2149::kSampleRate; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
+        SDL_AudioDeviceID audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+        if (audio) SDL_PauseAudioDevice(audio, 0);
+        else std::fprintf(stderr, "Audio disabled: %s\n", SDL_GetError());
+        std::vector<std::int16_t> audioBuf(8192);
+
+        bool captured = false;
+        auto capture = [&](bool on) {
+            captured = on;
+            SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
+            SDL_SetWindowTitle(window, on ? "WST - F12 releases mouse" : "WST - click to capture mouse");
+        };
+        capture(false);
+
+        bool running = true, left = false, right = false;
+        std::uint64_t lastFrame = machine.framebuffer().frameNumber;
+        std::uint64_t shown = 0;
+        const double frameMs = 1000.0 / 50.0;
+        double nextFrameAt = static_cast<double>(SDL_GetTicks64());
+        while (running) {
+            SDL_Event e;
+            int mdx = 0, mdy = 0;
+            while (SDL_PollEvent(&e)) {
+                switch (e.type) {
+                case SDL_QUIT: running = false; break;
+                case SDL_KEYDOWN: case SDL_KEYUP: {
+                    const bool down = e.type == SDL_KEYDOWN;
+                    if (down && e.key.keysym.scancode == SDL_SCANCODE_F12) { capture(!captured); break; }
+                    if (down && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
+                        const bool fs = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+                        SDL_SetWindowFullscreen(window, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+                        break;
+                    }
+                    if (e.key.repeat) break;
+                    if (const std::uint8_t st = toStScancode(e.key.keysym.scancode)) machine.ikbd().keyEvent(st, down);
+                    break;
+                }
+                case SDL_MOUSEMOTION: if (captured) { mdx += e.motion.xrel; mdy += e.motion.yrel; } break;
+                case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
+                    const bool down = e.type == SDL_MOUSEBUTTONDOWN;
+                    if (!captured) { if (down) capture(true); break; }
+                    if (e.button.button == SDL_BUTTON_LEFT) left = down;
+                    if (e.button.button == SDL_BUTTON_RIGHT) right = down;
+                    machine.ikbd().mouseButtons(left, right);
+                    break;
+                }
+                case SDL_WINDOWEVENT: if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) capture(false); break;
+                default: break;
+                }
+            }
+            if (mdx || mdy) machine.ikbd().mouseMove(mdx, mdy);
+
+            // Emulate one PAL frame (until the next VBL), paced at 50 Hz.
+            const double now = static_cast<double>(SDL_GetTicks64());
+            if (now >= nextFrameAt) {
+                nextFrameAt = std::max(nextFrameAt + frameMs, now - 4 * frameMs);
+                const std::uint64_t vbl = machine.vblCount();
+                while (machine.vblCount() == vbl) machine.executeInstructions(500);
+            }
+            if (audio) {
+                // Keep ~100 ms queued: drop surplus if the host falls behind, never starve the device.
+                const std::size_t queued = SDL_GetQueuedAudioSize(audio) / 4;
+                std::size_t n;
+                while ((n = machine.drainAudio(audioBuf.data(), audioBuf.size() / 2)) > 0)
+                    if (queued < wst::AtariYm2149::kSampleRate / 5) SDL_QueueAudio(audio, audioBuf.data(), static_cast<Uint32>(n * 4));
+            } else { machine.drainAudio(audioBuf.data(), audioBuf.size() / 2); }
+            const auto& fb = machine.framebuffer();
+            if (fb.frameNumber != lastFrame) {
+                lastFrame = fb.frameNumber;
+                SDL_UpdateTexture(texture, nullptr, fb.pixels.data(), wst::Framebuffer::kMaxWidth * 4);
+                if (exitAfterFrames && ++shown >= exitAfterFrames) running = false;
+            }
+            SDL_RenderClear(renderer);
+            int ww = 0, wh = 0;
+            SDL_GetRendererOutputSize(renderer, &ww, &wh);
+            SDL_Rect src{0, 0, static_cast<int>(fb.width), static_cast<int>(fb.height)};
+            SDL_Rect dst{};
+            const float aspect = 4.0f / 3.0f;        // ST monitors are 4:3 in every mode
+            if (static_cast<float>(ww) / wh > aspect) { dst.h = wh; dst.w = static_cast<int>(wh * aspect); }
+            else { dst.w = ww; dst.h = static_cast<int>(ww / aspect); }
+            dst.x = (ww - dst.w) / 2; dst.y = (wh - dst.h) / 2;
+            SDL_RenderCopy(renderer, texture, &src, &dst);
+            SDL_RenderPresent(renderer);
+            SDL_Delay(1);
+        }
+        if (audio) SDL_CloseAudioDevice(audio);
+        machine.fdc().flushDisk(0);
+        SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);
         SDL_Quit();
+    } catch (const std::exception& ex) {
+        std::fprintf(stderr, "worker failed: %s\n", ex.what());
         return 1;
     }
-
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
-    std::array<std::uint32_t, kWidth * kHeight> pixels{};
-
-    bool running = true;
-    while (running) {
-        SDL_Event event{};
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT ||
-                (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
-                running = false;
-            }
-        }
-
-        static std::uint32_t frame = 0;
-        for (int y = 0; y < kHeight; ++y) {
-            for (int x = 0; x < kWidth; ++x) {
-                const int band = (x + y + static_cast<int>(frame)) / 16;
-                pixels[static_cast<std::size_t>(y * kWidth + x)] =
-                    color(static_cast<std::uint8_t>((band * 17) & 0xff),
-                          static_cast<std::uint8_t>((y * 255) / kHeight),
-                          static_cast<std::uint8_t>((x * 255) / kWidth));
-            }
-        }
-        ++frame;
-
-        SDL_UpdateTexture(texture, nullptr, pixels.data(),
-                          kWidth * static_cast<int>(sizeof(std::uint32_t)));
-        SDL_RenderClear(renderer);
-
-        SDL_Rect destination{};
-        int windowWidth = 0;
-        int windowHeight = 0;
-        SDL_GetWindowSize(window, &windowWidth, &windowHeight);
-        const float sourceAspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
-        const float windowAspect =
-            windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : sourceAspect;
-        if (windowAspect > sourceAspect) {
-            destination.h = windowHeight;
-            destination.w = static_cast<int>(destination.h * sourceAspect);
-        } else {
-            destination.w = windowWidth;
-            destination.h = static_cast<int>(destination.w / sourceAspect);
-        }
-        destination.x = (windowWidth - destination.w) / 2;
-        destination.y = (windowHeight - destination.h) / 2;
-        SDL_RenderCopy(renderer, texture, nullptr, &destination);
-        SDL_RenderPresent(renderer);
-    }
-
-    SDL_DestroyTexture(texture);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
     return 0;
 }

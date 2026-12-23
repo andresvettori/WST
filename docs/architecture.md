@@ -95,3 +95,16 @@ El smoke STE registra jumps a vectores; las ejecuciones iniciales incluyen
 vectores 2/4/11 y probes de bus posteriores vector 2. Esto permite distinguir
 instrucciones/ROM no soportadas de bus decoders incorrectos. El loop observado
 en `$E13CA2` debe correlacionarse con IRQ/timing antes de cambiar el mapa.
+
+## Estado actual (2026-12-22) — reemplaza las notas de "shells" anteriores
+
+- `StMachine` (Moira 68000) con mapa de I/O por modelo (ST/STE): hardware
+  ausente da BusError, no hay latch generico.
+- GLUE: 313x512 ciclos, HBL/VBL latcheados hasta IACK, DE, Timer B por DE.
+- MFP completo (timers A-D, GPIP, prioridades, EOI), ACIA+IKBD HLE, YM2149,
+  DMA+WD1772 con `.ST`, Shifter ST/STE, STE DMA sound + Microwire, Blitter.
+- Host: `worker` (SDL: video, teclado, raton, audio). `host_floppy` construye un
+  floppy FAT12 desde una carpeta para ejecutar programas del host.
+- Herramientas: `wst_frame_dump` (PNG headless, env `WST_HOSTDIR`, `WST_DBG`,
+  `WST_DASM`, `WST_PEEK`), tests `wst_phase_*`.
+- Referencias: esp32ste (MIT, en `third_party/`), Hatari; ASE solo arquitectura.

@@ -1,32 +1,66 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // Adapted from the MIT-licensed esp32ste Atari ST/STE video implementation.
 // Copyright (c) 2026 Robert Lucencic. See THIRD_PARTY_NOTICES.md.
 
 namespace wst {
 
+// Host-neutral frame: RGBA8888 (0xAARRGGBB in a uint32_t), emitted once per frame.
+struct Framebuffer {
+    static constexpr unsigned kMaxWidth = 640;
+    static constexpr unsigned kMaxHeight = 400;
+    unsigned width = 320;
+    unsigned height = 200;
+    std::uint64_t frameNumber = 0;
+    std::vector<std::uint32_t> pixels = std::vector<std::uint32_t>(kMaxWidth * kMaxHeight, 0xFF000000u);
+};
+
 class AtariShifter {
 public:
+    enum Resolution : std::uint8_t { Low = 0, Medium = 1, High = 2 };
+
     void reset();
+    void setSte(bool ste) { ste_ = ste; }
     bool handlesRead(std::uint32_t address) const;
     bool handlesWrite(std::uint32_t address) const;
     std::uint8_t read(std::uint32_t address) const;
     void write(std::uint32_t address, std::uint8_t value);
 
+    // Called by GLUE. Frame start latches the base address (vertical retrace).
+    void beginFrame();
+    // Renders displayed line `line` (0..199) from the palette/mode in force right now,
+    // which makes mid-frame palette/resolution (raster) changes visible.
+    void renderLine(const std::uint8_t* ram, std::size_t ramSize, unsigned line);
+    // Publishes the finished frame; returns true (a new frame is available).
+    void endFrame();
+    // Video counter as seen by the CPU (FF8205/07/09) for a given displayed line.
+    void setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive);
+
+    const Framebuffer& framebuffer() const { return front_; }
+    Resolution resolution() const { return static_cast<Resolution>((mode_ & 3) > 2 ? 2 : (mode_ & 3)); }
+    std::uint16_t palette(unsigned index) const { return palette_[index & 15]; }
+    std::uint32_t baseAddress() const;
+    std::uint32_t videoCounter() const;
+    std::uint32_t paletteToRgba(std::uint16_t value) const;
+
 private:
-    std::array<std::uint8_t, 16> palette_{};
-    std::uint8_t baseHigh_ = 0;
-    std::uint8_t baseMid_ = 0;
-    std::uint8_t baseLow_ = 0;
-    std::uint8_t lineOffset_ = 0;
-    std::uint8_t sync_ = 0;
+    bool ste_ = false;
+    std::array<std::uint16_t, 16> palette_{};
+    std::uint8_t baseHigh_ = 0, baseMid_ = 0, baseLow_ = 0;
+    std::uint8_t sync_ = 2;          // bit1: 50 Hz
     std::uint8_t mode_ = 0;
-    std::uint8_t lineOffsetSte_ = 0;
-    std::uint8_t hscroll_ = 0;
-    std::uint8_t vscroll_ = 0;
+    std::uint8_t lineWidth_ = 0;     // STE FF820F, extra words per line
+    std::uint8_t hscroll_ = 0;       // STE FF8265
+    std::uint32_t frameBase_ = 0;
+    std::uint32_t lineAddr_ = 0;
+    std::uint32_t counter_ = 0;
+    Framebuffer back_, front_;
+    unsigned backWidth_ = 320, backHeight_ = 200;
 };
 
 } // namespace wst

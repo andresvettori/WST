@@ -5,6 +5,16 @@ actuales sirven solo para diagnostico y deben eliminarse o convertirse en
 implementaciones completas. La meta es una maquina ST/STE reproducible y
 cycle-correct, no una tabla de respuestas MMIO.
 
+## Estado global (2026-12-22)
+
+Fases A, B, C2, D, E, F, G, H, I cerradas a nivel MVP (ver `docs/phase-audits.md`
+para cada auditoria y su lista de diferidos). Tests: `ctest` (7 suites).
+EmuTOS 192K (ST) y 256K (STE) llegan al desktop, aceptan teclado/raton y
+ejecutan programas TOS desde un floppy generado desde una carpeta.
+
+Regla de trabajo: para cada componente, partir de las referencias en
+`third_party/` (esp32ste, MIT) y Hatari antes de depurar o disenar.
+
 ## 1. Criterio de terminacion
 
 Un componente no se considera completo porque "compila" o devuelve un valor.
@@ -114,37 +124,28 @@ No comprobado/cerrado fuera del alcance MVP:
 
 ### Fase B: reloj, GLUE e IRQ
 
-Estado inicial: scheduler PAL básico verificable con CTest
-(`313 HBL`, `1 VBL` por frame). No cerrar hasta:
+Estado: **CERRADA (MVP PAL, 68000)** — gates verificados por CTest
+(`wst_phase_b`, `wst_phase_a`).
 
-## Estado actual de Phase B
+- [x] Scheduler PAL: 313 líneas x 512 ciclos, HBL por línea, VBL por frame.
+- [x] Reloj único: ciclos Moira alineados a 4 (bus ST) + wait states MFP,
+  compartidos por MFP/GLUE (`totalCycles`).
+- [x] DE real: líneas 63..262, ciclos 56..375; Timer B cuenta fin de DE.
+- [x] Latches HBL/VBL hasta IACK (sin pulsos de 64 ciclos); prioridad
+  MFP(6) > VBL(4) > HBL(2); autovector 2/4, vector USER 6.
+- [x] MFP: IER/IPR/ISR/IMR con semántica real (IER limpia pending, escribir 0
+  limpia IPR/ISR), software/auto EOI, bloqueo por in-service, prioridad de
+  canales, GPIP/DDR/AER ambos flancos, Timers A-D con prescalers, event
+  mode (8) y pulse width (9-15) en A/B, vector spurious.
+- [x] STOP/wake: fixture con `jump()` (prefetch correcto), HBL/VBL despiertan.
+- [x] Frame golden EmuTOS 192K: 4 frames = 641024 ciclos, 1252 HBL, 4 VBL,
+  3 VBL IRQ tomados, PC final `$FC29B6`.
 
-Verificado y verde:
+Fuera de alcance (seguimientos): NTSC/60 Hz y 71 Hz mono, bus error exacto
+por ciclo (`MOIRA_PRECISE_TIMING`), contención de Shifter/DMA en RAM, HBL/VBL
+posicionados al ciclo exacto del GLUE real (Fase D), USART MFP (Fase C).
 
-- [x] Scheduler PAL básico: 313 HBL y 1 VBL por frame.
-- [x] MFP Timer C underflow con IER/IMR pending.
-- [x] MFP Timer D underflow con IER/IMR pending/ack.
-- [x] MFP Timer B underflow con IER/IMR pending/ack.
-- [x] MFP Timer A underflow con IER/IMR pending/ack.
-- [x] MFP GPIP line/AER edge basic pending/ack gate.
-- [x] MFP Timer C event mode 8 skips tick and pulse mode 9 underflows.
-- [x] MFP level 6 acknowledge devuelve vector USER y limpia pending.
-- [x] CTest Phase B pasa junto con CTest Phase A.
-
-Pendiente para cerrar Phase B:
-
-- [ ] Ciclos CPU reales 1:1 y integración de wait states.
-- [ ] HBL/VBL/DE timing real y frame golden.
-- [ ] MFP timers A-D completos: prescalers exactos, pulse/event modes and software EOI.
-- [ ] GPIP/DDR/AER edges and IERA/IERB/IPRA/IPRB/ISRA/ISRB/IMRA/IMRB completos.
-- [ ] HBL/VBL/MFP interrupt acknowledge/vector exactos.
-- [ ] IRQ priority/masking and STOP/wake integrated.
-- [ ] STOP/wake fixture valid ROM/reset CPU.
-  Direct setPC/RAM STOP attempt triggered
-  Moira assertion `reg.pc == reg.pc0 + 2`; requires correct reset/prefetch fixture.
-- [ ] STOP/wake fixture corrected with setPC0 but code did not enter STOP:
-  prefetch/PC setup remains under investigation.
-- [ ] frame golden.
+Pasos originales (cumplidos para PAL):
 
 1. Cronometro PAL/NTSC.
 2. HBL/VBL cycle schedule.

@@ -1,38 +1,289 @@
 #include "atari_dma_fdc.h"
 
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+
 namespace wst {
+
+namespace {
+constexpr std::uint8_t kBusy = 0x01, kDrq = 0x02, kTrack0 = 0x04, kCrc = 0x08, kRnf = 0x10, kHead = 0x20, kNotReady = 0x80;
+}
+
+bool FloppyImage::configure() {
+    if (data.size() < 512) return false;
+    const unsigned spt = data[0x18] | (data[0x19] << 8);
+    const unsigned sd = data[0x1A] | (data[0x1B] << 8);
+    if (spt >= 1 && spt <= 22 && (sd == 1 || sd == 2)) { sectorsPerTrack = spt; sides = sd; }
+    else { sectorsPerTrack = 9; sides = data.size() <= 368640 ? 1 : 2; }
+    const std::size_t perTrack = std::size_t(512) * sectorsPerTrack * sides;
+    tracks = static_cast<unsigned>(data.size() / perTrack);
+    return tracks > 0;
+}
+
+std::uint8_t* FloppyImage::sector(unsigned t, unsigned s, unsigned n) {
+    if (t >= tracks || s >= sides || n < 1 || n > sectorsPerTrack) return nullptr;
+    const std::size_t off = (std::size_t(t) * sides + s) * sectorsPerTrack * 512 + std::size_t(n - 1) * 512;
+    return off + 512 <= data.size() ? &data[off] : nullptr;
+}
+
 void AtariDmaFdc::reset() {
     dmaAddress_ = 0;
     sectorCount_ = 0;
     mode_ = 0;
+    hdcStatus_ = 0;
+    dmaError_ = false;
+    command_ = status_ = track_ = data_ = 0;
+    sector_ = 1;
+    typeI_ = true;
+    intrq_ = false;
+    op_ = Op::None;
+    countdown_ = 0;
+    head_[0] = head_[1] = 0;
+    drive_ = -1;
+    side_ = 0;
 }
 
-bool AtariDmaFdc::handles(std::uint32_t address) const {
-    return (address >= 0xFF8604 && address <= 0xFF860D) ||
-           address == 0xFF860E || address == 0xFF860F;
+bool AtariDmaFdc::handles(std::uint32_t a) const { return a >= 0xFF8604 && a <= 0xFF860F; }
+
+void AtariDmaFdc::setDriveSelect(std::uint8_t p) {
+    side_ = (p & 1) ? 0 : 1;
+    drive_ = !(p & 2) ? 0 : !(p & 4) ? 1 : -1;
 }
 
-std::uint8_t AtariDmaFdc::read(std::uint32_t address) const {
-    switch (address) {
-    case 0xFF8605: return mode_ & 0x100 ? sectorCount_ : 0x04;
-    case 0xFF8607: return 0x01 | (sectorCount_ ? 0x02 : 0);
-    case 0xFF8609: return static_cast<std::uint8_t>(dmaAddress_ >> 16);
-    case 0xFF860B: return static_cast<std::uint8_t>(dmaAddress_ >> 8);
-    case 0xFF860D: return static_cast<std::uint8_t>(dmaAddress_ & 0xFE);
+bool AtariDmaFdc::ready() const {
+    return drive_ >= 0 && disks_[drive_].present();
+}
+
+bool AtariDmaFdc::insertDisk(unsigned drive, std::vector<std::uint8_t> image, const std::string& path) {
+    FloppyImage& d = disks_[drive & 1];
+    d.data = std::move(image);
+    d.path = path;
+    d.dirty = false;
+    return d.configure() || (d.data.clear(), false);
+}
+
+bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return insertDisk(drive, std::move(bytes), path);
+}
+
+bool AtariDmaFdc::flushDisk(unsigned drive) {
+    FloppyImage& d = disks_[drive & 1];
+    if (!d.dirty || d.path.empty()) return true;
+    std::ofstream out(d.path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out.write(reinterpret_cast<const char*>(d.data.data()), static_cast<std::streamsize>(d.data.size()));
+    d.dirty = false;
+    return static_cast<bool>(out);
+}
+
+std::uint8_t AtariDmaFdc::readStatus() {
+    intrq_ = false;                                       // reading status clears INTRQ
+    std::uint8_t s = status_ & ~(kNotReady | 0x40);
+    if (!ready()) s |= kNotReady;
+    if (typeI_) {
+        s &= ~(kTrack0 | 0x02);
+        if (drive_ >= 0 && head_[drive_] == 0) s |= kTrack0;
+        if (ready() && (cycles_ % kRevolution) < kRevolution / 50) s |= 0x02;   // index pulse
+    }
+    return s;
+}
+
+std::uint8_t AtariDmaFdc::read(std::uint32_t a) {
+    switch (a) {
+    case 0xFF8605:
+        if (mode_ & 0x10) return static_cast<std::uint8_t>(sectorCount_);
+        if ((mode_ & 0x18) == 0x08) return hdcStatus_;   // no ACSI device
+        switch ((mode_ >> 1) & 3) {
+        case 0: return readStatus();
+        case 1: return track_;
+        case 2: return sector_;
+        default: return data_;
+        }
+    case 0xFF8607:                                         // DMA status: b0 no error, b1 count!=0, b2 DRQ
+        return (dmaError_ ? 0 : 1) | (sectorCount_ ? 2 : 0);
+    case 0xFF8609: return (dmaAddress_ >> 16) & 0xFF;
+    case 0xFF860B: return (dmaAddress_ >> 8) & 0xFF;
+    case 0xFF860D: return dmaAddress_ & 0xFE;
+    case 0xFF860F: return 0;
     default: return 0;
     }
 }
 
-void AtariDmaFdc::write(std::uint32_t address, std::uint8_t value) {
-    switch (address) {
+void AtariDmaFdc::write(std::uint32_t a, std::uint8_t v) {
+    switch (a) {
     case 0xFF8605:
-        if (mode_ & 0x100) sectorCount_ = value;
-        break;
-    case 0xFF8606: mode_ = (mode_ & 0x00FF) | (static_cast<std::uint16_t>(value) << 8); break;
-    case 0xFF8607: mode_ = (mode_ & 0xFF00) | value; break;
-    case 0xFF8609: dmaAddress_ = (dmaAddress_ & 0x00FFFF) | ((value & 0x3F) << 16); break;
-    case 0xFF860B: dmaAddress_ = (dmaAddress_ & 0xFF00FF) | (static_cast<std::uint32_t>(value) << 8); break;
-    case 0xFF860D: dmaAddress_ = (dmaAddress_ & 0xFFFF00) | (value & 0xFE); break;
+        if (mode_ & 0x10) { sectorCount_ = v; return; }            // sector count register
+        if ((mode_ & 0x18) == 0x08) return;                        // ACSI: nothing attached
+        switch ((mode_ >> 1) & 3) {
+        case 0: writeCommand(v); break;
+        case 1: track_ = v; break;
+        case 2: sector_ = v; break;
+        default: data_ = v; break;
+        }
+        return;
+    case 0xFF8606: mode_ = (mode_ & 0x00FF) | (std::uint16_t(v) << 8); return;
+    case 0xFF8607: {
+        const std::uint16_t old = mode_;
+        mode_ = (mode_ & 0xFF00) | v;
+        if ((old ^ mode_) & 0x100) { sectorCount_ = 0; dmaError_ = false; }   // R/W toggle resets DMA
+        return;
+    }
+    case 0xFF8609: dmaAddress_ = (dmaAddress_ & 0x00FFFF) | (std::uint32_t(v) << 16); return;
+    case 0xFF860B: dmaAddress_ = (dmaAddress_ & 0xFF00FF) | (std::uint32_t(v) << 8); return;
+    case 0xFF860D: dmaAddress_ = (dmaAddress_ & 0xFFFF00) | (v & 0xFE); return;
+    default: return;
     }
 }
+
+void AtariDmaFdc::writeCommand(std::uint8_t cmd) {
+    if ((cmd & 0xF0) == 0xD0) {                                    // force interrupt
+        const bool wasBusy = (status_ & kBusy) != 0;
+        op_ = Op::None;
+        countdown_ = 0;
+        status_ &= ~kBusy;
+        if (!wasBusy) typeI_ = true;
+        intrq_ = (cmd & 0x0F) != 0;
+        return;
+    }
+    if (status_ & kBusy) return;                                   // ignore commands while busy
+    intrq_ = false;
+    command_ = cmd;
+    status_ = kBusy;
+    FloppyImage* img = image();
+    static constexpr unsigned rateMs[4] = {6, 12, 2, 3};
+    const unsigned stepCycles = rateMs[cmd & 3] * kCyclesPerMs;
+
+    if (!(cmd & 0x80)) {                                           // Type I
+        typeI_ = true;
+        op_ = Op::TypeI;
+        const unsigned cur = drive_ >= 0 ? head_[drive_] : 0;
+        unsigned target = cur;
+        switch (cmd >> 4) {
+        case 0x0: target = 0; track_ = 0xFF; break;                // restore (track reg set to 0 on finish)
+        case 0x1: target = data_; break;                           // seek
+        case 0x2: case 0x3: target = stepOut_ ? (cur ? cur - 1 : 0) : cur + 1; break;
+        case 0x4: case 0x5: stepOut_ = false; target = cur + 1; break;
+        case 0x6: case 0x7: stepOut_ = true; target = cur ? cur - 1 : 0; break;
+        }
+        const unsigned steps = target > cur ? target - cur : cur - target;
+        countdown_ = std::int64_t(steps) * stepCycles + 2 * kCyclesPerMs + ((cmd & 4) ? 15 * kCyclesPerMs : 0);
+        if (!ready()) countdown_ = 4 * kCyclesPerMs;
+        return;
+    }
+    typeI_ = false;
+    if ((cmd & 0xE0) == 0x80) { op_ = Op::ReadSector; }
+    else if ((cmd & 0xE0) == 0xA0) { op_ = Op::WriteSector; }
+    else if ((cmd & 0xF0) == 0xC0) { op_ = Op::ReadAddress; }
+    else if ((cmd & 0xF0) == 0xE0) { op_ = Op::ReadTrack; }
+    else { op_ = Op::WriteTrack; }
+    // Real hardware retries for 5 revolutions before RNF; fail fast (~10 ms) with no disk.
+    countdown_ = ready() && img ? 3 * kCyclesPerMs + std::int64_t(std::max(1u, sectorCount_)) * kCyclesPerMs
+                                : 10 * kCyclesPerMs;
+}
+
+void AtariDmaFdc::finishTypeI() {
+    status_ &= ~kBusy;
+    if (!ready()) { status_ |= kRnf; intrq_ = true; return; }     // seek error: no media
+    const std::uint8_t cmd = command_;
+    unsigned& head = head_[drive_];
+    FloppyImage& img = disks_[drive_];
+    unsigned target = head;
+    switch (cmd >> 4) {
+    case 0x0: target = 0; break;
+    case 0x1: target = data_; break;
+    case 0x2: case 0x3: target = stepOut_ ? (head ? head - 1 : 0) : head + 1; break;
+    case 0x4: case 0x5: target = head + 1; break;
+    case 0x6: case 0x7: target = head ? head - 1 : 0; break;
+    }
+    if (target > 85) target = 85;
+    head = target;
+    const std::uint8_t kind = cmd >> 4;
+    if (kind == 0) track_ = 0;
+    else if (kind == 1) track_ = data_;
+    else if (cmd & 0x10) track_ = static_cast<std::uint8_t>(head);   // u flag: update track register
+    if (cmd & 4) status_ |= kHead;
+    if ((cmd & 4) && head >= img.tracks + 4u) status_ |= kRnf;       // verify failure past media
+    intrq_ = true;
+}
+
+void AtariDmaFdc::finishRead() {
+    status_ &= ~kBusy;
+    FloppyImage* img = image();
+    if (!ready() || !img) { status_ |= kRnf; intrq_ = true; dmaError_ = true; return; }
+    const bool multi = (command_ & 0x10) != 0;
+    unsigned t = head_[drive_];
+    bool any = false;
+    while (true) {
+        if (track_ != t) { status_ |= kRnf; break; }
+        std::uint8_t* src = img->sector(t, side_, sector_);
+        if (!src) { status_ |= kRnf; break; }
+        if (sectorCount_ == 0 || !ram_ || dmaAddress_ + 512 > ramSize_) { dmaError_ = sectorCount_ != 0; break; }
+        std::memcpy(ram_ + dmaAddress_, src, 512);
+        dmaAddress_ += 512;
+        --sectorCount_;
+        any = true;
+        if (!multi) break;
+        ++sector_;
+        if (sectorCount_ == 0 && sector_ > img->sectorsPerTrack) { break; }
+        if (sector_ > img->sectorsPerTrack) { status_ |= kRnf; break; }
+    }
+    (void)any;
+    intrq_ = true;
+}
+
+void AtariDmaFdc::finishWrite() {
+    status_ &= ~kBusy;
+    FloppyImage* img = image();
+    if (!ready() || !img) { status_ |= kRnf; intrq_ = true; dmaError_ = true; return; }
+    const bool multi = (command_ & 0x10) != 0;
+    const unsigned t = head_[drive_];
+    while (true) {
+        if (track_ != t) { status_ |= kRnf; break; }
+        std::uint8_t* dst = img->sector(t, side_, sector_);
+        if (!dst) { status_ |= kRnf; break; }
+        if (sectorCount_ == 0 || !ram_ || dmaAddress_ + 512 > ramSize_) { dmaError_ = sectorCount_ != 0; break; }
+        std::memcpy(dst, ram_ + dmaAddress_, 512);
+        img->dirty = true;
+        dmaAddress_ += 512;
+        --sectorCount_;
+        if (!multi) break;
+        ++sector_;
+        if (sectorCount_ == 0 && sector_ > img->sectorsPerTrack) break;
+        if (sector_ > img->sectorsPerTrack) { status_ |= kRnf; break; }
+    }
+    intrq_ = true;
+}
+
+void AtariDmaFdc::complete() {
+    const Op op = op_;
+    op_ = Op::None;
+    switch (op) {
+    case Op::TypeI: finishTypeI(); break;
+    case Op::ReadSector: finishRead(); break;
+    case Op::WriteSector: finishWrite(); break;
+    case Op::ReadAddress:                                         // ID field not exposed: report track as sector
+        status_ &= ~kBusy;
+        if (!ready()) status_ |= kRnf; else sector_ = track_;
+        intrq_ = true;
+        break;
+    case Op::ReadTrack: case Op::WriteTrack:                      // raw track access/formatting: not supported
+        status_ &= ~kBusy;
+        status_ |= kRnf;
+        intrq_ = true;
+        break;
+    case Op::None: break;
+    }
+}
+
+void AtariDmaFdc::tick(std::uint64_t cycles) {
+    cycles_ += cycles;
+    if (op_ == Op::None) return;
+    countdown_ -= static_cast<std::int64_t>(cycles);
+    if (countdown_ <= 0) complete();
+}
+
 }

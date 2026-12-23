@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +14,8 @@
 #include "atari_acia.h"
 #include "atari_dma_fdc.h"
 #include "atari_ste_audio.h"
+#include "atari_ym2149.h"
+#include "atari_blitter.h"
 
 namespace wst {
 
@@ -36,6 +39,32 @@ public:
     std::uint64_t hblCount() const { return hblCount_; }
     std::uint64_t vblCount() const { return vblCount_; }
     std::uint64_t executeInstructions(std::uint64_t count);
+
+    // GLUE state (PAL: 313 lines x 512 cycles, DE on lines 63..262, cycles 56..375).
+    static constexpr unsigned kCyclesPerLine = 512;
+    static constexpr unsigned kLinesPerFrame = 313;
+    static constexpr unsigned kFirstDeLine = 63;
+    static constexpr unsigned kLastDeLine = 262;
+    static constexpr unsigned kDeStartCycle = 56;
+    static constexpr unsigned kDeEndCycle = 376;
+    bool deActive() const;
+    unsigned glueLine() const { return glueLine_; }
+    unsigned glueLineCycle() const { return static_cast<unsigned>(glueCycleAccumulator_); }
+    AtariIkbd& ikbd() { return acia_.ikbd(); }
+    AtariDmaFdc& fdc() { return dmaFdc_; }
+    AtariYm2149& ym() { return ym2149_; }
+    AtariSteAudio& steAudio() { return steAudio_; }
+    // Mixed stereo output (YM2149 + STE DMA sound) at 48 kHz.
+    std::size_t drainAudio(std::int16_t* stereo, std::size_t maxFrames);
+    bool aciaIrq() const { return acia_.irq(); }
+    const Framebuffer& framebuffer() const { return shifter_.framebuffer(); }
+    const AtariShifter& shifter() const { return shifter_; }
+    bool hblLatched() const { return hblPending_; }
+    bool vblLatched() const { return vblPending_; }
+    std::uint64_t totalCycles() const { return totalCycles_; }
+    std::uint64_t vectorCount(unsigned nr) const { return nr < 256 ? vectorCounts_[nr] : 0; }
+    // Recompute CPU IPL from MFP (6) > VBL (4) > HBL (2).
+    void updateIpl();
 
     moira::u8 read8(moira::u32 addr) const override;
     moira::u16 read16(moira::u32 addr) const override;
@@ -61,12 +90,19 @@ private:
         Ym2149,
         Shifter,
         SteShadow,
+        Blitter,
         GenericPorts,
         Void,
         BusError
     };
 
     AddressRegion classifyAddress(moira::u32 address) const;
+    struct BlitBus : BlitterBus {
+        StMachine* m;
+        explicit BlitBus(StMachine* machine) : m(machine) {}
+        std::uint16_t read16(std::uint32_t a) override;
+        void write16(std::uint32_t a, std::uint16_t v) override;
+    };
 
     std::vector<std::uint8_t> ram_;
     std::vector<std::uint8_t> rom_;
@@ -80,12 +116,14 @@ private:
     mutable AtariDmaFdc dmaFdc_;
     mutable AtariSteAudio steAudio_;
     mutable AtariYm2149 ym2149_;
+    mutable AtariBlitter blitter_;
     mutable std::uint64_t glueCycleAccumulator_ = 0;
     mutable unsigned glueLine_ = 0;
     mutable bool hblPending_ = false;
     mutable bool vblPending_ = false;
-    mutable unsigned hblInterruptCycles_ = 0;
-    mutable unsigned vblInterruptCycles_ = 0;
+    mutable std::uint64_t totalCycles_ = 0;
+    mutable unsigned pendingWait_ = 0;
+    std::array<std::uint64_t, 256> vectorCounts_{};
     mutable std::uint64_t hblCount_ = 0;
     mutable std::uint64_t vblCount_ = 0;
     mutable std::set<moira::u32> loggedReads_;

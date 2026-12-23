@@ -82,14 +82,19 @@ void StMachine::reset() {
 
     mfp_.reset();
     shifter_.reset();
+    shifter_.setSte(isSte_);
     acia_.reset();
     dmaFdc_.reset();
+    dmaFdc_.setMemory(ram_.data(), ram_.size());
     steAudio_.reset();
     ym2149_.reset();
+    blitter_.reset();
     glueCycleAccumulator_ = 0;
     glueLine_ = 0;
     hblPending_ = vblPending_ = false;
-    hblInterruptCycles_ = vblInterruptCycles_ = 0;
+    totalCycles_ = 0;
+    pendingWait_ = 0;
+    vectorCounts_.fill(0);
     hblCount_ = vblCount_ = 0;
     mmuLatch_ = ram_.size() == 512 * 1024 ? 0x04 :
                  ram_.size() == 1024 * 1024 ? 0x05 :
@@ -122,23 +127,29 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     if (mfp_.handles(address)) return AddressRegion::Mfp;
     if (acia_.handles(address)) return AddressRegion::Acia;
     if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
-    if (steAudio_.handles(address)) return AddressRegion::SteAudio;
+    if (isSte_ && steAudio_.handles(address)) return AddressRegion::SteAudio;
+    if (isSte_ && blitter_.handles(address)) return AddressRegion::Blitter;
     if (ym2149_.handles(address)) return AddressRegion::Ym2149;
     if (shifter_.handlesRead(address)) return AddressRegion::Shifter;
-    if ((address >= 0xFF8C00 && address <= 0xFF8FFF) ||
-        (address >= 0xFF9200 && address <= 0xFF93FF)) return AddressRegion::SteShadow;
 
+    // I/O map per machine model, as Hatari and esp32ste have it: absent hardware raises a bus error
+    // (EmuTOS detects blitter/Mega STE/TT/FPU through it); a few unused windows read $FF.
     if (isSte_ && address >= kRomBase && address < 0xFF0000) return AddressRegion::OpenBus;
     if (address >= 0xFA0000 && address < kRomBase) return AddressRegion::Cartridge;
-    if (address >= kPortsBase && address <= kPortsEnd) return AddressRegion::GenericPorts;
-
-    if (address >= kPortsEnd + 1) return AddressRegion::BusError;
-    if (address >= 0x400000 && address < kPortsBase) return AddressRegion::Void;
+    if (address >= 0xFF8000 && address <= 0xFF800F) return AddressRegion::OpenBus;     // MMU block
+    if (address >= 0xFF9000 && address <= 0xFF9001) return AddressRegion::OpenBus;
+    if (isSte_ && ((address >= 0xFF9200 && address <= 0xFF9203) ||                      // STE joypad ports
+                   (address >= 0xFF9210 && address <= 0xFF9217)))
+        return AddressRegion::SteShadow;
+    if (address >= 0xFFFC08 && address <= 0xFFFDFF) return AddressRegion::OpenBus;      // no RTC: reads $FF
+    if (address >= kPortsBase) return AddressRegion::BusError;
+    if (address >= 0x400000) return AddressRegion::Void;
     return AddressRegion::BusError;
 }
 
 int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
     address &= kAddressSpaceMask;
+    if (address >= 0xFF8000 && address <= 0xFF800F) return size <= 2 ? 4 : 8;   // MMU block
     switch (classifyAddress(address)) {
     case AddressRegion::Ram:
         return address < ram_.size() ? 0 : 0;
@@ -160,68 +171,98 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
     }
 }
 
+bool StMachine::deActive() const {
+    return glueLine_ >= kFirstDeLine && glueLine_ <= kLastDeLine &&
+           glueCycleAccumulator_ >= kDeStartCycle && glueCycleAccumulator_ < kDeEndCycle;
+}
+
+void StMachine::updateIpl() {
+    if (mfp_.interruptPending()) setIPL(6);
+    else if (vblPending_) setIPL(4);
+    else if (hblPending_) setIPL(2);
+    else setIPL(0);
+}
+
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
         const auto clockBefore = getClock();
+        pendingWait_ = 0;
         execute();
-        const auto elapsed = getClock() - clockBefore;
-        const auto cpuCycles = elapsed > 0 ? static_cast<std::uint64_t>(elapsed) : 0;
+        // ST bus cycles are 4-cycle aligned: every instruction costs a multiple of 4.
+        auto elapsed = getClock() - clockBefore;
+        if (elapsed < 0) elapsed = 0;
+        std::uint64_t cpuCycles = static_cast<std::uint64_t>(elapsed) + pendingWait_;
+        cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
+        setClock(clockBefore + static_cast<moira::i64>(cpuCycles));
+        totalCycles_ += cpuCycles;
         mfp_.tick(cpuCycles);
+        acia_.tick(cpuCycles);
+        dmaFdc_.tick(cpuCycles);
+        ym2149_.tick(cpuCycles);
+        mfp_.setGPIPLine(5, !dmaFdc_.irq());   // FDC/HDC INTRQ is active-low on GPIP5
+        if (steAudio_.tick(cpuCycles, ram_.data(), ram_.size()) && isSte_) mfp_.timerEvent(0);   // DMA frame end -> Timer A input
+        mfp_.setGPIPLine(4, !acia_.irq());   // ACIA /IRQ is active-low on GPIP4
         advanceGlueCycles(cpuCycles);
-
-        if (hblInterruptCycles_ > 0) --hblInterruptCycles_;
-        if (vblInterruptCycles_ > 0) --vblInterruptCycles_;
-        hblPending_ = hblInterruptCycles_ > 0;
-        vblPending_ = vblInterruptCycles_ > 0;
-
-        if (mfp_.interruptPending()) {
-            setIPL(6);
-        } else if (vblPending_) {
-            setIPL(4);
-        } else if (hblPending_) {
-            setIPL(2);
-        } else {
-            setIPL(0);
-        }
+        updateIpl();
     }
     return executed;
 }
 
 void StMachine::advanceGlueCycles(std::uint64_t cycles) {
-    glueCycleAccumulator_ += cycles;
-    constexpr std::uint64_t kCyclesPerPalLine = 512;
-    while (glueCycleAccumulator_ >= kCyclesPerPalLine) {
-        glueCycleAccumulator_ -= kCyclesPerPalLine;
-        hblPending_ = true;
-        hblInterruptCycles_ = 64;
-        ++hblCount_;
-        ++glueLine_;
-        if (glueLine_ >= 313) {
-            glueLine_ = 0;
-            vblPending_ = true;
-            vblInterruptCycles_ = 64;
-            ++vblCount_;
+    // Walk the line in segments so DE edges and line starts land on exact cycles.
+    while (cycles > 0) {
+        const bool inDeLine = glueLine_ >= kFirstDeLine && glueLine_ <= kLastDeLine;
+        std::uint64_t next = kCyclesPerLine;
+        if (inDeLine) {
+            if (glueCycleAccumulator_ < kDeStartCycle) next = kDeStartCycle;
+            else if (glueCycleAccumulator_ < kDeEndCycle) next = kDeEndCycle;
+        }
+        const std::uint64_t step = std::min<std::uint64_t>(cycles, next - glueCycleAccumulator_);
+        glueCycleAccumulator_ += step;
+        cycles -= step;
+        if (glueCycleAccumulator_ == kDeStartCycle && inDeLine) {
+            mfp_.setTimerInput(1, true);
+        } else if (glueCycleAccumulator_ == kDeEndCycle && inDeLine) {
+            shifter_.renderLine(ram_.data(), ram_.size(), glueLine_ - kFirstDeLine);
+            mfp_.setTimerInput(1, false);
+            mfp_.timerEvent(1);  // Timer B event count: end of each displayed line
+        } else if (glueCycleAccumulator_ == kCyclesPerLine) {
+            glueCycleAccumulator_ = 0;
+            hblPending_ = true;
+            ++hblCount_;
+            if (++glueLine_ >= kLinesPerFrame) {
+                glueLine_ = 0;
+                shifter_.endFrame();
+                shifter_.beginFrame();
+                vblPending_ = true;
+                ++vblCount_;
+            }
         }
     }
 }
 
 void StMachine::willInterrupt(moira::u8 level) {
-    if (level == 6) {
-        mfp_.acknowledge();
-    }
+    // IACK: GLUE latches are released by the CPU acknowledge; MFP is released in readIrqVector.
+    if (level == 4) vblPending_ = false;
+    else if (level == 2) hblPending_ = false;
     setIPL(0);
 }
 
 void StMachine::didJumpToVector(int nr, moira::u32 addr) {
-    std::printf("Exception vector %d -> $%06X PC=$%06X\n",
-                nr, static_cast<unsigned>(addr & 0xFFFFFF),
-                static_cast<unsigned>(getPC() & 0xFFFFFF));
+    if (nr >= 0 && nr < 256) ++vectorCounts_[nr];
+    static unsigned printed = 0;
+    if (nr < 24 && printed++ < 64) {
+        std::printf("Exception vector %d -> $%06X PC=$%06X\n",
+                    nr, static_cast<unsigned>(addr & 0xFFFFFF),
+                    static_cast<unsigned>(getPC() & 0xFFFFFF));
+    }
 }
 
 moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) const {
     if (level == 6) {
         *vector = const_cast<AtariMfp&>(mfp_).acknowledgeVector();
+        if (*vector == 24) return moira::IrqMode::SPURIOUS;
         return moira::IrqMode::USER;
     }
     return moira::IrqMode::AUTO;
@@ -244,6 +285,7 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     case AddressRegion::Rom:
         return rom_[addr - romBase_];
     case AddressRegion::Mfp:
+        pendingWait_ += 2;
         return mfp_.read(addr);
     case AddressRegion::Acia:
         return acia_.read(addr);
@@ -254,9 +296,13 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     case AddressRegion::Ym2149:
         return ym2149_.read(addr);
     case AddressRegion::Shifter:
+        if (addr >= 0xFF8205 && addr <= 0xFF8209)
+            shifter_.setScanPosition(glueLine_ >= kFirstDeLine ? glueLine_ - kFirstDeLine : 0, glueLineCycle(), deActive());
         return shifter_.read(addr);
+    case AddressRegion::Blitter:
+        return blitter_.read(addr);
     case AddressRegion::SteShadow:
-        return 0;
+        return 0xFF;   // joypads: nothing pressed
     case AddressRegion::GenericPorts:
         logMmioRead(addr);
         return ports_[addr - kPortsBase];
@@ -296,6 +342,7 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
         const_cast<std::vector<std::uint8_t>&>(ram_)[addr] = val;
         return;
     case AddressRegion::Mfp:
+        pendingWait_ += 2;
         mfp_.write(addr, val);
         return;
     case AddressRegion::Acia:
@@ -309,10 +356,16 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::Ym2149:
         ym2149_.write(addr, val);
+        dmaFdc_.setDriveSelect(ym2149_.portA());
         return;
     case AddressRegion::Shifter:
         shifter_.write(addr, val);
         return;
+    case AddressRegion::Blitter: {
+        BlitBus bus{const_cast<StMachine*>(this)};
+        pendingWait_ += blitter_.write(addr, val, bus);
+        return;
+    }
     case AddressRegion::SteShadow:
     case AddressRegion::Cartridge:
     case AddressRegion::OpenBus:
@@ -331,6 +384,11 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
 }
 
 void StMachine::write16(moira::u32 addr, moira::u16 val) const {
+    if (isSte_ && blitter_.handles(addr & kAddressSpaceMask) && !(addr & 1)) {   // whole-word writes: control+skew land together
+        BlitBus bus{const_cast<StMachine*>(this)};
+        pendingWait_ += blitter_.write16(addr & kAddressSpaceMask, val, bus);
+        return;
+    }
     write8(addr, static_cast<moira::u8>(val >> 8));
     write8(addr + 1, static_cast<moira::u8>(val));
 }
@@ -360,11 +418,48 @@ void StMachine::logMmioWrite(moira::u32 addr, moira::u8 val) const {
 void StMachine::logUnmapped(moira::u32 addr, bool write) const {
     static unsigned count = 0;
     if (count++ < kMaxMmioLogEntries) {
-        std::printf("Unmapped %s $%06X PC=$%06X\n",
+        std::printf("Unmapped %s $%06X PC=$%06X A0=%08X A1=%08X D0=%08X SP=%08X [%08X %08X %08X]\n",
                     write ? "write" : "read",
                     static_cast<unsigned>(addr & kAddressSpaceMask),
-                    static_cast<unsigned>(getPC()));
+                    static_cast<unsigned>(getPC()), (unsigned)getA(0), (unsigned)getA(1), (unsigned)getD(0), (unsigned)getSP(),
+                    (unsigned)(getSP() < ram_.size() - 12 ? (ram_[getSP()] << 24 | ram_[getSP()+1] << 16 | ram_[getSP()+2] << 8 | ram_[getSP()+3]) : 0),
+                    (unsigned)(getSP() < ram_.size() - 12 ? (ram_[getSP()+4] << 24 | ram_[getSP()+5] << 16 | ram_[getSP()+6] << 8 | ram_[getSP()+7]) : 0),
+                    (unsigned)(getSP() < ram_.size() - 12 ? (ram_[getSP()+8] << 24 | ram_[getSP()+9] << 16 | ram_[getSP()+10] << 8 | ram_[getSP()+11]) : 0));
     }
+}
+
+} // namespace wst
+
+namespace wst {
+
+std::size_t StMachine::drainAudio(std::int16_t* out, std::size_t maxFrames) {
+    std::size_t n = std::min({maxFrames, ym2149_.available(), steAudio_.available()});
+    if (n == 0) return 0;
+    std::vector<std::int16_t> ym(n), ste(2 * n);
+    ym2149_.drain(ym.data(), n);
+    steAudio_.drain(ste.data(), n);
+    for (std::size_t i = 0; i < n; ++i) {
+        out[2 * i] = static_cast<std::int16_t>(std::clamp(int(ym[i]) + ste[2 * i], -32768, 32767));
+        out[2 * i + 1] = static_cast<std::int16_t>(std::clamp(int(ym[i]) + ste[2 * i + 1], -32768, 32767));
+    }
+    return n;
+}
+
+} // namespace wst
+
+namespace wst {
+
+std::uint16_t StMachine::BlitBus::read16(std::uint32_t a) {
+    a &= 0xFFFFFE;
+    if (a + 1 < m->ram_.size()) return static_cast<std::uint16_t>(m->ram_[a] << 8 | m->ram_[a + 1]);
+    if (a >= m->romBase_ && a - m->romBase_ + 1 < m->rom_.size())
+        return static_cast<std::uint16_t>(m->rom_[a - m->romBase_] << 8 | m->rom_[a - m->romBase_ + 1]);
+    return 0xFFFF;
+}
+
+void StMachine::BlitBus::write16(std::uint32_t a, std::uint16_t v) {
+    a &= 0xFFFFFE;
+    if (a + 1 < m->ram_.size()) { m->ram_[a] = v >> 8; m->ram_[a + 1] = static_cast<std::uint8_t>(v); }
 }
 
 } // namespace wst

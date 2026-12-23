@@ -8,8 +8,10 @@ void AtariMfp::reset() {
     timerReload_.fill(0);
     timerPrescalerAccumulator_.fill(0);
     timerMode_.fill(0);
+    timerInput_.fill(false);
     mfpClockRemainder_ = 0;
-    gpipIn_ = gpipOut_ = 0;
+    gpipIn_ = 0xFE;  // idle ST lines: mono-detect=1 (colour), FDC/ACIA inactive (high)
+    gpipOut_ = 0;
 }
 
 unsigned AtariMfp::registerIndex(std::uint32_t address) const {
@@ -25,31 +27,57 @@ std::uint8_t AtariMfp::read(std::uint32_t address) const {
     const unsigned index = registerIndex(address);
     if (index == 0) return (gpipIn_ & ~registers_[2]) | (gpipOut_ & registers_[2]);
     if (index >= 15 && index <= 18) {
-        const unsigned timer = index == 15 ? 0 : index == 16 ? 1 : index == 17 ? 2 : 3;
-        return static_cast<std::uint8_t>(timerCounter_[timer] & 0xff);
+        return static_cast<std::uint8_t>(timerCounter_[index - 15] & 0xff);
     }
-    return registers_[registerIndex(address)];
+    return registers_[index];
 }
 
 void AtariMfp::write(std::uint32_t address, std::uint8_t value) {
     if (!handles(address)) return;
     const unsigned index = registerIndex(address);
-    registers_[index] = value;
-    if (index == 0) gpipOut_ = value;
-    if (index == 12) { timerMode_[0] = value & 0x0F; if (!value) timerCounter_[0] = timerReload_[0]; }
-    if (index == 13) { timerMode_[1] = value & 0x0F; if (!value) timerCounter_[1] = timerReload_[1]; }
-    if (index == 14) {
-        timerMode_[2] = (value >> 4) & 0x0F;
-        timerMode_[3] = value & 0x0F;
+    switch (index) {
+    case 3: case 4:  // IERA/IERB: disabling a channel also clears its pending bit
+        registers_[index] = value;
+        registers_[index + 2] &= value;
+        return;
+    case 5: case 6: case 7: case 8:  // IPR/ISR: writing 0 clears, 1 leaves unchanged
+        registers_[index] &= value;
+        return;
+    case 11:
+        registers_[11] = value;
+        if (!(value & 0x08)) { registers_[7] = 0; registers_[8] = 0; }  // auto EOI: no in-service
+        return;
+    case 12: case 13: {  // TACR/TBCR
+        const unsigned t = index - 12;
+        registers_[index] = value;
+        timerMode_[t] = value & 0x0F;
+        if (value & 0x10) timerCounter_[t] = timerReload_[t];  // reset bit
+        return;
     }
-    if (index == 15) timerReload_[0] = timerCounter_[0] = value ? value : 256;
-    if (index == 16) timerReload_[1] = timerCounter_[1] = value ? value : 256;
-    if (index == 17) timerReload_[2] = timerCounter_[2] = value ? value : 256;
-    if (index == 18) timerReload_[3] = timerCounter_[3] = value ? value : 256;
-    if (index == 3) { /* IERA upper 8 */ registers_[3] = value; }
-    if (index == 4) { /* IERB lower 8 */ registers_[4] = value; }
-    if (index == 9) registers_[9] = value;
-    if (index == 10) registers_[10] = value;
+    case 14:  // TCDCR: C bits 6-4, D bits 2-0 (delay mode only)
+        registers_[index] = value & 0x77;
+        timerMode_[2] = (value >> 4) & 7;
+        timerMode_[3] = value & 7;
+        return;
+    case 15: case 16: case 17: case 18: {
+        const unsigned t = index - 15;
+        const std::uint16_t v = value ? value : 256;
+        timerReload_[t] = v;
+        if (timerMode_[t] == 0) timerCounter_[t] = v;  // loads at once only while stopped
+        registers_[index] = value;
+        return;
+    }
+    default:
+        registers_[index] = value;
+        if (index == 0) gpipOut_ = value;
+    }
+}
+
+void AtariMfp::raise(unsigned channel) {
+    // A channel only latches pending while enabled in IER.
+    const std::uint8_t bit = static_cast<std::uint8_t>(1u << (channel & 7));
+    if (channel >= 8) { if (registers_[3] & bit) registers_[5] |= bit; }
+    else { if (registers_[4] & bit) registers_[6] |= bit; }
 }
 
 void AtariMfp::setGPIPLine(unsigned line, bool level) {
@@ -60,47 +88,35 @@ void AtariMfp::setGPIPLine(unsigned line, bool level) {
     if (level) gpipIn_ |= mask;
     else gpipIn_ &= static_cast<std::uint8_t>(~mask);
 
-    const bool aerActiveHigh = (registers_[1] & mask) == 0;
-    if ((level && aerActiveHigh) || (!level && !aerActiveHigh)) {
+    // AER bit set = interrupt on low->high, clear = high->low.
+    const bool aerRising = (registers_[1] & mask) != 0;
+    if (level == aerRising) {
         constexpr std::uint8_t channels[8] = {0,1,2,3,6,7,14,15};
-        const unsigned channel = channels[line];
-        if (channel < 8) registers_[6] |= static_cast<std::uint8_t>(1u << channel);
-        else registers_[5] |= static_cast<std::uint8_t>(1u << (channel - 8));
+        raise(channels[line]);
     }
 }
 
-bool AtariMfp::interruptPending() const {
-    const std::uint16_t enabledA = static_cast<std::uint16_t>(registers_[3]) << 8;
-    const std::uint16_t enabledB = registers_[4];
-    const std::uint16_t maskedA = enabledA & (static_cast<std::uint16_t>(registers_[9]) << 8);
-    const std::uint16_t maskedB = enabledB & registers_[10];
-    const std::uint16_t pendingA = static_cast<std::uint16_t>(registers_[5]) << 8;
-    const std::uint16_t pendingB = registers_[6];
-    if ((pendingA & maskedA) != 0 || (pendingB & maskedB) != 0) return true;
-    const std::uint8_t enabled = registers_[3] & registers_[9];
-    const std::uint8_t enabledB8 = registers_[4] & registers_[10];
-    (void)enabled;
-    (void)enabledB8;
-    return false;
+bool AtariMfp::inService(unsigned channel) const {
+    return ((channel >= 8 ? registers_[7] >> (channel - 8) : registers_[8] >> channel) & 1) != 0;
 }
 
-void AtariMfp::acknowledge() {
-    registers_[5] = 0;
-    registers_[6] = 0;
+int AtariMfp::highestPending() const {
+    for (int channel = 15; channel >= 0; --channel) {
+        // An in-service channel (software EOI) blocks itself and every lower priority.
+        if ((registers_[11] & 0x08) && inService(channel)) return -1;
+        const std::uint8_t bit = static_cast<std::uint8_t>(1u << (channel & 7));
+        const bool pending = channel >= 8 ? (registers_[5] & registers_[9] & bit)
+                                          : (registers_[6] & registers_[10] & bit);
+        if (pending) return channel;
+    }
+    return -1;
 }
+
+bool AtariMfp::interruptPending() const { return highestPending() >= 0; }
 
 std::uint8_t AtariMfp::acknowledgeVector() {
-    const std::uint16_t pendingA = static_cast<std::uint16_t>(registers_[5]) << 8;
-    const std::uint16_t pendingB = registers_[6];
-    const std::uint16_t pending = pendingA | pendingB;
-    int channel = -1;
-    for (int candidate = 15; candidate >= 0; --candidate) {
-        if (pending & (1u << candidate)) {
-            channel = candidate;
-            break;
-        }
-    }
-    if (channel < 0) return 24;
+    const int channel = highestPending();
+    if (channel < 0) return 24;  // spurious
     if (channel < 8) registers_[6] &= static_cast<std::uint8_t>(~(1u << channel));
     else registers_[5] &= static_cast<std::uint8_t>(~(1u << (channel - 8)));
     const std::uint8_t vr = registers_[11];
@@ -108,15 +124,26 @@ std::uint8_t AtariMfp::acknowledgeVector() {
         if (channel >= 8) registers_[7] |= static_cast<std::uint8_t>(1u << (channel - 8));
         else registers_[8] |= static_cast<std::uint8_t>(1u << channel);
     }
-    return static_cast<std::uint8_t>((vr & 0xF0) | (channel & 0x0F));
+    return static_cast<std::uint8_t>((vr & 0xF0) | channel);
 }
 
 void AtariMfp::timerUnderflow(unsigned timer) {
     timerCounter_[timer] = timerReload_[timer];
     constexpr std::uint8_t channels[4] = {13, 8, 5, 4};
-    const unsigned channel = channels[timer];
-    if (channel < 8) registers_[6] |= static_cast<std::uint8_t>(1u << channel);
-    else registers_[5] |= static_cast<std::uint8_t>(1u << (channel - 8));
+    raise(channels[timer]);
+}
+
+void AtariMfp::decrementTimer(unsigned t) {
+    if (timerCounter_[t] == 0) timerCounter_[t] = timerReload_[t] ? timerReload_[t] : 256;
+    if (--timerCounter_[t] == 0) timerUnderflow(t);
+}
+
+void AtariMfp::timerEvent(unsigned timer) {
+    if (timer < 2 && timerMode_[timer] == 8) decrementTimer(timer);
+}
+
+void AtariMfp::setTimerInput(unsigned timer, bool level) {
+    if (timer < 2) timerInput_[timer] = level;
 }
 
 void AtariMfp::tick(std::uint64_t cpuCycles) {
@@ -125,14 +152,16 @@ void AtariMfp::tick(std::uint64_t cpuCycles) {
     mfpClockRemainder_ = scaled % 8021247;
     constexpr std::uint16_t prescale[8] = {0,4,10,16,50,64,100,200};
     for (unsigned t = 0; t < 4; ++t) {
-        if (timerMode_[t] == 0 || timerMode_[t] == 8) continue;
-        const unsigned div = prescale[timerMode_[t] & 7];
+        const std::uint8_t mode = timerMode_[t];
+        if (mode == 0 || mode == 8) continue;
+        // Modes 1-7 delay; A/B modes 9-15 pulse-width (count only while input high).
+        if (mode > 7 && !timerInput_[t]) continue;
+        const unsigned div = prescale[mode & 7];
         if (div == 0) continue;
         timerPrescalerAccumulator_[t] += static_cast<std::uint16_t>(clocks);
         while (timerPrescalerAccumulator_[t] >= div) {
             timerPrescalerAccumulator_[t] -= div;
-            if (timerCounter_[t] == 0) timerCounter_[t] = timerReload_[t] ? timerReload_[t] : 256;
-            if (--timerCounter_[t] == 0) timerUnderflow(t);
+            decrementTimer(t);
         }
     }
 }

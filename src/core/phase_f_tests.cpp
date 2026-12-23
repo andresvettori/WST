@@ -1,0 +1,166 @@
+#include "atari_dma_fdc.h"
+#include "atari_ym2149.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+#define REQUIRE(condition) \
+    do { if (!(condition)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); return 1; } } while (0)
+
+using wst::AtariDmaFdc;
+
+static void wr16(AtariDmaFdc& f, std::uint32_t a, std::uint16_t v) { f.write(a, v >> 8); f.write(a + 1, v & 0xFF); }
+static std::uint8_t rd(AtariDmaFdc& f, std::uint32_t a) { return f.read(a); }
+static void setMode(AtariDmaFdc& f, std::uint16_t m) { wr16(f, 0xFF8606, m); }
+static void cmd(AtariDmaFdc& f, std::uint8_t c) { setMode(f, 0x80); f.write(0xFF8605, c); }
+static void setDma(AtariDmaFdc& f, std::uint32_t a) {
+    f.write(0xFF860D, a & 0xFF); f.write(0xFF860B, (a >> 8) & 0xFF); f.write(0xFF8609, (a >> 16) & 0xFF);
+}
+static void setCount(AtariDmaFdc& f, unsigned n) { setMode(f, 0x90); f.write(0xFF8605, n); }
+static void run(AtariDmaFdc& f, unsigned ms = 200) { f.tick(std::uint64_t(ms) * 8021); }
+
+// 720K disk, 9 spt, 2 sides, 80 tracks; every byte = f(lba) so reads are checkable.
+static std::vector<std::uint8_t> makeDisk() {
+    std::vector<std::uint8_t> d(80 * 2 * 9 * 512);
+    for (std::size_t s = 0; s < d.size() / 512; ++s) for (unsigned i = 0; i < 512; ++i) d[s * 512 + i] = (s * 7 + i) & 0xFF;
+    d[0x18] = 9; d[0x1A] = 2;
+    return d;
+}
+
+static int testFdc() {
+    std::vector<std::uint8_t> ram(256 * 1024, 0xEE);
+    AtariDmaFdc f; f.reset();
+    f.setMemory(ram.data(), ram.size());
+    f.setDriveSelect(0x05);                          // side bit=1 -> side 0, drive A (bit1 clear), B off
+    REQUIRE(f.insertDisk(0, makeDisk()));
+    REQUIRE(f.disk(0).tracks == 80 && f.disk(0).sides == 2 && f.disk(0).sectorsPerTrack == 9);
+
+    // Restore: busy, then done with TRK0 and INTRQ.
+    cmd(f, 0x00);
+    setMode(f, 0x80);
+    REQUIRE((rd(f, 0xFF8605) & 0x01) != 0);          // busy (read doesn't clear INTRQ model issue: still busy)
+    run(f);
+    REQUIRE(f.irq());
+    const std::uint8_t st = rd(f, 0xFF8605);         // reading status clears INTRQ
+    REQUIRE(!f.irq());
+    REQUIRE((st & 0x01) == 0 && (st & 0x04) != 0 && (st & 0x80) == 0);
+
+    // Seek to track 5 with data register protocol.
+    setMode(f, 0x86); f.write(0xFF8605, 5);          // data reg = 5
+    cmd(f, 0x10);
+    run(f);
+    setMode(f, 0x82);
+    REQUIRE(rd(f, 0xFF8605) == 5);                   // track register
+
+    // Read sector 3, side 0, track 5 by DMA to $1000.
+    setMode(f, 0x84); f.write(0xFF8605, 3);          // sector reg
+    setDma(f, 0x1000);
+    setMode(f, 0x190); setMode(f, 0x90);             // toggle R/W to reset DMA, select count
+    setCount(f, 1);
+    cmd(f, 0x80);
+    REQUIRE(!f.irq());
+    run(f);
+    REQUIRE(f.irq());
+    const std::size_t lba = (5 * 2 + 0) * 9 + 2;
+    REQUIRE(ram[0x1000] == ((lba * 7) & 0xFF) && ram[0x11FF] == ((lba * 7 + 511) & 0xFF));
+    REQUIRE(ram[0x1200] == 0xEE);                    // exactly 512 bytes moved
+    REQUIRE(f.dmaAddress() == 0x1200 && f.sectorCount() == 0);
+    setMode(f, 0x80); (void)rd(f, 0xFF8605);
+    REQUIRE((rd(f, 0xFF8607) & 0x03) == 0x01);       // DMA status: no error, count zero
+
+    // Multi-sector read (m flag): sectors 1..3 on side 1 (drive select side bit 0 -> side 1).
+    f.setDriveSelect(0x04);
+    setMode(f, 0x84); f.write(0xFF8605, 1);
+    setDma(f, 0x4000);
+    setMode(f, 0x190); setMode(f, 0x90); setCount(f, 3);
+    cmd(f, 0x90);
+    run(f);
+    const std::size_t lba1 = (5 * 2 + 1) * 9;
+    REQUIRE(ram[0x4000] == ((lba1 * 7) & 0xFF) && ram[0x4400] == (((lba1 + 2) * 7) & 0xFF));
+    REQUIRE(f.sectorCount() == 0 && f.dmaAddress() == 0x4600);
+
+    // Write sector 9 side 1 track 5 from RAM; image updated and dirty.
+    for (unsigned i = 0; i < 512; ++i) ram[0x6000 + i] = static_cast<std::uint8_t>(0xA0 ^ i);
+    setMode(f, 0x84); f.write(0xFF8605, 9);
+    setDma(f, 0x6000);
+    setMode(f, 0x90); setMode(f, 0x190); setCount(f, 1);
+    setMode(f, 0x180); f.write(0xFF8605, 0xA0);
+    run(f);
+    REQUIRE(f.disk(0).data[(lba1 + 8) * 512 + 5] == (0xA0 ^ 5) && f.disk(0).dirty);
+
+    // Record not found: sector 10 on a 9-sector track.
+    setMode(f, 0x84); f.write(0xFF8605, 10);
+    setDma(f, 0x7000);
+    setMode(f, 0x190); setMode(f, 0x90); setCount(f, 1);
+    cmd(f, 0x80);
+    run(f);
+    setMode(f, 0x80);
+    REQUIRE((rd(f, 0xFF8605) & 0x10) != 0);
+
+    // Force interrupt with no condition clears busy without INTRQ.
+    cmd(f, 0x10); cmd(f, 0xD0);
+    REQUIRE(!f.irq());
+    run(f);
+
+    // No disk in drive B: not ready + RNF on read.
+    f.setDriveSelect(0x03 ^ 0x02 ^ 0x00 | 0x01);     // drive B selected (bit2 clear)
+    f.setDriveSelect(0x03);                          // bit1 set (A off), bit2 clear (B on), side 0
+    cmd(f, 0x80); run(f);
+    setMode(f, 0x80);
+    const std::uint8_t sb = rd(f, 0xFF8605);
+    REQUIRE((sb & 0x80) != 0 && (sb & 0x10) != 0);
+    return 0;
+}
+
+static int testYm() {
+    wst::AtariYm2149 ym;
+    // Port A round-trip (drive select bits).
+    ym.write(0xFF8800, 14); ym.write(0xFF8802, 0x25);
+    REQUIRE(ym.portA() == 0x25);
+    ym.write(0xFF8800, 14);
+    REQUIRE(ym.read(0xFF8800) == 0x25);
+    // Registers masked on read: reg1 only low 4 bits.
+    ym.write(0xFF8800, 1); ym.write(0xFF8802, 0xFF);
+    ym.write(0xFF8800, 1);
+    REQUIRE(ym.read(0xFF8800) == 0x0F);
+    REQUIRE(ym.read(0xFF8802) == 0xFF);
+
+    // Tone A: period 284 -> ~440 Hz (2 MHz / (16*284)); count zero crossings.
+    wst::AtariYm2149 t;
+    auto w = [&](unsigned r, unsigned v) { t.write(0xFF8800, r); t.write(0xFF8802, v); };
+    w(0, 284 & 0xFF); w(1, 284 >> 8); w(7, 0x3E); w(8, 0x0F);
+    t.tick(8021247);                                 // 1 second
+    std::vector<std::int16_t> buf(wst::AtariYm2149::kSampleRate + 100);
+    const std::size_t n = t.drain(buf.data(), buf.size());
+    REQUIRE(n >= 47900 && n <= 48100);
+    unsigned crossings = 0; bool prev = buf[0] > 3000;
+    for (std::size_t i = 1; i < n; ++i) { const bool cur = buf[i] > 3000; if (cur && !prev) ++crossings; prev = cur; }
+    REQUIRE(crossings >= 425 && crossings <= 455);   // ~440 Hz
+
+    // Silence when volume 0 / mixer off.
+    wst::AtariYm2149 s;
+    s.write(0xFF8800, 7); s.write(0xFF8802, 0xFF);
+    s.tick(800000);
+    const std::size_t k = s.drain(buf.data(), buf.size());
+    for (std::size_t i = 0; i < k; ++i) REQUIRE(buf[i] == 0);
+
+    // Envelope shape 0x0E-style ramp changes level over time; noise toggles output.
+    wst::AtariYm2149 e;
+    auto we = [&](unsigned r, unsigned v) { e.write(0xFF8800, r); e.write(0xFF8802, v); };
+    we(7, 0x3F ^ 0x01); we(0, 1); we(8, 0x10); we(11, 8); we(12, 0); we(13, 0x0C);  // saw up, loops
+    e.tick(400000);
+    const std::size_t m = e.drain(buf.data(), buf.size());
+    int lo = 32767, hi = -32768;
+    for (std::size_t i = 0; i < m; ++i) { lo = std::min<int>(lo, buf[i]); hi = std::max<int>(hi, buf[i]); }
+    REQUIRE(hi > lo + 1000);
+    return 0;
+}
+
+int main() {
+    if (int rc = testFdc()) return rc;
+    if (int rc = testYm()) return rc;
+    std::puts("PASS phase F/E");
+    return 0;
+}

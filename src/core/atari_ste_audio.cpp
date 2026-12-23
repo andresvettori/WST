@@ -1,32 +1,154 @@
 #include "atari_ste_audio.h"
 
+#include <cmath>
+
 namespace wst {
-void AtariSteAudio::reset() { control_ = mode_ = 0; start_ = end_ = 0; }
-bool AtariSteAudio::handles(std::uint32_t address) const {
-    return address >= 0xFF8900 && address <= 0xFF8943;
+
+void AtariSteAudio::reset() {
+    control_ = mode_ = 0;
+    start_ = end_ = counter_ = latchedStart_ = latchedEnd_ = 0;
+    mwData_ = mwMask_ = 0;
+    mwShift_ = 0;
+    masterVol_ = 40; leftVol_ = rightVol_ = 20;
+    updateGains();
+    phase_ = srPhase_ = 0;
+    curL_ = curR_ = 0;
+    samples_.clear();
 }
-std::uint8_t AtariSteAudio::read(std::uint32_t address) const {
-    if (address == 0xFF8901) return control_;
-    if (address == 0xFF8907) return mode_;
-    return 0;
-}
-void AtariSteAudio::write(std::uint32_t address, std::uint8_t value) {
-    if (address == 0xFF8901) control_ = value;
-    else if (address == 0xFF8907) mode_ = value;
-    else if (address >= 0xFF8902 && address <= 0xFF8905) {
-        const unsigned shift = (address - 0xFF8902) * 8;
-        start_ = (start_ & ~(0xFFu << shift)) | (static_cast<std::uint32_t>(value) << shift);
-    } else if (address >= 0xFF8912 && address <= 0xFF8915) {
-        const unsigned shift = (address - 0xFF8912) * 8;
-        end_ = (end_ & ~(0xFFu << shift)) | (static_cast<std::uint32_t>(value) << shift);
+
+bool AtariSteAudio::handles(std::uint32_t a) const { return a >= 0xFF8900 && a <= 0xFF8925; }
+
+std::uint8_t AtariSteAudio::read(std::uint32_t a) const {
+    switch (a) {
+    case 0xFF8901: return control_;
+    case 0xFF8903: return (start_ >> 16) & 0xFF;
+    case 0xFF8905: return (start_ >> 8) & 0xFF;
+    case 0xFF8907: return start_ & 0xFE;
+    case 0xFF8909: return (counter_ >> 16) & 0xFF;
+    case 0xFF890B: return (counter_ >> 8) & 0xFF;
+    case 0xFF890D: return counter_ & 0xFE;
+    case 0xFF890F: return (end_ >> 16) & 0xFF;
+    case 0xFF8911: return (end_ >> 8) & 0xFF;
+    case 0xFF8913: return end_ & 0xFE;
+    case 0xFF8921: return mode_;
+    case 0xFF8922: case 0xFF8923: case 0xFF8924: case 0xFF8925: {
+        // Transfer: 16 us, a bit per us (8 cycles). Data shifts left (zeros in) and reads 0 when done;
+        // the mask rotates left and reads itself again when done.
+        const bool isData = a < 0xFF8924;
+        std::uint16_t v;
+        if (!mwShift_) v = isData ? 0 : mwMask_;
+        else {
+            const unsigned n = (kMwCycles - mwShift_) / 8;
+            v = isData ? static_cast<std::uint16_t>(mwData_ << n)
+                       : static_cast<std::uint16_t>((mwMask_ << n) | (n ? mwMask_ >> (16 - n) : 0));
+        }
+        return (a & 1) ? (v & 0xFF) : (v >> 8);
+    }
+    default: return 0;
     }
 }
 
-void AtariYm2149::reset() { registers_[0] = {}; for (auto& r : registers_) r = 0; selected_ = 0; }
-bool AtariYm2149::handles(std::uint32_t address) const { return address >= 0xFF8800 && address <= 0xFF8802; }
-std::uint8_t AtariYm2149::read(std::uint32_t address) const { return address == 0xFF8800 ? registers_[selected_] : 0; }
-void AtariYm2149::write(std::uint32_t address, std::uint8_t value) {
-    if (address == 0xFF8800) selected_ = value & 0x0F;
-    else if (address == 0xFF8802 && selected_ < 16) registers_[selected_] = value;
+void AtariSteAudio::write(std::uint32_t a, std::uint8_t v) {
+    switch (a) {
+    case 0xFF8901:
+        control_ = v & 3;
+        if (control_ & 1) { counter_ = start_; latchedEnd_ = end_; }
+        break;
+    case 0xFF8903: start_ = (start_ & 0x00FFFF) | (std::uint32_t(v & 0x3F) << 16); break;
+    case 0xFF8905: start_ = (start_ & 0xFF00FF) | (std::uint32_t(v) << 8); break;
+    case 0xFF8907: start_ = (start_ & 0xFFFF00) | (v & 0xFE); break;
+    case 0xFF890F: end_ = (end_ & 0x00FFFF) | (std::uint32_t(v & 0x3F) << 16); break;
+    case 0xFF8911: end_ = (end_ & 0xFF00FF) | (std::uint32_t(v) << 8); break;
+    case 0xFF8913: end_ = (end_ & 0xFFFF00) | (v & 0xFE); break;
+    case 0xFF8921: mode_ = v & 0x83; break;
+    case 0xFF8922: mwData_ = (mwData_ & 0x00FF) | (std::uint16_t(v) << 8); break;
+    case 0xFF8923: mwData_ = (mwData_ & 0xFF00) | v; mwShift_ = kMwCycles; break;   // low byte write starts it
+    case 0xFF8924: mwMask_ = (mwMask_ & 0x00FF) | (std::uint16_t(v) << 8); break;
+    case 0xFF8925:
+        mwMask_ = (mwMask_ & 0xFF00) | v;
+        break;
+    default: break;
+    }
+}
+
+void AtariSteAudio::applyMicrowire() {
+    // Extract the bits selected by the mask (MSB first) into a command word.
+    std::uint32_t cmd = 0; unsigned bits = 0;
+    for (int i = 15; i >= 0; --i)
+        if (mwMask_ >> i & 1) { cmd = (cmd << 1) | ((mwData_ >> i) & 1); ++bits; }
+    if (bits < 11) return;
+    cmd &= 0x7FF;
+    if ((cmd >> 9) != 2) return;                      // device address 10 = LMC1992
+    const unsigned fn = (cmd >> 6) & 7, data = cmd & 0x3F;
+    if (fn == 3) masterVol_ = data > 40 ? 40 : data;  // 0..40, 2 dB steps
+    else if (fn == 4) leftVol_ = data > 20 ? 20 : data;
+    else if (fn == 5) rightVol_ = data > 20 ? 20 : data;
+    updateGains();
+}
+
+bool AtariSteAudio::advanceFrame() {
+    // End of frame: loop or stop; both raise the end-of-frame event.
+    if (control_ & 2) counter_ = start_, latchedEnd_ = end_;
+    else control_ &= ~1;
+    return true;
+}
+
+void AtariSteAudio::fetch(const std::uint8_t* ram, std::size_t ramSize) {
+    const bool mono = (mode_ & 0x80) != 0;
+    auto at = [&](std::uint32_t a) -> std::int8_t { return a < ramSize ? static_cast<std::int8_t>(ram[a]) : 0; };
+    curL_ = at(counter_);
+    curR_ = mono ? curL_ : at(counter_ + 1);
+    counter_ += mono ? 1 : 2;
+}
+
+bool AtariSteAudio::tick(std::uint64_t cycles, const std::uint8_t* ram, std::size_t ramSize) {
+    constexpr std::uint64_t kCpuHz = 8021247;
+    bool frameEnded = false;
+    if (mwShift_) {
+        if (cycles >= mwShift_) { mwShift_ = 0; applyMicrowire(); }
+        else mwShift_ -= static_cast<unsigned>(cycles);
+    }
+    const unsigned rate = 6258u << (mode_ & 3);       // 6258, 12516, 25032, 50064 (approx. of 6258*2^n)
+    std::uint64_t remaining = cycles;
+    while (remaining) {
+        const std::uint64_t step = remaining;         // process in one chunk; loops below handle events
+        remaining = 0;
+        srPhase_ += step * rate;
+        while (srPhase_ >= kCpuHz) {                  // a DMA sample frame is due
+            srPhase_ -= kCpuHz;
+            if (control_ & 1) {
+                if (counter_ >= latchedEnd_) { frameEnded |= advanceFrame(); if (!(control_ & 1)) { curL_ = curR_ = 0; continue; } }
+                fetch(ram, ramSize);
+            } else { curL_ = curR_ = 0; }
+        }
+        phase_ += step * kOutputRate;
+        while (phase_ >= kCpuHz) {
+            phase_ -= kCpuHz;
+            if (samples_.size() >= 2 * kOutputRate) { samples_.pop_front(); samples_.pop_front(); }
+            samples_.push_back(static_cast<std::int16_t>(curL_ * 128 * gainL_ * 0.5f));
+            samples_.push_back(static_cast<std::int16_t>(curR_ * 128 * gainR_ * 0.5f));
+        }
+    }
+    return frameEnded;
+}
+
+std::size_t AtariSteAudio::drain(std::int16_t* out, std::size_t maxFrames) {
+    std::size_t n = 0;
+    while (n < maxFrames && samples_.size() >= 2) {
+        out[2 * n] = samples_.front(); samples_.pop_front();
+        out[2 * n + 1] = samples_.front(); samples_.pop_front();
+        ++n;
+    }
+    return n;
+}
+
+} // namespace wst
+
+namespace wst {
+void AtariSteAudio::updateGains() {
+    auto db = [](unsigned v, unsigned maxv) { return v ? std::pow(10.0f, -(float(maxv) - float(v)) * 2.0f / 20.0f) : 0.0f; };
+    const float master = db(masterVol_, 40);
+    gainL_ = master * db(leftVol_, 20);
+    gainR_ = master * db(rightVol_, 20);
 }
 }

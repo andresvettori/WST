@@ -3,8 +3,12 @@ add_library(wst_core STATIC
     atari_mfp.cpp
     atari_shifter.cpp
     atari_acia.cpp
+    atari_ikbd.cpp
     atari_dma_fdc.cpp
     atari_ste_audio.cpp
+    atari_ym2149.cpp
+    atari_blitter.cpp
+    host_floppy.cpp
 )
 
 target_include_directories(wst_core
@@ -41,4 +45,41 @@ if(BUILD_TESTING)
         "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img"
         "${CMAKE_SOURCE_DIR}/roms/emutos-256k-1.4/etos256uk.img"
     )
+endif()
+
+add_executable(wst_frame_dump frame_dump.cpp)
+target_link_libraries(wst_frame_dump PRIVATE wst_core)
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_d_tests phase_d_tests.cpp)
+    target_link_libraries(wst_phase_d_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_d COMMAND wst_phase_d_tests
+        "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_c2_tests phase_c2_tests.cpp)
+    target_link_libraries(wst_phase_c2_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_c2 COMMAND wst_phase_c2_tests
+        "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_f_tests phase_f_tests.cpp)
+    target_link_libraries(wst_phase_f_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_f COMMAND wst_phase_f_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_g_tests phase_g_tests.cpp)
+    target_link_libraries(wst_phase_g_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_g COMMAND wst_phase_g_tests
+        "${CMAKE_SOURCE_DIR}/roms/emutos-256k-1.4/etos256uk.img")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_i_tests phase_i_tests.cpp)
+    target_link_libraries(wst_phase_i_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_i COMMAND wst_phase_i_tests
+        "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img")
 endif()

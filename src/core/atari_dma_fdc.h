@@ -1,16 +1,80 @@
 #pragma once
+
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace wst {
+
+// Floppy image (.ST raw sector dump, 512-byte sectors).
+struct FloppyImage {
+    std::vector<std::uint8_t> data;
+    std::string path;
+    unsigned sectorsPerTrack = 9, sides = 2, tracks = 80;
+    bool dirty = false;
+    bool present() const { return !data.empty(); }
+    bool configure();                                    // derive geometry from BPB/size
+    std::uint8_t* sector(unsigned track, unsigned side, unsigned sector);  // sector is 1-based
+};
+
+// ST DMA controller (FF8604-FF860F) + WD1772 floppy controller.
 class AtariDmaFdc {
 public:
     void reset();
     bool handles(std::uint32_t address) const;
-    std::uint8_t read(std::uint32_t address) const;
+    std::uint8_t read(std::uint32_t address);
     void write(std::uint32_t address, std::uint8_t value);
+    void tick(std::uint64_t cpuCycles);
+
+    void setMemory(std::uint8_t* ram, std::size_t size) { ram_ = ram; ramSize_ = size; }
+    void setDriveSelect(std::uint8_t ymPortA);            // bit0 side (0=side 1), bit1/2 drive A/B active low
+    bool irq() const { return intrq_; }                   // INTRQ (GPIP5 low when asserted)
+
+    bool insertDisk(unsigned drive, std::vector<std::uint8_t> image, const std::string& path = {});
+    bool loadDisk(unsigned drive, const std::string& path);
+    bool flushDisk(unsigned drive);
+    const FloppyImage& disk(unsigned drive) const { return disks_[drive & 1]; }
+
+    std::uint32_t dmaAddress() const { return dmaAddress_; }
+    unsigned sectorCount() const { return sectorCount_; }
+    std::uint8_t statusRegister() const { return status_; }
+
 private:
+    enum class Op { None, TypeI, ReadSector, WriteSector, ReadAddress, WriteTrack, ReadTrack };
+
+    std::uint8_t* ram_ = nullptr;
+    std::size_t ramSize_ = 0;
     std::uint32_t dmaAddress_ = 0;
-    std::uint8_t sectorCount_ = 0;
+    unsigned sectorCount_ = 0;
     std::uint16_t mode_ = 0;
+    std::uint8_t hdcStatus_ = 0;
+    bool dmaError_ = false;
+
+    std::uint8_t command_ = 0, status_ = 0, track_ = 0, sector_ = 1, data_ = 0;
+    bool typeI_ = true;
+    bool intrq_ = false;
+    bool stepOut_ = true;
+    unsigned head_[2] = {0, 0};                          // physical head track per drive
+    Op op_ = Op::None;
+    std::int64_t countdown_ = 0;
+    std::uint64_t cycles_ = 0;
+    std::array<FloppyImage, 2> disks_{};
+    int drive_ = -1;                                      // selected drive (-1 none)
+    unsigned side_ = 0;
+
+    static constexpr unsigned kCyclesPerMs = 8021;
+    static constexpr std::uint64_t kRevolution = 8021247 / 5;   // 300 RPM
+
+    std::uint8_t readStatus();
+    void writeCommand(std::uint8_t cmd);
+    void complete();
+    bool ready() const;
+    FloppyImage* image() { return drive_ >= 0 ? &disks_[drive_] : nullptr; }
+    void finishTypeI();
+    void finishRead();
+    void finishWrite();
 };
+
 }

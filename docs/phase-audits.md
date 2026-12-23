@@ -1,0 +1,167 @@
+# Auditorias de fase
+
+Cada fase se audita al cerrarse: que esta completo, que permite avanzar, y que
+queda diferido (con la fase donde se resuelve). Las auditorias son
+acumulativas: una fase nueva no puede romper los gates de las anteriores
+(`ctest` corre todo).
+
+Metodo: gates automatizados (CTest) + corrida empirica de EmuTOS 192K (ST) y
+256K/512K (STE) con `wst_core_smoke` y revision de accesos no mapeados.
+
+## Auditoria Fase A (bus, memoria, reset) — 2026-12-22
+
+Veredicto: **completa para el alcance MVP; permite avanzar.**
+
+Verificado: perfiles RAM 512K/1M/2M/4M, MMU latch, mirror de vectores,
+low-memory supervisor-only, ROM 192K@FC0000 / 256K+@E00000, cartucho/open bus,
+void RAM, mascara 24 bits, BusError fuera de decode (EmuTOS lo usa al sondear
+`$400000`, `$F000xx`, `$FFFE0x` y lo recibe como vector 2 correctamente).
+
+Diferido (no bloquea; documentado):
+
+| Item | Se resuelve en |
+|---|---|
+| `GenericPorts` (`$FF8000-$FFFEFF` no modelado) devuelve el ultimo valor escrito (log capado) en vez de BusError/open bus | Se reduce por fase: C (MFP/USART), C2 (ACIA), E (YM), F (DMA/FDC), G (STE). Al final de G se convierte en BusError |
+| `SteShadow` (`$FF8C00-FF8FFF`, `$FF9200-FF93FF`) lee 0 | G |
+| STE vs ST se decide por tamano de ROM (>=256K = STE) | H (perfil explicito en CLI/host) |
+| MMU fisica real mas alla de ST 68000, TT/Falcon | Fuera de alcance |
+| Frame de bus error exacto (`MOIRA_EMULATE_BUS_ERROR`) | Seguimiento (necesario solo si algun programa depende del frame) |
+| CI/golden remoto | Seguimiento infra |
+
+## Auditoria Fase B (reloj, GLUE, IRQ) — 2026-12-22
+
+Veredicto: **completa para PAL/68000; permite avanzar.**
+
+Verificado: 313x512 ciclos, HBL/VBL con latch hasta IACK, prioridades 6>4>2,
+MFP (IER/IPR/ISR/IMR, EOI sw/auto, prioridad, in-service, GPIP/AER/DDR,
+timers A-D, event/pulse A/B), DE real, Timer B por DE, STOP/wake, golden de 4
+frames EmuTOS 192K. EmuTOS entra a handlers VBL.
+
+Diferido:
+
+| Item | Se resuelve en |
+|---|---|
+| NTSC 60 Hz / mono 71 Hz (el scheduler es solo PAL 50 Hz) | D (mono se renderiza sobre timing PAL; ver D) |
+| Timing exacto al ciclo de posicion HBL/VBL y de Timer B vs Shifter | Seguimiento de D (raster) |
+| Wait states por RAM/Shifter (contencion); `MOIRA_PRECISE_TIMING` | Seguimiento; hoy: instruccion redondeada a 4 ciclos + 4 por acceso MFP |
+| USART del MFP (RSR/TSR/UDR, interrupciones rx/tx) | Fase C |
+| GPIP de ACIA/FDC/etc. conectado a dispositivos | C2/F |
+| Snapshots | Despues de H |
+
+## Auditoria Fase C2 (ACIA 6850 + IKBD) — 2026-12-22
+
+Veredicto: **completa para teclado/ratón/joystick; permite avanzar.**
+
+Implementado: ACIA 6850 (status/control, master reset, RDRF/TDRE/OVRN, IRQ),
+tiempos de byte a 7812.5 baud, IKBD HLE (reset 0xF1, ratón relativo, joystick
+eventos/interrogación, reloj con hora del host, pause/disable), IRQ del ACIA
+cableado a GPIP4 del MFP (active-low). `$FFFC08-$FFFDFF` lee `$FF` sin error
+(como Hatari/esp32ste). Tests: `wst_phase_c2` (unit + entrega de IRQ con handler).
+
+Diferido:
+
+| Item | Se resuelve en |
+|---|---|
+| IKBD: modo ratón absoluto/keycode, scaling, threshold, load/read memory, status inquiries | Seguimiento (solo si algun programa lo usa) |
+| MIDI ACIA solo TDRE, sin TX/RX real | Seguimiento |
+| Overrun del ACIA no se modela (el IKBD espera a RDRF libre) | Seguimiento |
+| Suma de movimiento de ratón a alta frecuencia: esp32ste suma deltas y envía cuando la línea está libre; aquí un paquete por llamada (se parte en ±127) | Revisar en H si el ratón de 1 kHz de Windows llena la cola |
+| USART del MFP (RSR/TSR/UDR) | Seguimiento (Fase C) |
+
+## Auditoria Fase D (Shifter/video) — 2026-12-22
+
+Veredicto: **completa para ST/STE low/medium/high; permite avanzar.**
+
+Implementado: registros (paleta ST 3 bit / STE 4 bit con bit LSB, base, línea,
+modo, sync), contador de video legible, latch de base por frame, render por
+línea desde el estado vigente (efectos raster/paleta por línea), 320x200 /
+640x200 / 640x400, STE line offset y hscroll, framebuffer RGBA neutral al host
+emitido una vez por frame. Golden: desktop EmuTOS 192K (con barra de menu y
+puntero) tras 1000 frames; EmuTOS 256K STE llega al desktop.
+
+Diferido:
+
+| Item | Se resuelve en |
+|---|---|
+| Overscan (bordes abiertos), sync-scroll, 60 Hz/71 Hz reales | Seguimiento (demos); esp32ste `video.c` es la referencia |
+| Mono se renderiza sobre timing PAL 50 Hz (2 filas por linea) | Seguimiento |
+| Cambios de paleta dentro de la linea (mid-line): hoy por linea | Seguimiento |
+| Contador de video aproximado por posicion de linea | Seguimiento |
+
+## Auditoria Fases E y F (YM2149, DMA/WD1772) — 2026-12-22
+
+Veredicto: **completas para el MVP de arranque y lectura/escritura de .ST.**
+
+E: 3 tonos, ruido (LFSR 17 bit), envolvente (16 formas), mezclador, puertos A/B,
+protocolo de bus ($FF8800 mirrors), salida a 48 kHz; Puerto A selecciona
+unidad/lado del floppy. Test: frecuencia ~440 Hz, silencio, envolvente.
+
+F: DMA (direccion, sector count, R/W toggle, estado), WD1772 tipo I/II/IV,
+read/write sector multi-sector por DMA a RAM, INTRQ -> GPIP5, imagenes `.ST`
+con geometria por BPB, escritura con flush al cerrar. Falla rapido (~10 ms) sin
+disco en vez de 5 revoluciones. EmuTOS muestra Disk A/B.
+
+Diferido:
+
+| Item | Se resuelve en |
+|---|---|
+| Read address / read track / write track (formateo) reales, `.MSA`, `.STX` | Seguimiento; esp32ste `fdc.c`/`floppy.c` son la referencia |
+| Timing de seek/spin-up aproximado; indice solo para status | Seguimiento |
+| ACSI/IDE/SCSI (disco duro) | Seguimiento; hoy se usa floppy generado desde carpeta |
+| Cambio de disco (WP toggle) en caliente | Seguimiento (H) |
+| YM: sin ADC/filtro de salida, tablas de volumen calculadas (no medidas) | Seguimiento |
+
+## Auditoria Fase G (STE) — 2026-12-22
+
+Veredicto: **completa para boot STE y DMA sound basico; permite avanzar.**
+
+Implementado: DMA sound (start/end/counter, loop, mono/estereo, 4 tasas,
+evento de fin de frame -> Timer A), Microwire (transferencia 16 us, volumen
+master/L/R), mezcla con YM a 48 kHz estereo, hscroll STE, Blitter completo
+(portado de esp32ste, MIT: HOP/OP, skew, FXSR/NFSR, smudge, mascaras; tiempo de
+bus cobrado a la CPU), joypads STE leen `$FF`. **Mapa de I/O por modelo** como
+Hatari/esp32ste: hardware ausente (blitter en ST, Mega STE `$FFFE`, SCU TT,
+FPU) -> BusError; esto corrigio el panic de EmuTOS 256K y el desktop del 192K
+(el "blitter fantasma" de `GenericPorts` rompia la deteccion). `GenericPorts`
+queda sin uso (cerrado el diferido de Fase A).
+
+Diferido:
+
+| Item | Se resuelve en |
+|---|---|
+| Blitter modo compartido (64 accesos por turno) y HOG: hoy todo instantaneo | Seguimiento |
+| Mega STE (16 MHz, cache, SCU), TT, Falcon | Fuera de alcance |
+| Perfil STE se elige por tamano de ROM; no hay seleccion explicita ST/STE/RAM por perfil | H/CLI |
+| Audio: sin tasa 50066 exacta (6258<<n), sin filtros | Seguimiento |
+
+## Auditoria Fase H (host SDL) — 2026-12-22
+
+Veredicto: **MVP funcional; permite avanzar.**
+
+`worker`: ventana SDL, frame a 50 Hz, escala 4:3, F11 pantalla completa,
+raton capturado al click (F12 libera), teclado ST completo, audio estereo por
+cola SDL, `--disk/--dir/programa`, `--frames N`. Verificado headless-ish
+(sale limpio). No hay test automatico de la UI.
+
+Diferido: captura/entrada absoluta de raton (integracion Windows sin captura),
+gamepad->joystick, snapshots, seleccion de perfil por TOML (`profiles/`),
+audio dinamico (resampling por drift), pausa al perder foco, escalado entero.
+
+## Auditoria Fase I (ejecucion de programas) — 2026-12-22
+
+Veredicto: **MVP por floppy FAT12 generado; el puente GEMDOS queda pendiente.**
+
+`buildHostFloppy`: carpeta del host -> imagen 720K FAT12 (recursiva, nombres
+8.3 con ~N), `\AUTO\WSTRUN.PRG` o autorun via `EMUDESK.INF` (`#Z`).
+`worker programa.prg` lo usa. Verificado en EmuTOS 192K: un PRG TOS escribe un
+marcador en RAM y imprime "Hello WST" (tests `wst_phase_i`, AUTO y autorun).
+
+Diferido:
+
+| Item | Se resuelve en |
+|---|---|
+| Escrituras del ST en el disco generado no vuelven a la carpeta del host | Siguiente: sync de vuelta o puente GEMDOS (esp32ste `gemdos.c` es la referencia: cartucho + trap hook) |
+| Limite 720K (carpeta grande -> solo el programa) | Puente GEMDOS |
+| Nombres largos solo mapeados, sin LFN en el ST | Puente GEMDOS |
+| Autorun de programa GEM no probado con un .PRG GEM real | Probar con app GEM |
+| stexec solo resuelve el path; no lanza el worker | Siguiente |

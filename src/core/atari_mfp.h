@@ -17,8 +17,14 @@ public:
     void tick(std::uint64_t cpuCycles);
     bool interruptPending() const;
     void setGPIPLine(unsigned line, bool level);
-    void acknowledge();
     std::uint8_t acknowledgeVector();
+
+    // Event/pulse inputs for timers A (0) and B (1): TAI/TBI (B is GLUE DE on ST).
+    void timerEvent(unsigned timer);
+    void setTimerInput(unsigned timer, bool level);
+    bool inService(unsigned channel) const;
+    // Highest-priority deliverable channel (0-15), or -1 if none.
+    int highestPending() const;
 
 private:
     std::array<std::uint8_t, 24> registers_{};
@@ -26,13 +32,16 @@ private:
     std::array<std::uint16_t, 4> timerReload_{};
     std::array<std::uint16_t, 4> timerPrescalerAccumulator_{};
     std::array<std::uint8_t, 4> timerMode_{};
+    std::array<bool, 4> timerInput_{};
     std::uint64_t mfpClockRemainder_ = 0;
-    std::uint8_t gpipIn_ = 0;
+    std::uint8_t gpipIn_ = 0xFE;
     std::uint8_t gpipOut_ = 0;
     static constexpr std::uint32_t kBase = 0xFFFA01;
 
     unsigned registerIndex(std::uint32_t address) const;
     void timerUnderflow(unsigned timer);
+    void decrementTimer(unsigned timer);
+    void raise(unsigned channel);
 };
 
 } // namespace wst
