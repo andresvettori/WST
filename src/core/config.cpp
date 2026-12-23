@@ -159,6 +159,8 @@ std::vector<fs::path> overlayDirs(const fs::path& cfgDir, const fs::path& root, 
     std::error_code ec;
     if (letter) { fs::path d = overlayDir(cfgDir, root, letter); if (fs::is_directory(d, ec)) out.push_back(d); return out; }
     for (char c = 'C'; c <= 'P'; ++c) { fs::path d = overlayDir(cfgDir, root, c); if (fs::is_directory(d, ec)) out.push_back(d); }
+    // Simple floppy mode: the packed-folder disk image (changes) and its rebuilt base image.
+    for (const char* suffix : {"-pack.st", "-pack.base.st"}) { fs::path f = cfgDir / "overlays" / (programKey(root) + suffix); if (fs::is_regular_file(f, ec)) out.push_back(f); }
     return out;
 }
 

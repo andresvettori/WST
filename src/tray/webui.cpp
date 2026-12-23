@@ -151,9 +151,11 @@ void WebUi::routes() {
         if (!guard(req, res)) return;
         std::uintmax_t bytes = 0, files = 0;
         std::error_code ec;
-        for (const auto& d : overlayTargets(req))
+        for (const auto& d : overlayTargets(req)) {
+            if (fs::is_regular_file(d, ec)) { ++files; bytes += fs::file_size(d, ec); continue; }
             for (const auto& e : fs::recursive_directory_iterator(d, ec))
                 if (e.is_regular_file(ec)) { ++files; bytes += e.file_size(ec); }
+        }
         reply(res, 200, {{"files", files}, {"bytes", bytes}});
     });
     svr_->Post("/api/overlay/discard", [guard, overlayTargets](const httplib::Request& req, httplib::Response& res) {

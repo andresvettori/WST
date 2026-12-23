@@ -44,4 +44,4 @@ Besides global < kind < program there is a **folder** layer: `folders/<programKe
 
 ## Disk access mode
 
-`storage.gemdos`: **simple** (default when no `drives` are configured) packs the launched program's folder into a 720K floppy in A: (changes are kept in `overlays/<key>-pack.st`, the folder is never touched; delete that file to reset) and boots the program from it. If the folder does not fit, WST falls back to GEMDOS automatically. **`true`** uses the GEMDOS bridge: host folders as drives C:..P:, any size, overlay/direct/readonly per drive. Configuring `drives` implies GEMDOS unless `gemdos` is `false`.
+`storage.gemdos`: **simple** (default when no `drives` are configured) packs the launched program's folder into a 720K floppy in A: (changes are kept in `overlays/<key>-pack.st`, the folder is never touched; "Delete cached changes" in the UI resets it) and boots the program from it. If the folder does not fit, WST falls back to GEMDOS automatically. **`true`** uses the GEMDOS bridge: host folders as drives C:..P:, any size, overlay/direct/readonly per drive. Configuring `drives` implies GEMDOS unless `gemdos` is `false`.
