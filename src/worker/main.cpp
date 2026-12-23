@@ -9,6 +9,7 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -184,15 +185,41 @@ int main(int argc, char** argv) {
         std::unique_ptr<wst::GemdosBridge> bridge;
         {
             namespace fs = std::filesystem;
+            // Simple mode (default): the program's folder is packed into a 720K floppy in A:, changes kept aside.
+            // GEMDOS mode (storage.gemdos=true, or explicit drives): host folders as drives C:..P:.
+            bool useBridge = prof.gemdos ? *prof.gemdos : (prof.drives && !prof.drives->empty());
+            if (!programPath.empty() && !useBridge && diskPath.empty() && dirPath.empty()) {
+                const fs::path prog = fs::absolute(programPath);
+                wst::HostFloppyOptions fo;
+                fo.autorun = prog;
+                {
+                    auto e = prog.extension().string();
+                    std::transform(e.begin(), e.end(), e.begin(), ::tolower);
+                    fo.autoFolder = (e == ".tos" || e == ".ttp");
+                }
+                std::vector<std::uint8_t> image;
+                std::string err;
+                if (wst::buildHostFloppy(prog.parent_path(), fo, image, err)) {
+                    fs::create_directories(cfgDir / "overlays");
+                    const std::string key = wst::programKey(prog.parent_path());
+                    const fs::path base = cfgDir / "overlays" / (key + "-pack.base.st"), save = cfgDir / "overlays" / (key + "-pack.st");
+                    { std::ofstream o(base, std::ios::binary); o.write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size())); }
+                    if (!machine.fdc().loadDisk(0, base.string(), false, save.string())) { std::fprintf(stderr, "Cannot load packed floppy\n"); return 1; }
+                    programPath.clear();         // booted from A:, no bridge
+                } else {
+                    std::fprintf(stderr, "Simple floppy mode not possible (%s); using the GEMDOS bridge\n", err.c_str());
+                    useBridge = true;
+                }
+            }
             std::vector<wst::GemdosDrive> drives;
-            if (prof.drives) for (const auto& d : *prof.drives) {
+            if (useBridge && prof.drives) for (const auto& d : *prof.drives) {
                 const fs::path root = fs::u8path(d.path);
                 const bool ov = d.mode == wst::DiskMode::Overlay;
                 drives.push_back({d.letter, root, d.mode == wst::DiskMode::ReadOnly,
                                   ov ? wst::overlayDir(cfgDir, root, d.letter) : fs::path()});
             }
             const fs::path prog = programPath.empty() ? fs::path() : fs::absolute(programPath);
-            if (!prog.empty()) {
+            if (useBridge && !prog.empty()) {
                 std::error_code ec;
                 bool covered = false;
                 for (const auto& d : drives) {

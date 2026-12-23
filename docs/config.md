@@ -41,3 +41,7 @@ The web UI shows "Discard changes" on every `overlay` drive (and "Discard change
 ## Folder layer
 
 Besides global < kind < program there is a **folder** layer: `folders/<programKey(dir)>.json`. For a program, every ancestor folder's file is applied from the outermost to the nearest, after the kind layer and before the program layer. So a profile on `D:\Atari\GAMES` affects all games under it and one on `D:\Atari\GAMES\DKJUNIOR` overrides it for that game. Web UI: "A folder…".
+
+## Disk access mode
+
+`storage.gemdos`: **simple** (default when no `drives` are configured) packs the launched program's folder into a 720K floppy in A: (changes are kept in `overlays/<key>-pack.st`, the folder is never touched; delete that file to reset) and boots the program from it. If the folder does not fit, WST falls back to GEMDOS automatically. **`true`** uses the GEMDOS bridge: host folders as drives C:..P:, any size, overlay/direct/readonly per drive. Configuring `drives` implies GEMDOS unless `gemdos` is `false`.

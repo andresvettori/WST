@@ -31,6 +31,7 @@ struct Profile {
     // storage
     std::optional<FloppySlot> floppyA, floppyB;
     std::optional<std::vector<DriveMap>> drives;   // a layer replaces the whole list
+    std::optional<bool> gemdos;                    // true: GEMDOS bridge (host folders as drives); unset/false: simple floppy of the program folder
     // video / audio / input
     std::optional<int> scale;
     std::optional<bool> fullscreen;
