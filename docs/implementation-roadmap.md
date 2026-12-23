@@ -127,6 +127,7 @@ Verificado y verde:
 - [x] MFP Timer B underflow con IER/IMR pending/ack.
 - [x] MFP Timer A underflow con IER/IMR pending/ack.
 - [x] MFP GPIP line/AER edge basic pending/ack gate.
+- [x] MFP Timer C event mode 8 skips tick and pulse mode 9 underflows.
 - [x] MFP level 6 acknowledge devuelve vector USER y limpia pending.
 - [x] CTest Phase B pasa junto con CTest Phase A.
 

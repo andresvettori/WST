@@ -39,8 +39,8 @@ void AtariMfp::write(std::uint32_t address, std::uint8_t value) {
     if (index == 12) { timerMode_[0] = value & 0x0F; if (!value) timerCounter_[0] = timerReload_[0]; }
     if (index == 13) { timerMode_[1] = value & 0x0F; if (!value) timerCounter_[1] = timerReload_[1]; }
     if (index == 14) {
-        timerMode_[2] = (value >> 4) & 0x07;
-        timerMode_[3] = value & 0x07;
+        timerMode_[2] = (value >> 4) & 0x0F;
+        timerMode_[3] = value & 0x0F;
     }
     if (index == 15) timerReload_[0] = timerCounter_[0] = value ? value : 256;
     if (index == 16) timerReload_[1] = timerCounter_[1] = value ? value : 256;

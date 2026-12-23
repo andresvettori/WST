@@ -67,6 +67,19 @@ int main() {
     REQUIRE(machine.readIrqVector(6, &gpipVector) == moira::IrqMode::USER);
     REQUIRE(!machine.mfpInterruptPending());
 
+    machine.write8(0xFFFA19, 0x00);
+    machine.write8(0xFFFA1B, 0x00);
+    machine.write8(0xFFFA09, 0x20);
+    machine.write8(0xFFFA15, 0x20);
+    machine.write8(0xFFFA1D, 0x80);
+    machine.write8(0xFFFA23, 0x01);
+    machine.mfpTick(100000);
+    REQUIRE(!machine.mfpInterruptPending());
+    machine.write8(0xFFFA1D, 0x90);
+    machine.write8(0xFFFA23, 0x01);
+    machine.mfpTick(100000);
+    REQUIRE(machine.mfpInterruptPending());
+
     std::puts("PASS phase B");
     return 0;
 }
