@@ -613,6 +613,7 @@ struct GemdosBridge::Impl {
                 clearWhiteout(dr, rel);
                 ret = E_OK;
             } else {
+                if (rel.empty()) { ret = EACCDN; return Dispatch::Done; }                                     // the root of a drive
                 if (!fs::is_directory(host, ec) || !listDir(dr, rel).empty()) { ret = EACCDN; return Dispatch::Done; }
                 if (inUpper(dr, rel)) fs::remove_all(dr.upper / rel, ec);
                 if (dr.upper.empty()) fs::remove(dr.root / rel, ec);

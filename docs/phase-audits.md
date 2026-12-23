@@ -244,3 +244,16 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | Config: `drives[].mode` direct/overlay/readonly (legacy `readOnly` read); worker maps overlay to `overlays/<key>-<letter>`; implicit program-folder drive is always overlay; web UI "Writes" select | Done |
 | Tray icon: Fuji logo from `content/images/AtariFuji.svg`, drawn at runtime, gaps widened for 16 px | Done, judged by eye only |
 | Not done | Renaming directories that exist in the lower layer (EACCDN), overlay size reporting, interactive web UI test (JS never run in a browser) |
+
+## Phase Q (GEMDOS completeness pass) — audit
+
+| Item | Status |
+|---|---|
+| Survey: main program of each `D:\Atari\GAMES` folder run 1200 frames under the bridge (overlay, `WST_GEMDOS_TRACE=1`) | 16 programs ran to the end without crash (rc=0); 3 folders had no .PRG/.TOS (CNC, prince_of_persia, road_runner: disk images or other layout) |
+| GEMDOS calls seen passing through to TOS | Only memory/console/process calls (Malloc/Mfree/Mshrink/Mxalloc, Super, Cconws/Crawio, Dgetdrv/Dsetdrv, Fsetdta, Pexec modes other than 0/3). No file-related call was left unhandled |
+| Errors returned by handled calls | Only expected ones: Fsfirst/Fopen/Fattrib file-not-found probing, Fsnext no-more-files, one Fseek past EOF (ERANGE, as the reference) |
+| Directory operations | Rename, create and delete directories and files in `direct` mode (real folder) and `overlay` mode (renamed tree is built in the overlay, old one hidden by a whiteout); drive root cannot be renamed/deleted/chmod'ed; no rename into itself; target must not exist. Tested in phase_n (`testDirOps`) |
+| Names | Host names that collapse to one 8.3 name get `~N` (`LONGNA~1.PRG`) consistently for lookup and listing |
+| Attributes | Hidden/system/read-only from Windows file attributes; Fsfirst hides hidden/system entries unless the mask asks for them; Fattrib sets them (overlay: on the copy) |
+| Found by the survey, not GEMDOS | Unmapped hardware: blitter registers ($FF8A00..), STE joypad ($FF9200..), Microwire/DMA sound ($FF8900..) accessed by some games; one write to $FFFA42 |
+| Not done | Fdup/Fforce/Fcntl/Flock, volume labels, Fdatime on directories, MiNT calls, interactive confirmation that each game is playable (only that it boots to its first screens) |
