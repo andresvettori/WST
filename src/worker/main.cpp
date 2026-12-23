@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "config.h"
+#include "fuji_logo.h"
 #include "instance.h"
 #include "ipc.h"
 #include "pointer_sync.h"
@@ -276,6 +277,10 @@ int main(int argc, char** argv) {
         const std::string baseTitle = lockTitle.empty() ? "WST" : "WST - " + lockTitle;
         SDL_Window* window = SDL_CreateWindow(baseTitle.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                               320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE);
+        if (window) {   // Atari Fuji as the window / taskbar icon
+            static std::vector<std::uint8_t> icon = wst::fujiRgba(64);
+            if (SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(icon.data(), 64, 64, 32, 64 * 4, SDL_PIXELFORMAT_RGBA32)) { SDL_SetWindowIcon(window, s); SDL_FreeSurface(s); }
+        }
         SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
         if (!renderer && window) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
         if (!renderer) {
