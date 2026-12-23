@@ -34,6 +34,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
 <button data-scope="game">Games (.st / .msa)</button>
 <button data-scope="gem">GEM programs (.prg)</button>
 <button data-scope="tos">TOS programs (.tos / .ttp)</button>
+<button data-scope="folder">A folder…</button>
 <button data-scope="program">One program…</button>
 <h2>Running</h2><button data-tab="instances">Instances</button>
 </nav>
@@ -61,6 +62,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   <label>Volume<div class="row"><input type="range" min="0" max="100" id="vol"><span id="volv" class="set" style="width:60px"></span><button class="b" id="volclr">inherit</button></div></label>
  </fieldset>
  <fieldset><legend>Input</legend>
+  <label>Keyboard joystick<select data-f="input.joystick" data-bool="1"><option value="">(inherit)</option><option value="true">On at start (arrows + Ctrl/Space, F8 toggles)</option><option value="false">Off (F8 turns it on)</option></select></label>
   <label>Mouse<select data-f="input.captureMouse" data-bool="1"><option value="">(inherit)</option><option value="false">Integrated (host pointer, F12 captures)</option><option value="true">Captured at start (relative, F12 releases)</option></select></label>
  </fieldset>
  <div id="msg"></div>
@@ -77,7 +79,7 @@ async function api(m,u,body){const r=await fetch(u,{method:m,headers:H,body:body
 const get=(o,p)=>p.split('.').reduce((a,k)=>a&&a[k],o);
 function set(o,p,v){const k=p.split('.');let a=o;k.slice(0,-1).forEach(x=>a=a[x]=a[x]||{});
  if(v===''||v===undefined)delete a[k.at(-1)];else a[k.at(-1)]=v}
-function q(){return 'scope='+(scope==='program'?'program&path='+encodeURIComponent($('#progPath').value):scope)}
+function q(){return 'scope='+(scope==='program'||scope==='folder'?scope+'&path='+encodeURIComponent($('#progPath').value):scope)}
 function render(){
  $$('[data-f]').forEach(e=>{const v=get(cur,e.dataset.f);e.value=v===undefined?'':String(v)});
  const fl=get(cur,'storage.floppyA');if(typeof fl==='string'){$('#fa').value=fl}
@@ -96,8 +98,8 @@ async function load(){try{const r=await api('GET','/api/profile?'+q());cur=r.pro
 function msg(t,bad){const m=$('#msg');m.textContent=t;m.className=bad?'bad':'ok'}
 $('#save').onclick=async()=>{try{await api('PUT','/api/profile?'+q(),collect());msg('Saved. New instances use these settings.')}catch(e){msg(e.message,1)}};
 $$('nav [data-scope]').forEach(b=>b.onclick=()=>{scope=b.dataset.scope;$$('nav button').forEach(x=>x.classList.toggle('on',x===b));
- $$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='settings'));$('#progBox').style.display=scope==='program'?'block':'none';$('#resetProg').style.display=scope==='program'?'inline-block':'none';
- if(scope==='program'&&!$('#progPath').value){cur={};render();return}load()});
+ $$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='settings'));const pf=scope==='program'||scope==='folder';$('#progBox').style.display=pf?'block':'none';$('#progBox legend').textContent=scope==='folder'?'Folder (applies to every program under it)':'Program';$('[data-pick=progPath]').dataset.type=scope==='folder'?'folder':'file';$('#resetProg').style.display=scope==='program'?'inline-block':'none';
+ if((scope==='program'||scope==='folder')&&!$('#progPath').value){cur={};render();return}load()});
 $('nav [data-tab=instances]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='instances'));refreshInst()};
 $('#loadProg').onclick=load;
 $('#vol').oninput=e=>{set(cur,'audio.volume',Number(e.target.value));$('#volv').textContent=e.target.value+'%'};

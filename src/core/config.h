@@ -36,6 +36,7 @@ struct Profile {
     std::optional<bool> fullscreen;
     std::optional<int> volume;                 // 0..100
     std::optional<bool> captureMouse;
+    std::optional<bool> joystick;     // keyboard joystick (arrows + Ctrl/Space) active from the start
 };
 
 // Later layers win field by field.

@@ -32,7 +32,7 @@ Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives);
-    over(r.scale, o.scale); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse);
+    over(r.scale, o.scale); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick);
     return r;
 }
 
@@ -69,6 +69,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
         }
         if (auto a = j.find("audio"); a != j.end() && a->is_object() && a->contains("volume"))
             p.volume = std::clamp((*a)["volume"].get<int>(), 0, 100);
+        if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("joystick")) p.joystick = (*i)["joystick"].get<bool>();
         if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("captureMouse"))
             p.captureMouse = (*i)["captureMouse"].get<bool>();
     } catch (const std::exception& e) { error = e.what(); }
@@ -92,6 +93,7 @@ std::string profileToJson(const Profile& p) {
     if (p.fullscreen) v["fullscreen"] = *p.fullscreen;
     if (p.volume) a["volume"] = *p.volume;
     if (p.captureMouse) i["captureMouse"] = *p.captureMouse;
+    if (p.joystick) i["joystick"] = *p.joystick;
     if (!m.empty()) j["machine"] = m;
     if (!s.empty()) j["storage"] = s;
     if (!v.empty()) j["video"] = v;
@@ -166,6 +168,9 @@ Profile resolveProfile(const fs::path& dir, const fs::path& program) {
     if (!program.empty()) {
         const std::string kind = programKind(program);
         if (!kind.empty()) add(dir / "kinds" / (kind + ".json"));
+        std::vector<fs::path> anc;
+        for (fs::path p = fs::absolute(program).lexically_normal().parent_path(); !p.empty() && p != p.parent_path(); p = p.parent_path()) anc.push_back(p);
+        for (auto it = anc.rbegin(); it != anc.rend(); ++it) add(dir / "folders" / (programKey(*it) + ".json"));
         add(dir / "programs" / (programKey(program) + ".json"));
     }
     return r;

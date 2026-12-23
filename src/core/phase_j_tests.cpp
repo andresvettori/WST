@@ -35,6 +35,18 @@ int main() {
     REQUIRE(*r.fullscreen);
     REQUIRE(r.floppyA && r.floppyA->mode == DiskMode::ReadOnly);
     REQUIRE(r.drives && r.drives->size() == 1 && (*r.drives)[0].path == "D:/atari/c");
+
+    // Folder layers: outer folder < inner folder < program; the joystick flag comes from the folder.
+    Profile outer; outer.joystick = true; outer.scale = 2;
+    REQUIRE(saveProfileFile(dir / "folders" / (programKey("C:/games") + ".json"), outer, err));
+    Profile inner; inner.scale = 4;
+    REQUIRE(saveProfileFile(dir / "folders" / (programKey("C:/games/dk") + ".json"), inner, err));
+    const Profile f1 = resolveProfile(dir, "C:/games/dk/dk.prg");
+    REQUIRE(f1.joystick && *f1.joystick && *f1.scale == 4);       // inner folder overrides outer
+    const Profile f2 = resolveProfile(dir, "C:/games/other/o.prg");
+    REQUIRE(f2.joystick && *f2.scale == 2);                       // outer folder reaches subfolders
+    REQUIRE(!resolveProfile(dir, "C:/elsewhere/x.prg").joystick); // other folders unaffected
+    REQUIRE(*resolveProfile(dir, prg).scale == 5);                // a program layer still wins
     const Profile other = resolveProfile(dir, "C:/other/bar.prg");
     REQUIRE(*other.ramKb == 1024 && *other.scale == 3 && !other.fullscreen);
 

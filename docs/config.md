@@ -30,8 +30,14 @@ Each entry of `storage.drives` has `mode`: `direct` (writes go to the folder), `
 
 ## Mouse
 
+`input.joystick`: `true` starts with the keyboard joystick on (arrows + Ctrl/Space as port-1 joystick; F8 toggles at runtime; while on, those keys do not reach the ST as keys).
+
 `input.captureMouse`: `false` (default) is the integrated pointer (the host cursor drives the Atari pointer, F12 captures); `true` starts captured in relative mode (F12 releases).
 
 ## Discarding overlay changes
 
 The web UI shows "Discard changes" on every `overlay` drive (and "Discard changes to the program folder" in the Program scope). It calls `GET /api/overlay?path=&letter=` (file count and size) and `POST /api/overlay/discard?path=&letter=`, which deletes `overlays/<key>-<letter>`. It is refused with 409 while any emulator instance is running, and it never touches the original folder.
+
+## Folder layer
+
+Besides global < kind < program there is a **folder** layer: `folders/<programKey(dir)>.json`. For a program, every ancestor folder's file is applied from the outermost to the nearest, after the kind layer and before the program layer. So a profile on `D:\Atari\GAMES` affects all games under it and one on `D:\Atari\GAMES\DKJUNIOR` overrides it for that game. Web UI: "A folder…".

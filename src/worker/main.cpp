@@ -244,7 +244,8 @@ int main(int argc, char** argv) {
         else std::fprintf(stderr, "Audio disabled: %s\n", SDL_GetError());
         std::vector<std::int16_t> audioBuf(8192);
 
-        bool captured = false;
+        bool captured = false, kbJoy = prof.joystick && *prof.joystick;
+        std::uint8_t joyState = 0;                       // keyboard joystick (port 1): bit0 up,1 down,2 left,3 right,7 fire
         wst::PointerSync pointer;
         struct { unsigned width = 320, height = 200; } lastFb;
         double vpX = 0, vpY = 0, vpW = 1, vpH = 1;      // the ST picture within the window (0..1), set when drawing
@@ -253,7 +254,7 @@ int main(int argc, char** argv) {
             SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
             SDL_ShowCursor(on ? SDL_ENABLE : SDL_DISABLE);   // integrated: the ST draws its own pointer
             pointer.lost();
-            SDL_SetWindowTitle(window, (baseTitle + (on ? "  [mouse captured - F12 releases]" : "  [F12 captures mouse]")).c_str());
+            SDL_SetWindowTitle(window, (baseTitle + (on ? "  [mouse captured - F12 releases]" : "  [F12 captures mouse]") + (kbJoy ? "  [joystick: arrows + Ctrl/Space - F8 off]" : "  [F8 = joystick]")).c_str());
         };
         instanceLock.tag(window);
         capture(prof.captureMouse && *prof.captureMouse);
@@ -300,6 +301,19 @@ int main(int argc, char** argv) {
                         const bool fs = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
                         SDL_SetWindowFullscreen(window, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
                         break;
+                    }
+                    if (down && e.key.keysym.scancode == SDL_SCANCODE_F8 && !e.key.repeat) {
+                        kbJoy = !kbJoy; joyState = 0; machine.ikbd().joystick(1, 0); capture(captured);
+                        break;
+                    }
+                    if (kbJoy) {
+                        std::uint8_t bit = 0;
+                        switch (e.key.keysym.scancode) {
+                        case SDL_SCANCODE_UP: bit = 0x01; break; case SDL_SCANCODE_DOWN: bit = 0x02; break;
+                        case SDL_SCANCODE_LEFT: bit = 0x04; break; case SDL_SCANCODE_RIGHT: bit = 0x08; break;
+                        case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: case SDL_SCANCODE_SPACE: bit = 0x80; break; default: break;
+                        }
+                        if (bit) { joyState = down ? (joyState | bit) : (joyState & ~bit); machine.ikbd().joystick(1, joyState); break; }
                     }
                     if (e.key.repeat) break;
                     if (const std::uint8_t st = toStScancode(e.key.keysym.scancode)) machine.ikbd().keyEvent(st, down);

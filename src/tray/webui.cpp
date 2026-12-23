@@ -65,6 +65,7 @@ std::string pickPath(bool folder, const std::string& kind) {
 bool profilePath(const fs::path& dir, const std::string& scope, const std::string& path, fs::path& out) {
     if (scope == "global") { out = dir / "config.json"; return true; }
     if (scope == "game" || scope == "gem" || scope == "tos") { out = dir / "kinds" / (scope + ".json"); return true; }
+    if (scope == "folder" && !path.empty()) { out = dir / "folders" / (programKey(fs::u8path(path)) + ".json"); return true; }
     if (scope == "program" && !path.empty()) { out = dir / "programs" / (programKey(fs::u8path(path)) + ".json"); return true; }
     return false;
 }
