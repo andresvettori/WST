@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     std::size_t ramKb = 1024;
     int scale = 3;
     std::uint64_t exitAfterFrames = 0;
-    std::string dirPath, programPath;
+    std::string dirPath, programPath, wavPath;
     std::string romPath, diskPath;
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
         else if (a == "--config-dir" && i + 1 < argc) cfgDir = argv[++i];
         else if (a == "--profile" && i + 1 < argc) extraProfile = argv[++i];
         else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
+        else if (a == "--wav" && i + 1 < argc) wavPath = argv[++i];
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (lowerExt() == ".img") cli.rom = a;
         else if (lowerExt() == ".st" || lowerExt() == ".msa") programPath = a;   // floppy image to boot
@@ -301,6 +302,9 @@ int main(int argc, char** argv) {
         if (audio) SDL_PauseAudioDevice(audio, 0);
         else std::fprintf(stderr, "Audio disabled: %s\n", SDL_GetError());
         std::vector<std::int16_t> audioBuf(8192);
+        std::FILE* wav = nullptr;                          // --wav: dump the mixed 48 kHz stereo output (diagnostics)
+        std::uint64_t wavFrames = 0;
+        if (!wavPath.empty()) { wav = std::fopen(wavPath.c_str(), "wb"); if (wav) { unsigned char hdr[44] = {0}; std::fwrite(hdr, 1, 44, wav); } }
 
         bool captured = false, kbJoy = prof.joystick && *prof.joystick;
         std::uint8_t joyState = 0;                       // keyboard joystick (port 1): bit0 up,1 down,2 left,3 right,7 fire
@@ -452,14 +456,16 @@ int main(int argc, char** argv) {
                 const std::uint64_t vbl = machine.vblCount();
                 while (machine.vblCount() == vbl) machine.executeInstructions(500);
             }
-            if (audio) {
+            {
                 // Keep ~100 ms queued: drop surplus if the host falls behind, never starve the device.
-                const std::size_t queued = SDL_GetQueuedAudioSize(audio) / 4;
+                const std::size_t queued = audio ? SDL_GetQueuedAudioSize(audio) / 4 : 0;
                 std::size_t n;
-                while ((n = machine.drainAudio(audioBuf.data(), audioBuf.size() / 2)) > 0)
+                while ((n = machine.drainAudio(audioBuf.data(), audioBuf.size() / 2)) > 0) {
                     if (volume < 100) for (std::size_t k = 0; k < n * 2; ++k) audioBuf[k] = std::int16_t(audioBuf[k] * volume / 100);
-                    if (queued < wst::AtariYm2149::kSampleRate / 5) SDL_QueueAudio(audio, audioBuf.data(), static_cast<Uint32>(n * 4));
-            } else { machine.drainAudio(audioBuf.data(), audioBuf.size() / 2); }
+                    if (wav) { std::fwrite(audioBuf.data(), 4, n, wav); wavFrames += n; }
+                    if (audio && queued < wst::AtariYm2149::kSampleRate / 5) SDL_QueueAudio(audio, audioBuf.data(), static_cast<Uint32>(n * 4));
+                }
+            }
             const auto& fb = machine.framebuffer();
             if (fb.frameNumber != lastFrame) {
                 lastFrame = fb.frameNumber;
@@ -480,6 +486,17 @@ int main(int argc, char** argv) {
             SDL_RenderCopy(renderer, texture, &src, &dst);
             SDL_RenderPresent(renderer);
             SDL_Delay(1);
+        }
+        if (wav) {
+            auto put32 = [&](long at, std::uint32_t v) { std::fseek(wav, at, SEEK_SET); std::fwrite(&v, 4, 1, wav); };
+            std::fseek(wav, 0, SEEK_SET);
+            const std::uint32_t dataBytes = std::uint32_t(wavFrames * 4), rate = wst::AtariYm2149::kSampleRate;
+            const std::uint32_t riffLen = 36 + dataBytes; std::fwrite("RIFF", 1, 4, wav); std::fwrite(&riffLen, 4, 1, wav); std::fwrite("WAVEfmt ", 1, 8, wav);
+            const std::uint32_t fmtLen = 16; std::fwrite(&fmtLen, 4, 1, wav);
+            const std::uint16_t pcm = 1, ch = 2, align = 4, bits = 16; std::fwrite(&pcm, 2, 1, wav); std::fwrite(&ch, 2, 1, wav);
+            std::fwrite(&rate, 4, 1, wav); const std::uint32_t bps = rate * 4; std::fwrite(&bps, 4, 1, wav);
+            std::fwrite(&align, 2, 1, wav); std::fwrite(&bits, 2, 1, wav);
+            std::fwrite("data", 1, 4, wav); put32(40, dataBytes); std::fclose(wav);
         }
         if (audio) SDL_CloseAudioDevice(audio);
         machine.fdc().flushDisk(0);
