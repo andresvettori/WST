@@ -32,6 +32,7 @@ public:
     void advanceGlueCycles(std::uint64_t cycles);
     void mfpTick(std::uint64_t cpuCycles) { mfp_.tick(cpuCycles); }
     bool mfpInterruptPending() const { return mfp_.interruptPending(); }
+    void setMfpGPIP(unsigned line, bool level) { mfp_.setGPIPLine(line, level); }
     std::uint64_t hblCount() const { return hblCount_; }
     std::uint64_t vblCount() const { return vblCount_; }
     std::uint64_t executeInstructions(std::uint64_t count);

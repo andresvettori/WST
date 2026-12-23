@@ -9,6 +9,7 @@ void AtariMfp::reset() {
     timerPrescalerAccumulator_.fill(0);
     timerMode_.fill(0);
     mfpClockRemainder_ = 0;
+    gpipIn_ = gpipOut_ = 0;
 }
 
 unsigned AtariMfp::registerIndex(std::uint32_t address) const {
@@ -22,6 +23,7 @@ bool AtariMfp::handles(std::uint32_t address) const {
 std::uint8_t AtariMfp::read(std::uint32_t address) const {
     if (!handles(address)) return 0;
     const unsigned index = registerIndex(address);
+    if (index == 0) return (gpipIn_ & ~registers_[2]) | (gpipOut_ & registers_[2]);
     if (index >= 15 && index <= 18) {
         const unsigned timer = index == 15 ? 0 : index == 16 ? 1 : index == 17 ? 2 : 3;
         return static_cast<std::uint8_t>(timerCounter_[timer] & 0xff);
@@ -33,6 +35,7 @@ void AtariMfp::write(std::uint32_t address, std::uint8_t value) {
     if (!handles(address)) return;
     const unsigned index = registerIndex(address);
     registers_[index] = value;
+    if (index == 0) gpipOut_ = value;
     if (index == 12) { timerMode_[0] = value & 0x0F; if (!value) timerCounter_[0] = timerReload_[0]; }
     if (index == 13) { timerMode_[1] = value & 0x0F; if (!value) timerCounter_[1] = timerReload_[1]; }
     if (index == 14) {
@@ -47,6 +50,23 @@ void AtariMfp::write(std::uint32_t address, std::uint8_t value) {
     if (index == 4) { /* IERB lower 8 */ registers_[4] = value; }
     if (index == 9) registers_[9] = value;
     if (index == 10) registers_[10] = value;
+}
+
+void AtariMfp::setGPIPLine(unsigned line, bool level) {
+    if (line > 7) return;
+    const std::uint8_t mask = static_cast<std::uint8_t>(1u << line);
+    const bool old = (gpipIn_ & mask) != 0;
+    if (old == level) return;
+    if (level) gpipIn_ |= mask;
+    else gpipIn_ &= static_cast<std::uint8_t>(~mask);
+
+    const bool aerActiveHigh = (registers_[1] & mask) == 0;
+    if ((level && aerActiveHigh) || (!level && !aerActiveHigh)) {
+        constexpr std::uint8_t channels[8] = {0,1,2,3,6,7,14,15};
+        const unsigned channel = channels[line];
+        if (channel < 8) registers_[6] |= static_cast<std::uint8_t>(1u << channel);
+        else registers_[5] |= static_cast<std::uint8_t>(1u << (channel - 8));
+    }
 }
 
 bool AtariMfp::interruptPending() const {
