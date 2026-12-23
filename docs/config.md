@@ -30,6 +30,8 @@ Each entry of `storage.drives` has `mode`: `direct` (writes go to the folder), `
 
 ## Mouse
 
+`machine.model`: `st` (default, EmuTOS 192K) or `ste` (EmuTOS 256K: blitter, DMA sound, Microwire, STE palette). `--model` on the worker command line does the same. An explicit `machine.rom` decides by its size (256K or more = STE). The reference emulator (esp32ste) takes the model explicitly and enables the blitter only on non-ST models, which is what the ROM size gives us here.
+
 `input.joystick`: `true` starts with the keyboard joystick on (arrows + Ctrl/Space as port-1 joystick; F8 toggles at runtime; while on, those keys do not reach the ST as keys).
 
 `input.captureMouse`: `false` (default) is the integrated pointer (the host cursor drives the Atari pointer, F12 captures); `true` starts captured in relative mode (F12 releases).

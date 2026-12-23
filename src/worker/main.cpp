@@ -71,7 +71,7 @@ std::uint8_t toStScancode(SDL_Scancode sc) {
     }
 }
 
-std::string findDefaultRom(const char* argv0) {
+std::string findDefaultRom(const char* argv0, bool ste) {
     namespace fs = std::filesystem;
     // Search upward from the executable (stexec starts us in the program's folder), the config dir, then the cwd.
     std::vector<fs::path> starts;
@@ -81,7 +81,7 @@ std::string findDefaultRom(const char* argv0) {
     starts.push_back(fs::current_path());
     for (fs::path dir : starts) {
         for (;; dir = dir.parent_path()) {
-            const fs::path candidate = dir / "roms" / "emutos-192k-1.4" / "etos192uk.img";
+            const fs::path candidate = ste ? dir / "roms" / "emutos-256k-1.4" / "etos256uk.img" : dir / "roms" / "emutos-192k-1.4" / "etos192uk.img";
             if (fs::exists(candidate)) return candidate.string();
             if (dir == dir.parent_path()) break;
         }
@@ -92,6 +92,7 @@ std::string findDefaultRom(const char* argv0) {
 void usage() {
     std::fprintf(stderr,
         "Usage: worker [options] [program.prg|.tos]\n"
+        "  --model st|ste  machine model (default ROM: EmuTOS 192K for ST, 256K for STE: blitter, DMA sound, Microwire)\n"
         "  --config-dir D  --profile f.json  layered profiles (see docs/config.md)\n"
         "  game.st / game.msa  boot a floppy image (writes: overlay by default)\n"
         "  --rom file.img   EmuTOS ROM (default: roms/emutos-192k-1.4)\n"
@@ -117,6 +118,7 @@ int main(int argc, char** argv) {
         const std::string a = argv[i];
         auto lowerExt = [&] { std::string e = std::filesystem::path(a).extension().string(); for (auto& c : e) c = char(std::tolower((unsigned char)c)); return e; };
         if (a == "--rom" && i + 1 < argc) cli.rom = argv[++i];
+        else if (a == "--model" && i + 1 < argc) { cli.model = argv[++i]; for (auto& c : *cli.model) c = char(std::tolower((unsigned char)c)); }
         else if (a == "--ram" && i + 1 < argc) cli.ramKb = std::uint32_t(std::strtoull(argv[++i], nullptr, 10));
         else if (a == "--scale" && i + 1 < argc) cli.scale = std::max(1, std::atoi(argv[++i]));
         else if (a == "--disk" && i + 1 < argc) cli.floppyA = wst::FloppySlot{argv[++i], wst::DiskMode::Direct};
@@ -154,7 +156,8 @@ int main(int argc, char** argv) {
         }
     }
     if (imageProgram) programPath.clear();
-    if (romPath.empty()) romPath = findDefaultRom(argv[0]);
+    const bool wantSte = prof.model && *prof.model == "ste";
+    if (romPath.empty()) romPath = findDefaultRom(argv[0], wantSte);
 
     try {
         wst::StMachine machine;

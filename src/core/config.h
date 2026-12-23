@@ -25,7 +25,7 @@ struct FloppySlot {
 
 struct Profile {
     // machine
-    std::optional<std::string> model;          // "st" | "ste" (informational: the ROM size decides today)
+    std::optional<std::string> model;          // "st" | "ste": picks the default EmuTOS ROM (192K / 256K); an explicit rom decides by its size
     std::optional<std::string> rom;            // path to TOS image
     std::optional<std::uint32_t> ramKb;
     // storage
