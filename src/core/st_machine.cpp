@@ -186,6 +186,7 @@ void StMachine::updateIpl() {
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
+        if (pcHook_ && ((getPC() & 0xFFFFFF) - hookLo_) < hookLen_ && pcHook_(*this)) continue;   // host-handled instruction
         const auto clockBefore = getClock();
         pendingWait_ = 0;
         execute();
@@ -306,7 +307,10 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     case AddressRegion::GenericPorts:
         logMmioRead(addr);
         return ports_[addr - kPortsBase];
-    case AddressRegion::Cartridge:
+    case AddressRegion::Cartridge: {
+        const moira::u32 off = addr - 0xFA0000;
+        return off < cart_.size() ? cart_[off] : 0xFF;
+    }
     case AddressRegion::OpenBus:
         return 0xFF;
     case AddressRegion::Void:

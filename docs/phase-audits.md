@@ -213,3 +213,16 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | Tray menu "Settings..." opens the UI in the default browser | Done (untested by click) |
 | floppyB, model-dependent options, ROM auto-detect list, per-program list of known programs, WebView2 window, i18n | Deferred |
 | Note: a profile layer that sets only the floppy mode (no path) is ignored by design | Documented limitation |
+
+## Phase N (GEMDOS bridge) — audit
+
+| Item | Status |
+|---|---|
+| Host folders as GEMDOS drives C:..P:, read-only flag per drive, 8.3 name mapping, case-insensitive lookup | Done (port of esp32ste gemdos.c, MIT) |
+| Calls handled: Dfree, Dcreate, Ddelete, Dsetpath, Dgetpath, Fcreate, Fopen, Fclose, Fread, Fwrite, Fdelete, Fseek, Fattrib, Fsfirst/Fsnext, Frename, Fdatime, Pexec modes 0 and 3; Pterm closes the process's files. Everything else passes to TOS | Done; tested with a hand-assembled TOS program under real EmuTOS (phase_n: create/write/close, open/read/close, program started from C:) |
+| Hook mechanism | Cartridge at $FA0000 (ca_init flag $08) + PC hook in `executeInstructions` replacing 2-byte NOPs (no illegal-opcode patching) |
+| Autorun | Virtual `EMUDESK.INF` on the boot drive (`#Z 01 C:\X.PRG@`) — removes the 720K floppy limit |
+| Boot drive | First mapped drive unless a floppy is in A: (games boot from A: as before) |
+| Worker | Program folder becomes drive C: automatically; profile `storage.drives` honoured; `--dir` kept only as legacy floppy packer |
+| Not done | Per-drive current dir after Dsetdrv changes by programs is TOS's (ok); label/volume, hidden/system attrs, Fdatime on dirs, Fsfirst with volume label, long-name collisions (two host files mapping to one 8.3 name resolve to the first), GEM apps with real windows not exercised, only the 192K ST ROM tested, STE ROM / 68000-only assumptions (6-byte exception frame) |
+| Open risks | Games writing to C: write the host folder directly (no overlay yet); Pexec modes 4/5/6/7 and overlays are handled by TOS (fine), program-flag/TT-RAM ignored |

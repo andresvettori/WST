@@ -9,12 +9,14 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "config.h"
 #include "instance.h"
 #include "ipc.h"
+#include "gemdos_bridge.h"
 #include "host_floppy.h"
 #include "st_machine.h"
 
@@ -91,7 +93,8 @@ void usage() {
         "  game.st / game.msa  boot a floppy image (writes: overlay by default)\n"
         "  --rom file.img   EmuTOS ROM (default: roms/emutos-192k-1.4)\n"
         "  --disk file.st   floppy image in drive A (written back on exit)\n"
-        "  --dir folder     build drive A from a host folder\n"
+        "  --dir folder     (legacy) pack a folder into a 720K floppy in A:\n"
+        "  A program's folder (or the profile's storage.drives) is exposed as GEMDOS drive C:..\n"
         "  --ram KB  --scale N  --frames N (exit after N frames, for tests)\n"
         "  F11 fullscreen, F12 release/capture mouse. --frames N exits after N frames (testing).\n");
 }
@@ -167,27 +170,46 @@ int main(int argc, char** argv) {
             const std::string side = dm == wst::DiskMode::Overlay ? (cfgDir / "overlays" / (wst::programKey(diskPath) + ".st")).string() : "";
             if (dm == wst::DiskMode::Overlay) std::filesystem::create_directories(cfgDir / "overlays");
             if (!machine.fdc().loadDisk(0, diskPath, dm == wst::DiskMode::ReadOnly, side)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return 1; }
-        } else if (!dirPath.empty() || !programPath.empty()) {
+        } else if (!dirPath.empty()) {
+            // Legacy: pack a folder into a 720K FAT12 floppy in A: (use drive mappings instead).
             namespace fs = std::filesystem;
-            wst::HostFloppyOptions opt;
-            fs::path root = dirPath.empty() ? fs::absolute(programPath).parent_path() : fs::absolute(dirPath);
-            if (!programPath.empty()) opt.autorun = fs::absolute(programPath);
             std::vector<std::uint8_t> image;
             std::string err;
-            if (!wst::buildHostFloppy(root, opt, image, err) && !programPath.empty()) {
-                // Folder too big/odd: fall back to the program alone.
-                std::fprintf(stderr, "Folder not usable as disk (%s); using the program only.\n", err.c_str());
-                const fs::path tmp = fs::temp_directory_path() / "wst_single";
-                fs::remove_all(tmp);
-                fs::create_directories(tmp);
-                fs::copy_file(programPath, tmp / fs::path(programPath).filename());
-                root = tmp;
-                opt.autorun = tmp / fs::path(programPath).filename();
-                err.clear();
-                wst::buildHostFloppy(root, opt, image, err);
-            }
-            if (!err.empty()) { std::fprintf(stderr, "Cannot build disk: %s\n", err.c_str()); return 1; }
+            if (!wst::buildHostFloppy(fs::absolute(dirPath), {}, image, err)) { std::fprintf(stderr, "Cannot build disk: %s\n", err.c_str()); return 1; }
             machine.fdc().insertDisk(0, std::move(image));
+        }
+
+        // GEMDOS bridge: configured drive folders, plus the program's own folder when it is not under one.
+        std::unique_ptr<wst::GemdosBridge> bridge;
+        {
+            namespace fs = std::filesystem;
+            std::vector<wst::GemdosDrive> drives;
+            if (prof.drives) for (const auto& d : *prof.drives) drives.push_back({d.letter, fs::u8path(d.path), d.readOnly});
+            const fs::path prog = programPath.empty() ? fs::path() : fs::absolute(programPath);
+            if (!prog.empty()) {
+                std::error_code ec;
+                bool covered = false;
+                for (const auto& d : drives) {
+                    const fs::path rel = fs::weakly_canonical(prog, ec).lexically_relative(fs::weakly_canonical(d.root, ec));
+                    if (!rel.empty() && *rel.begin() != "..") covered = true;
+                }
+                if (!covered) {
+                    char letter = 'C';
+                    for (const auto& d : drives) if (std::toupper((unsigned char)d.letter) == letter) ++letter;
+                    drives.insert(drives.begin(), {letter > 'P' ? 'P' : letter, prog.parent_path(), false});
+                }
+            }
+            if (!drives.empty()) {
+                bridge = std::make_unique<wst::GemdosBridge>(machine);
+                std::string err = bridge->configure(drives);
+                if (err.empty() && !prog.empty()) err = bridge->setAutorun(prog);
+                if (!err.empty()) {
+                    std::fprintf(stderr, "%s\n", err.c_str());
+                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "WST", err.c_str(), nullptr);
+                    return 1;
+                }
+                bridge->attach();
+            }
         }
 
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) != 0) {

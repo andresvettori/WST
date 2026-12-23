@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -39,6 +40,13 @@ public:
     std::uint64_t hblCount() const { return hblCount_; }
     std::uint64_t vblCount() const { return vblCount_; }
     std::uint64_t executeInstructions(std::uint64_t count);
+    // Host services (GEMDOS bridge): a cartridge image at $FA0000 and a PC hook that replaces the
+    // instruction at an address in [lo, lo+len) by a host function (it must change the PC itself).
+    void setCartridge(std::vector<std::uint8_t> image) { cart_ = std::move(image); }
+    using PcHook = std::function<bool(StMachine&)>;
+    void setPcHook(moira::u32 lo, moira::u32 len, PcHook hook) { hookLo_ = lo; hookLen_ = len; pcHook_ = std::move(hook); }
+    std::uint8_t* ramData() { return ram_.data(); }
+    moira::u32 romBase() const { return romBase_; }
 
     // GLUE state (PAL: 313 lines x 512 cycles, DE on lines 63..262, cycles 56..375).
     static constexpr unsigned kCyclesPerLine = 512;
@@ -105,6 +113,9 @@ private:
     };
 
     std::vector<std::uint8_t> ram_;
+    std::vector<std::uint8_t> cart_;
+    PcHook pcHook_;
+    moira::u32 hookLo_ = 0, hookLen_ = 0;
     std::vector<std::uint8_t> rom_;
     moira::u32 romBase_ = 0xFC0000;
     bool isSte_ = false;

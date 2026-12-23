@@ -10,6 +10,7 @@ add_library(wst_core STATIC
     atari_blitter.cpp
     host_floppy.cpp
     config.cpp
+    gemdos_bridge.cpp
 )
 
 target_include_directories(wst_core
@@ -89,4 +90,11 @@ if(BUILD_TESTING)
     add_executable(wst_phase_j_tests phase_j_tests.cpp)
     target_link_libraries(wst_phase_j_tests PRIVATE wst_core)
     add_test(NAME wst_phase_j COMMAND wst_phase_j_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_n_tests phase_n_tests.cpp)
+    target_link_libraries(wst_phase_n_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_n COMMAND wst_phase_n_tests
+        "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img")
 endif()
