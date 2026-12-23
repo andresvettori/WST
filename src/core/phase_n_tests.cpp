@@ -121,6 +121,47 @@ static std::string slurp(const fs::path& p) {
     return std::string((std::istreambuf_iterator<char>(o)), std::istreambuf_iterator<char>());
 }
 
+// Directory operations: rename a directory, create a directory and a file inside it.
+static std::vector<std::uint8_t> buildProgram3() {
+    Asm a;
+    a.pea("sub2"); a.pea("sub"); a.w({0x4267, 0x3F3C, 0x0056, 0x4E41, 0x4FEF, 0x000C});          // Frename(0, "SUB", "SUB2")
+    a.pea("newd"); a.w({0x3F3C, 0x0039, 0x4E41, 0x5C8F});                                         // Dcreate("NEWD")
+    a.w({0x4267}); a.pea("nf"); a.w({0x3F3C, 0x003C, 0x4E41, 0x508F, 0x3E00});                    // Fcreate("NEWD\F.TXT") -> d7
+    a.w({0x3F07, 0x3F3C, 0x003E, 0x4E41, 0x588F});                                                // Fclose(d7)
+    a.w({0x23FC, 0x5753, 0x5425, 0x000E, 0x0034, 0x4267, 0x4E41});                                // marker, Pterm0
+    a.str("sub", "SUB"); a.str("sub2", "SUB2"); a.str("newd", "NEWD"); a.str("nf", "NEWD\\F.TXT");
+    return wrapPrg(a.finish());
+}
+
+static int testDirOps(const char* rom, const fs::path& root) {
+    const auto p3 = buildProgram3();
+    const fs::path work = root.parent_path() / "wst_phase_n_dirs";
+    for (int mode = 0; mode < 2; ++mode) {                      // 0 = overlay, 1 = direct
+        fs::remove_all(work);
+        fs::create_directories(work / "sub");
+        { std::ofstream f(work / "sub" / "DATA.BIN", std::ios::binary); f << "payload"; }
+        { std::ofstream f(work / "T3.PRG", std::ios::binary); f.write(reinterpret_cast<const char*>(p3.data()), std::streamsize(p3.size())); }
+        const fs::path upper = mode == 0 ? work.parent_path() / "wst_phase_n_dirs_upper" : fs::path();
+        if (!upper.empty()) fs::remove_all(upper);
+        if (int rc = runGuest(rom, work, upper, "T3.PRG", 0x57535425, 0xE0034)) return rc;
+        if (mode == 0) {
+            REQUIRE(fs::exists(work / "sub" / "DATA.BIN") && !fs::exists(work / "sub2"));   // the real folder is untouched
+            REQUIRE(slurp(upper / "sub2" / "DATA.BIN") == "payload");                       // the renamed tree lives in the overlay
+            REQUIRE(fs::is_directory(upper / "NEWD") && fs::exists(upper / "NEWD" / "F.TXT"));
+            REQUIRE(slurp(upper / ".wst-whiteouts").find("sub") != std::string::npos);
+            // a second session still sees SUB2 and not SUB
+            wst::StMachine m; wst::GemdosBridge br(m);
+            REQUIRE(br.configure({{'C', work, false, upper}}).empty());
+        } else {
+            REQUIRE(!fs::exists(work / "sub") && slurp(work / "sub2" / "DATA.BIN") == "payload");
+            REQUIRE(fs::exists(work / "NEWD" / "F.TXT"));
+        }
+        fs::remove_all(upper);
+    }
+    fs::remove_all(work);
+    return 0;
+}
+
 static int testOverlay(const char* rom, const fs::path& root) {
     const fs::path upper = root.parent_path() / "wst_phase_n_upper";
     fs::remove_all(upper);
@@ -184,6 +225,7 @@ static int realMain(int argc, char** argv) {
         REQUIRE(content == "HELLO");
       }
       if (int rc = testOverlay(argv[1], root)) return rc;
+      if (int rc = testDirOps(argv[1], root)) return rc;
     }
     fs::remove_all(root);
     std::puts("PASS phase N");
