@@ -47,8 +47,8 @@ Profile profileFromJson(const std::string& text, std::string& error) {
             if (m->contains("ramKb")) p.ramKb = (*m)["ramKb"].get<std::uint32_t>();
         }
         if (auto s = j.find("storage"); s != j.end() && s->is_object()) {
-            if (s->contains("floppyA")) p.floppyA = floppyFrom((*s)["floppyA"]);
-            if (s->contains("floppyB")) p.floppyB = floppyFrom((*s)["floppyB"]);
+            if (s->contains("floppyA")) { auto f = floppyFrom((*s)["floppyA"]); if (!f.path.empty()) p.floppyA = f; }
+            if (s->contains("floppyB")) { auto f = floppyFrom((*s)["floppyB"]); if (!f.path.empty()) p.floppyB = f; }
             if (s->contains("drives")) {
                 std::vector<DriveMap> v;
                 for (const auto& d : (*s)["drives"]) {

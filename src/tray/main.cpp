@@ -5,25 +5,40 @@
 #include <shellapi.h>
 
 #include <filesystem>
+#include <memory>
 #include <fstream>
 #include <string>
 #include <vector>
 
 #include "config.h"
 #include "ipc.h"
+#include "webui.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT kTimer = 1;
-enum : UINT { ID_CFG = 1, ID_DIR, ID_AUTOSTART, ID_REGISTER, ID_QUIT, ID_INST = 1000 };
+enum : UINT { ID_SETTINGS = 6, ID_CFG = 1, ID_DIR, ID_AUTOSTART, ID_REGISTER, ID_QUIT, ID_INST = 1000 };
 enum Action { Focus, TogglePause, Reset, Close };
 const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+fs::path selfDirForUi() { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); return fs::path(p).parent_path() / "ui"; }
 
 struct Inst { DWORD pid; std::string name; bool paused; HWND hwnd; };
 std::vector<Inst> g_insts;
 NOTIFYICONDATAW g_nid{};
+std::unique_ptr<wst::WebUi> g_web;
+
+void openSettings() {
+    if (!g_web) {
+        g_web = std::make_unique<wst::WebUi>(selfDirForUi(), wst::configDir());
+        std::string err;
+        if (!g_web->start(err)) { MessageBoxW(nullptr, L"Cannot start the settings server.", L"WST", MB_OK | MB_ICONERROR); g_web.reset(); return; }
+    }
+    const std::string u = g_web->url();
+    ShellExecuteA(nullptr, "open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
 
 std::wstring widen(const std::string& s) {
     if (s.empty()) return {};
@@ -90,7 +105,8 @@ void showMenu(HWND hwnd) {
                     (widen(g_insts[i].name) + (g_insts[i].paused ? L"  (paused)" : L"")).c_str());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, ID_CFG, L"Edit configuration...");
+    AppendMenuW(menu, MF_STRING, ID_SETTINGS, L"Settings...");
+    AppendMenuW(menu, MF_STRING, ID_CFG, L"Edit config.json (advanced)");
     AppendMenuW(menu, MF_STRING, ID_DIR, L"Open configuration folder");
     AppendMenuW(menu, MF_STRING | (autostartOn() ? MF_CHECKED : 0), ID_AUTOSTART, L"Start with Windows");
     AppendMenuW(menu, MF_STRING, ID_REGISTER, L"Add to \"Open with\" (.prg .st .msa ...)");
@@ -102,6 +118,7 @@ void showMenu(HWND hwnd) {
     DestroyMenu(menu);
     if (cmd == 0) return;
     switch (cmd) {
+    case ID_SETTINGS: openSettings(); return;
     case ID_CFG: openConfig(); return;
     case ID_DIR: { std::error_code ec; fs::create_directories(wst::configDir(), ec); ShellExecuteW(nullptr, L"open", wst::configDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL); return; }
     case ID_AUTOSTART: setAutostart(!autostartOn()); return;
@@ -158,6 +175,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetTimer(hwnd, kTimer, 5000, nullptr);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    g_web.reset();
     CloseHandle(mutex);
     return 0;
 }

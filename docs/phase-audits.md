@@ -202,3 +202,14 @@ Diferido:
 ### Web configuration UI (decided, not implemented)
 Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session token required on every API call, Host/Origin check against DNS-rebinding/CSRF). Static SPA + JSON API:
 `GET/PUT /api/config`, `/api/kinds/<k>`, `/api/programs/<key>`, `GET /api/instances`, `POST /api/instances/<pid>/<cmd>`, ROM detection, file/folder picker via native dialog (the browser cannot give real paths). Reuses `config.cpp` (validation) and the pipe protocol. Tray menu "Settings..." opens the browser (or a WebView2 window later).
+
+## Phase M (web settings UI) — audit
+
+| Item | Status |
+|---|---|
+| Loopback HTTP server in the tray (cpp-httplib), random port, per-session token, Host/Origin checks, no CORS, CSP | Done, tested (phase_m: 403 without token/with foreign Host or Origin) |
+| API: profile GET/PUT per scope (global, game/gem/tos, program), resolved view, validation (400), instances list + pause/resume/reset/close, native file/folder picker | Done and tested except the picker dialog (needs a human) |
+| UI (`src/tray/ui/index.html`, copied next to the exe): scopes, machine, storage (floppy A + mode, drive folders), video, audio, input, instances | Written; **JS not executed in a browser yet** (no node here) — needs a manual pass |
+| Tray menu "Settings..." opens the UI in the default browser | Done (untested by click) |
+| floppyB, model-dependent options, ROM auto-detect list, per-program list of known programs, WebView2 window, i18n | Deferred |
+| Note: a profile layer that sets only the floppy mode (no path) is ignored by design | Documented limitation |
