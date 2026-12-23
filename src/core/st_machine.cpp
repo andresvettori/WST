@@ -303,7 +303,7 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     case AddressRegion::Blitter:
         return blitter_.read(addr);
     case AddressRegion::SteShadow:
-        return 0xFF;   // joypads: nothing pressed
+        return stePads_.read(addr);
     case AddressRegion::GenericPorts:
         logMmioRead(addr);
         return ports_[addr - kPortsBase];
@@ -371,6 +371,8 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
         return;
     }
     case AddressRegion::SteShadow:
+        stePads_.write(addr, val);
+        return;
     case AddressRegion::Cartridge:
     case AddressRegion::OpenBus:
         return;

@@ -257,3 +257,12 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | Attributes | Hidden/system/read-only from Windows file attributes; Fsfirst hides hidden/system entries unless the mask asks for them; Fattrib sets them (overlay: on the copy) |
 | Found by the survey, not GEMDOS | Unmapped hardware: blitter registers ($FF8A00..), STE joypad ($FF9200..), Microwire/DMA sound ($FF8900..) accessed by some games; one write to $FFFA42 |
 | Not done | Fdup/Fforce/Fcntl/Flock, volume labels, Fdatime on directories, MiNT calls, interactive confirmation that each game is playable (only that it boots to its first screens) |
+
+## Phase R (STE model in the worker, STE joypad ports) — audit
+
+| Item | Status |
+|---|---|
+| `machine.model` / `--model`: default EmuTOS 192K (ST) or 256K (STE) | Done; STE ROM boots and runs MERCHANT 600 frames |
+| STE joypad ports `$FF9200-03` (row-select matrix, buttons, Pause/Option, keypad rows) and paddles `$FF9211/13/15/17` | Done (`atari_ste_pads.h`), bus-level test phase_p. Written from the documented register semantics (Hatari joy.c described, esp32ste only returns $FF); no code copied (Hatari is GPL) |
+| Worker mapping (pad A): gamepad d-pad/stick, A=A, B=B, X=C, Y/Back=Option, Start=Pause, shoulders=* and #; keyboard joystick = directions + fire A. The IKBD joystick 1 keeps being fed in parallel | Done, not played on real hardware |
+| Not done | Keypad digits 0-9 (no host mapping yet), pad B (second gamepad), byte-access bus error at `$FF9200` (Hatari raises one), light pen `$FF9220/22`, analog scaling for real sticks (digital min/centre/max only), no game that reads the pads was tried |

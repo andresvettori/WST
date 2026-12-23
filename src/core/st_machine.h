@@ -15,6 +15,7 @@
 #include "atari_acia.h"
 #include "atari_dma_fdc.h"
 #include "atari_ste_audio.h"
+#include "atari_ste_pads.h"
 #include "atari_ym2149.h"
 #include "atari_blitter.h"
 
@@ -62,6 +63,7 @@ public:
     AtariDmaFdc& fdc() { return dmaFdc_; }
     AtariYm2149& ym() { return ym2149_; }
     AtariSteAudio& steAudio() { return steAudio_; }
+    AtariStePads& stePads() { return stePads_; }
     // Mixed stereo output (YM2149 + STE DMA sound) at 48 kHz.
     std::size_t drainAudio(std::int16_t* stereo, std::size_t maxFrames);
     bool aciaIrq() const { return acia_.irq(); }
@@ -126,6 +128,7 @@ private:
     mutable AtariAcia acia_;
     mutable AtariDmaFdc dmaFdc_;
     mutable AtariSteAudio steAudio_;
+    mutable AtariStePads stePads_;
     mutable AtariYm2149 ym2149_;
     mutable AtariBlitter blitter_;
     mutable std::uint64_t glueCycleAccumulator_ = 0;

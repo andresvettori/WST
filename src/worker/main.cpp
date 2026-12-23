@@ -428,6 +428,20 @@ int main(int argc, char** argv) {
                     btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) b |= 0x80;
                 if (b != padBits) { padBits = b; pushJoy(); }
             }
+            {   // STE pad A (joypad / Jagpad ports, STE model only): the gamepad plus the keyboard joystick
+                std::uint32_t pb = (joyState & 0x80) ? wst::AtariStePads::A : 0;
+                if (pad) {
+                    auto btn = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad, b) != 0; };
+                    if (btn(SDL_CONTROLLER_BUTTON_A)) pb |= wst::AtariStePads::A;
+                    if (btn(SDL_CONTROLLER_BUTTON_B)) pb |= wst::AtariStePads::B;
+                    if (btn(SDL_CONTROLLER_BUTTON_X)) pb |= wst::AtariStePads::C;
+                    if (btn(SDL_CONTROLLER_BUTTON_Y) || btn(SDL_CONTROLLER_BUTTON_BACK)) pb |= wst::AtariStePads::Option;
+                    if (btn(SDL_CONTROLLER_BUTTON_START)) pb |= wst::AtariStePads::Pause;
+                    if (btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) pb |= wst::AtariStePads::KeyStar;
+                    if (btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) pb |= wst::AtariStePads::KeyHash;
+                }
+                machine.stePads().set(0, std::uint8_t((joyState | padBits) & 0x0F), pb);
+            }
             if (mdx || mdy) machine.ikbd().mouseMove(mdx, mdy);
 
             // Emulate one PAL frame (until the next VBL), paced at 50 Hz.
