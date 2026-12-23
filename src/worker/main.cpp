@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) != 0) {
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
             std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
             return 1;
         }
@@ -246,6 +246,15 @@ int main(int argc, char** argv) {
 
         bool captured = false, kbJoy = prof.joystick && *prof.joystick;
         std::uint8_t joyState = 0;                       // keyboard joystick (port 1): bit0 up,1 down,2 left,3 right,7 fire
+        std::uint8_t padBits = 0;                        // physical gamepad, ORed with the keyboard joystick
+        SDL_GameController* pad = nullptr;
+        auto pushJoy = [&] { machine.ikbd().joystick(1, std::uint8_t(joyState | padBits)); };
+        auto openPad = [&] {
+            if (pad) return;
+            for (int i = 0; i < SDL_NumJoysticks(); ++i)
+                if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i))) { std::fprintf(stderr, "Gamepad: %s\n", SDL_GameControllerName(pad)); break; }
+        };
+        openPad();
         wst::PointerSync pointer;
         struct { unsigned width = 320, height = 200; } lastFb;
         double vpX = 0, vpY = 0, vpW = 1, vpH = 1;      // the ST picture within the window (0..1), set when drawing
@@ -294,6 +303,10 @@ int main(int argc, char** argv) {
             while (SDL_PollEvent(&e)) {
                 switch (e.type) {
                 case SDL_QUIT: running = false; break;
+                case SDL_CONTROLLERDEVICEADDED: openPad(); break;
+                case SDL_CONTROLLERDEVICEREMOVED:
+                    if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) { SDL_GameControllerClose(pad); pad = nullptr; padBits = 0; pushJoy(); openPad(); }
+                    break;
                 case SDL_KEYDOWN: case SDL_KEYUP: {
                     const bool down = e.type == SDL_KEYDOWN;
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F12) { capture(!captured); break; }
@@ -303,7 +316,7 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F8 && !e.key.repeat) {
-                        kbJoy = !kbJoy; joyState = 0; machine.ikbd().joystick(1, 0); capture(captured);
+                        kbJoy = !kbJoy; joyState = 0; pushJoy(); capture(captured);
                         break;
                     }
                     if (kbJoy) {
@@ -313,7 +326,7 @@ int main(int argc, char** argv) {
                         case SDL_SCANCODE_LEFT: bit = 0x04; break; case SDL_SCANCODE_RIGHT: bit = 0x08; break;
                         case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: case SDL_SCANCODE_SPACE: bit = 0x80; break; default: break;
                         }
-                        if (bit) { joyState = down ? (joyState | bit) : (joyState & ~bit); machine.ikbd().joystick(1, joyState); break; }
+                        if (bit) { joyState = down ? (joyState | bit) : (joyState & ~bit); pushJoy(); break; }
                     }
                     if (e.key.repeat) break;
                     if (const std::uint8_t st = toStScancode(e.key.keysym.scancode)) machine.ikbd().keyEvent(st, down);
@@ -344,6 +357,18 @@ int main(int argc, char** argv) {
                     break;
                 default: break;
                 }
+            }
+            if (pad) {
+                auto btn = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad, b) != 0; };
+                const int ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX), ay = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+                std::uint8_t b = 0;
+                if (btn(SDL_CONTROLLER_BUTTON_DPAD_UP) || ay < -12000) b |= 0x01;
+                if (btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || ay > 12000) b |= 0x02;
+                if (btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || ax < -12000) b |= 0x04;
+                if (btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || ax > 12000) b |= 0x08;
+                if (btn(SDL_CONTROLLER_BUTTON_A) || btn(SDL_CONTROLLER_BUTTON_B) || btn(SDL_CONTROLLER_BUTTON_X) || btn(SDL_CONTROLLER_BUTTON_Y) ||
+                    btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) b |= 0x80;
+                if (b != padBits) { padBits = b; pushJoy(); }
             }
             if (mdx || mdy) machine.ikbd().mouseMove(mdx, mdy);
 
