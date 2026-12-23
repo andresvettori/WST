@@ -9,6 +9,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <set>
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -180,6 +181,8 @@ struct Search { std::vector<Entry> entries; size_t next = 0; std::uint32_t dta =
 
 struct Drive {
     bool mapped = false, readOnly = false;
+    fs::path upper;                        // overlay layer (empty: writes go straight to root)
+    std::set<std::string> whiteouts;       // lower entries deleted through the overlay (lower-case rel paths)
     fs::path root;
     std::string cwd;                       // "" = root, "A\B"
 };
@@ -228,18 +231,88 @@ struct GemdosBridge::Impl {
     std::uint32_t currentBasepage() const { return p32(p32(p32(SV_SYSBASE) + 0x28)); }
     int currentDrive() const { return p8(currentBasepage() + BP_DEFDRV); }
 
-    // --- path resolution: 1 (ok), 0 (not ours) or a GEMDOS error.
-    bool findHostName(const fs::path& dir, const std::string& stName, std::string& out) const {
+    // --- overlay helpers. With `upper` set, `root` is only read: writes go to `upper`, deletions are
+    // recorded as whiteouts, a directory re-created over a deleted one is "opaque" (hides the lower one).
+    static std::string relKey(const fs::path& rel) {
+        std::string s = rel.generic_string();
+        for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    }
+    static bool whitedOut(const Drive& d, const fs::path& rel) { return d.whiteouts.count(relKey(rel)) != 0; }
+    static void saveWhiteouts(const Drive& d) {
+        if (d.upper.empty()) return;
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(dir, ec)) {
-            const std::string n = e.path().filename().string();
-            if (skipHostEntry(n)) continue;
-            if (iequals(nameTo83(n), stName) || iequals(n, stName)) { out = n; return true; }
+        fs::create_directories(d.upper, ec);
+        std::ofstream o(d.upper / ".wst-whiteouts", std::ios::trunc);
+        for (const auto& k : d.whiteouts) o << k << "\n";
+    }
+    static void loadWhiteouts(Drive& d) {
+        d.whiteouts.clear();
+        if (d.upper.empty()) return;
+        std::ifstream in(d.upper / ".wst-whiteouts");
+        for (std::string line; std::getline(in, line);) if (!line.empty()) d.whiteouts.insert(line);
+    }
+    static void addWhiteout(Drive& d, const fs::path& rel) { if (d.whiteouts.insert(relKey(rel)).second) saveWhiteouts(d); }
+    static void clearWhiteout(Drive& d, const fs::path& rel) { if (d.whiteouts.erase(relKey(rel))) saveWhiteouts(d); }
+    static bool opaque(const Drive& d, const fs::path& rel) {
+        std::error_code ec;
+        return !d.upper.empty() && fs::exists(d.upper / rel / ".wst-opaque", ec);
+    }
+    static bool inUpper(const Drive& d, const fs::path& rel) { std::error_code ec; return !d.upper.empty() && fs::exists(d.upper / rel, ec); }
+    // Does the lower layer (the real folder) have `rel` and is it visible?
+    static bool inLower(const Drive& d, const fs::path& rel) {
+        std::error_code ec;
+        if (!d.upper.empty()) {
+            for (fs::path p = rel; !p.empty(); p = p.parent_path()) {
+                if (whitedOut(d, p)) return false;
+                if (p.parent_path() != p && opaque(d, p.parent_path())) return false;
+                if (p == p.parent_path()) break;
+            }
+        }
+        return fs::exists(d.root / rel, ec);
+    }
+    // Where a write to `rel` goes (parents created); copyUp brings an existing lower file along first.
+    static fs::path writeTarget(const Drive& d, const fs::path& rel, bool copyUp) {
+        if (d.upper.empty()) return d.root / rel;
+        std::error_code ec;
+        const fs::path t = d.upper / rel;
+        fs::create_directories(t.parent_path(), ec);
+        if (copyUp && !fs::exists(t, ec) && inLower(d, rel) && fs::is_regular_file(d.root / rel, ec)) fs::copy_file(d.root / rel, t, ec);
+        return t;
+    }
+    static bool anyLayer(const Drive& d, const fs::path& rel) { return inUpper(d, rel) || inLower(d, rel); }
+    static fs::path readPath(const Drive& d, const fs::path& rel) { return inUpper(d, rel) ? d.upper / rel : d.root / rel; }
+
+    // Merged directory listing: upper entries, then visible lower ones not shadowed.
+    static std::vector<std::pair<std::string, fs::path>> listDir(const Drive& d, const fs::path& rel) {
+        std::vector<std::pair<std::string, fs::path>> out;
+        std::set<std::string> seen;
+        std::error_code ec;
+        auto scan = [&](const fs::path& dir, bool lower) {
+            for (const auto& e : fs::directory_iterator(dir, ec)) {
+                const std::string n = e.path().filename().string();
+                if (skipHostEntry(n)) continue;
+                std::string key = n;
+                for (auto& c : key) c = char(std::tolower(static_cast<unsigned char>(c)));
+                if (lower && (whitedOut(d, rel / n) || seen.count(key))) continue;
+                if (seen.insert(key).second) out.push_back({n, e.path()});
+            }
+        };
+        if (!d.upper.empty()) scan(d.upper / rel, false);
+        if (d.upper.empty() || (!opaque(d, rel) && inLower(d, rel))) scan(d.root / rel, true);
+        return out;
+    }
+
+    // --- path resolution: 1 (ok), 0 (not ours) or a GEMDOS error. `rel` = path within the drive using host names.
+    bool findHostName(const Drive& d, const fs::path& rel, const std::string& stName, std::string& out) const {
+        for (const auto& e : listDir(d, rel)) {
+            if (iequals(nameTo83(e.first), stName) || iequals(e.first, stName)) { out = e.first; return true; }
         }
         return false;
     }
 
-    int resolve(const std::string& stPath, bool create, int& driveOut, fs::path& host, std::string* stAbs = nullptr) const {
+    int resolve(const std::string& stPath, bool create, int& driveOut, fs::path& host, std::string* stAbs = nullptr,
+                fs::path* relOut = nullptr) const {
         const char* p = stPath.c_str();
         int drive;
         if (p[0] && p[1] == ':') { drive = std::toupper(static_cast<unsigned char>(p[0])) - 'A'; p += 2; }
@@ -263,7 +336,7 @@ struct GemdosBridge::Impl {
         }
         if (stAbs) *stAbs = abs;
         if (drive == bootDrive && !autorunInf.empty() && iequals(abs, "EMUDESK.INF")) { host = virtualInf; return 1; }
-        host = d.root;
+        fs::path rel;
         size_t pos = 0;
         while (pos < abs.size()) {
             const size_t e = abs.find('\\', pos);
@@ -271,10 +344,13 @@ struct GemdosBridge::Impl {
             const std::string comp = abs.substr(pos, last ? std::string::npos : e - pos);
             pos = last ? abs.size() : e + 1;
             std::string name;
-            if (findHostName(host, comp, name)) host /= name;
-            else if (last && create) host /= comp;
+            if (findHostName(d, rel, comp, name)) rel /= name;
+            else if (last && create) rel /= comp;
             else return last ? EFILNF : EPTHNF;
         }
+        if (relOut) *relOut = rel;
+        if (d.upper.empty()) host = d.root / rel;
+        else host = anyLayer(d, rel) ? readPath(d, rel) : d.upper / rel;      // a new name lives in the writable layer
         return 1;
     }
 
@@ -336,8 +412,9 @@ struct GemdosBridge::Impl {
         fillDta(dta, s.entries[s.next++]);
         return E_OK;
     }
-    std::int32_t searchFirst(const std::string& spec, std::uint16_t attr, std::uint32_t dta, const fs::path& dir, bool isRoot) {
+    std::int32_t searchFirst(const std::string& spec, std::uint16_t attr, std::uint32_t dta, int drive, const fs::path& rel) {
         if (attr == FA_LABEL) return EFILNF;
+        const Drive& dr = drives[drive];
         const size_t k = spec.rfind('\\');
         std::string pattern = k != std::string::npos ? spec.substr(k + 1) : (spec.size() > 1 && spec[1] == ':' ? spec.substr(2) : spec);
         if (pattern.empty()) pattern = "*.*";
@@ -346,27 +423,24 @@ struct GemdosBridge::Impl {
         s = Search{};
         s.dta = dta; s.used = true;
         std::error_code ec;
-        fs::directory_iterator it(dir, ec);
-        if (ec) return EPTHNF;
-        if (!isRoot && (attr & FA_DIR)) {
+        if (!fs::is_directory(readPath(dr, rel), ec) && !inUpper(dr, rel)) return EPTHNF;
+        if (!rel.empty() && (attr & FA_DIR)) {
             for (const char* dots : {".", ".."}) {
                 if (wildcardMatch(pattern, dots)) { Entry e; e.name = dots; e.attr = FA_DIR; s.entries.push_back(e); }
             }
         }
-        for (const auto& de : it) {
-            const std::string name = de.path().filename().string();
-            if (skipHostEntry(name)) continue;
+        for (const auto& [name, path] : listDir(dr, rel)) {
             const std::string n83 = nameTo83(name);
             if (!wildcardMatch(pattern, n83)) continue;
             std::error_code e2;
-            const bool isDir = de.is_directory(e2);
+            const bool isDir = fs::is_directory(path, e2);
             if (isDir && !(attr & FA_DIR)) continue;
             Entry e;
             e.name = n83;
-            const bool ro = (fs::status(de.path(), e2).permissions() & fs::perms::owner_write) == fs::perms::none;
+            const bool ro = (fs::status(path, e2).permissions() & fs::perms::owner_write) == fs::perms::none;
             e.attr = std::uint8_t((isDir ? FA_DIR : 0) | (ro ? FA_RDONLY : 0));
-            e.size = isDir ? 0 : std::uint32_t(de.file_size(e2));
-            dosDatetime(fileTime(de.path()), e.time, e.date);
+            e.size = isDir ? 0 : std::uint32_t(fs::file_size(path, e2));
+            dosDatetime(fileTime(path), e.time, e.date);
             s.entries.push_back(e);
         }
         w32(dta, DTA_MAGIC);
@@ -418,12 +492,12 @@ struct GemdosBridge::Impl {
         auto a16 = [&](std::uint32_t o) { return p16(args + o); };
         auto a32 = [&](std::uint32_t o) { return p32(args + o); };
         int drive = 0;
-        fs::path host;
+        fs::path host, rel;
         std::string abs;
         int r;
         // Resolve the string argument at `off`; false = the call is not ours (Pass) or failed (Done, ret set).
         auto res = [&](std::uint32_t off, bool create, Dispatch& out) {
-            r = resolve(readString(a32(off)), create, drive, host, &abs);
+            r = resolve(readString(a32(off)), create, drive, host, &abs, &rel);
             if (r > 0) return true;
             if (r == 0) out = Dispatch::Pass; else { ret = r; out = Dispatch::Done; }
             return false;
@@ -437,7 +511,7 @@ struct GemdosBridge::Impl {
             int d = a16(6); d = d ? d - 1 : currentDrive();
             if (d < 0 || d > 15 || !drives[d].mapped) return Dispatch::Pass;
             std::error_code ec;
-            const auto sp = fs::space(drives[d].root, ec);
+            const auto sp = fs::space(drives[d].upper.empty() ? drives[d].root : drives[d].upper, ec);
             const std::uint64_t cluster = 1024, mx = 0x7FFFFFFF / cluster;
             const std::uint64_t fr = ec ? 0 : sp.available / cluster, tt = ec ? 0 : sp.capacity / cluster;
             const std::uint32_t buf = a32(2);
@@ -449,8 +523,22 @@ struct GemdosBridge::Impl {
             if (!res(2, fn == 0x39, out)) return out;
             if (writeBlocked(drive)) { ret = EWRPRO; return Dispatch::Done; }
             std::error_code ec;
-            if (fn == 0x39) ret = fs::create_directory(host, ec) && !ec ? E_OK : EACCDN;
-            else ret = fs::is_directory(host, ec) && fs::remove(host, ec) && !ec ? E_OK : EACCDN;
+            Drive& dr = drives[drive];
+            if (fn == 0x39) {
+                if (anyLayer(dr, rel)) { ret = EACCDN; return Dispatch::Done; }
+                const fs::path t = writeTarget(dr, rel, false);
+                if (!fs::create_directory(t, ec) || ec) { ret = EACCDN; return Dispatch::Done; }
+                // Re-creating a directory that was deleted over a lower one: hide the lower contents.
+                if (!dr.upper.empty() && whitedOut(dr, rel)) { std::ofstream(t / ".wst-opaque") << "1"; }
+                clearWhiteout(dr, rel);
+                ret = E_OK;
+            } else {
+                if (!fs::is_directory(host, ec) || !listDir(dr, rel).empty()) { ret = EACCDN; return Dispatch::Done; }
+                if (inUpper(dr, rel)) fs::remove_all(dr.upper / rel, ec);
+                if (dr.upper.empty()) fs::remove(dr.root / rel, ec);
+                else if (inLower(dr, rel)) addWhiteout(dr, rel);
+                ret = ec ? EACCDN : E_OK;
+            }
             return Dispatch::Done;
         }
         case 0x3B: {                                        // Dsetpath
@@ -472,15 +560,21 @@ struct GemdosBridge::Impl {
         case 0x3C: case 0x3D: {                             // Fcreate / Fopen
             if (!res(2, fn == 0x3C, out)) return out;
             const bool virt = !virtualInf.empty() && host == virtualInf;
+            Drive& dr = drives[drive];
             if (fn == 0x3C) {
-                ret = writeBlocked(drive) ? EWRPRO : openFileSlot(host, "w+b", true, false);
+                if (writeBlocked(drive)) ret = EWRPRO;
+                else {
+                    const fs::path t = virt ? host : writeTarget(dr, rel, false);
+                    if (!virt) clearWhiteout(dr, rel);
+                    ret = openFileSlot(t, "w+b", true, false);
+                }
             } else {
-                static const char* modes[] = {"rb", "r+b", "r+b", "rb"};
                 const unsigned mode = a16(6) & 3;
                 std::error_code ec;
                 if (fs::is_directory(host, ec)) ret = EFILNF;
                 else if (writeBlocked(drive) && mode != 0) ret = EACCDN;
-                else ret = openFileSlot(host, (writeBlocked(drive) || virt) ? "rb" : modes[mode], false, writeBlocked(drive) || virt);
+                else if (virt || writeBlocked(drive) || mode == 0) ret = openFileSlot(host, "rb", false, writeBlocked(drive) || virt);
+                else ret = openFileSlot(writeTarget(dr, rel, true), "r+b", false, false);   // copy-up on first write access
             }
             return Dispatch::Done;
         }
@@ -501,7 +595,12 @@ struct GemdosBridge::Impl {
             if (!res(2, false, out)) return out;
             if (writeBlocked(drive)) { ret = EWRPRO; return Dispatch::Done; }
             std::error_code ec;
-            ret = !fs::is_directory(host, ec) && fs::remove(host, ec) && !ec ? E_OK : EACCDN;
+            Drive& dr = drives[drive];
+            if (fs::is_directory(host, ec)) { ret = EACCDN; return Dispatch::Done; }
+            if (inUpper(dr, rel)) fs::remove(dr.upper / rel, ec);
+            if (dr.upper.empty()) fs::remove(dr.root / rel, ec);
+            else if (inLower(dr, rel)) addWhiteout(dr, rel);                  // hide the real file, never touch it
+            ret = ec ? EACCDN : E_OK;
             return Dispatch::Done;
         }
         case 0x42: {                                        // Fseek(offset, handle, mode)
@@ -524,7 +623,9 @@ struct GemdosBridge::Impl {
             if (!fs::exists(host, ec)) { ret = EFILNF; return Dispatch::Done; }
             if (a16(6) && !writeBlocked(drive)) {
                 const bool wantRo = a16(8) & FA_RDONLY;
-                fs::permissions(host, fs::perms::owner_write, wantRo ? fs::perm_options::remove : fs::perm_options::add, ec);
+                const fs::path t = fs::is_directory(host, ec) ? host : writeTarget(drives[drive], rel, true);   // copy-up
+                fs::permissions(t, fs::perms::owner_write, wantRo ? fs::perm_options::remove : fs::perm_options::add, ec);
+                host = t;
             }
             const bool isDir = fs::is_directory(host, ec);
             const bool ro = (fs::status(host, ec).permissions() & fs::perms::owner_write) == fs::perms::none;
@@ -555,10 +656,10 @@ struct GemdosBridge::Impl {
                 if (cd < 0 || cd > 15 || !drives[cd].mapped) return Dispatch::Pass;
                 dirPart = ".";
             }
-            r = resolve(dirPart, false, drive, host, &abs);
+            r = resolve(dirPart, false, drive, host, &abs, &rel);
             if (r == 0) return Dispatch::Pass;
             if (r < 0) { ret = EPTHNF; return Dispatch::Done; }
-            ret = searchFirst(spec, std::uint16_t(a16(6)), p32(currentBasepage() + BP_DTA), host, abs.empty());
+            ret = searchFirst(spec, std::uint16_t(a16(6)), p32(currentBasepage() + BP_DTA), drive, rel);
             return Dispatch::Done;
         }
         case 0x4F: {                                        // Fsnext
@@ -570,13 +671,24 @@ struct GemdosBridge::Impl {
         case 0x56: {                                        // Frename(0, old, new)
             if (!res(4, false, out)) return out;
             const int d1 = drive;
-            fs::path h2;
-            r = resolve(readString(a32(8)), true, drive, h2);
+            const fs::path rel1 = rel;
+            fs::path h2, rel2;
+            r = resolve(readString(a32(8)), true, drive, h2, nullptr, &rel2);
             if (r <= 0) { ret = r == 0 ? EDRIVE : r; return Dispatch::Done; }
             if (drive != d1) { ret = EDRIVE; return Dispatch::Done; }
             if (writeBlocked(d1)) { ret = EWRPRO; return Dispatch::Done; }
+            Drive& dr = drives[d1];
             std::error_code ec;
-            fs::rename(host, h2, ec);
+            if (fs::is_directory(host, ec)) {
+                // A directory can only move if it lives entirely in the writable layer.
+                if (!dr.upper.empty() && inLower(dr, rel1)) { ret = EACCDN; return Dispatch::Done; }
+                fs::rename(host, writeTarget(dr, rel2, false), ec);
+            } else {
+                const fs::path src = writeTarget(dr, rel1, true);
+                fs::rename(src, writeTarget(dr, rel2, false), ec);
+                if (!ec && !dr.upper.empty() && inLower(dr, rel1)) addWhiteout(dr, rel1);
+                if (!ec) clearWhiteout(dr, rel2);
+            }
             ret = ec ? EACCDN : E_OK;
             return Dispatch::Done;
         }
@@ -668,6 +780,8 @@ std::string GemdosBridge::configure(const std::vector<GemdosDrive>& list) {
         if (impl_->drives[i].mapped) return std::string("drive ") + d.letter + ": defined twice";
         impl_->drives[i].mapped = true;
         impl_->drives[i].readOnly = d.readOnly;
+        impl_->drives[i].upper = d.upper.empty() ? fs::path() : fs::absolute(d.upper).lexically_normal();
+        if (!impl_->drives[i].upper.empty()) { fs::create_directories(impl_->drives[i].upper, ec); Impl::loadWhiteouts(impl_->drives[i]); }
         impl_->drives[i].root = fs::absolute(d.root).lexically_normal();
         if (impl_->bootDrive < 0) impl_->bootDrive = i;
     }

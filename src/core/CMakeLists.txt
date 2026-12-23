@@ -98,3 +98,9 @@ if(BUILD_TESTING)
     add_test(NAME wst_phase_n COMMAND wst_phase_n_tests
         "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img")
 endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_o_tests phase_o_tests.cpp)
+    target_link_libraries(wst_phase_o_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_o COMMAND wst_phase_o_tests)
+endif()

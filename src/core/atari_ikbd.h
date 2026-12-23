@@ -19,17 +19,28 @@ public:
     // Host input.
     void keyEvent(std::uint8_t scancode, bool down);
     void mouseMove(int dx, int dy);
+    void mouseAbsolute(int x, int y);       // host pointer in ST coordinates (only meaningful in absolute mode)
+    void mouseAbsoluteNormalized(double nx, double ny) { mouseAbsolute(int(nx * absMaxX_), int(ny * absMaxY_)); }
     void mouseButtons(bool left, bool right);
     void joystick(unsigned port, std::uint8_t state);   // bit0 up,1 down,2 left,3 right,7 fire
 
-    bool mouseEnabled() const { return mouseEnabled_; }
+    enum class MouseMode { Relative, Absolute, Keycode, Off };
+    MouseMode mouseMode() const { return mouseMode_; }
+    bool mouseEnabled() const { return mouseMode_ != MouseMode::Off; }
+    int absX() const { return absX_; }
+    int absY() const { return absY_; }
     bool joystickEvents() const { return joyMode_ == 0x14; }
 
 private:
     std::deque<std::uint8_t> out_;
     std::vector<std::uint8_t> cmd_;
     unsigned need_ = 0;
-    bool mouseEnabled_ = true, joyEnabled_ = true, paused_ = false;
+    MouseMode mouseMode_ = MouseMode::Relative;
+    bool joyEnabled_ = true, paused_ = false;
+    int absX_ = 0, absY_ = 0, absMaxX_ = 320, absMaxY_ = 200;
+    std::uint8_t buttonAction_ = 0;        // 0x07: bit0 report on press, bit1 on release (absolute mode)
+    std::uint8_t absButtons_ = 0;          // transitions since the last report: 1 R press, 2 R release, 4 L press, 8 L release
+    void sendAbsolute();
     std::uint8_t joyMode_ = 0x14;           // 0x14 events, 0x15 interrogation, 0x17 monitoring
     std::uint8_t buttons_ = 0;
     std::uint8_t joy_[2] = {0, 0};

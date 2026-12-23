@@ -79,7 +79,84 @@ static int testNames(const fs::path& root) {
     return 0;
 }
 
-int main(int argc, char** argv) {
+static std::vector<std::uint8_t> wrapPrg(const std::vector<std::uint8_t>& code) {
+    std::vector<std::uint8_t> prg = {0x60, 0x1A};
+    auto be32 = [&](std::uint32_t v) { for (int s = 24; s >= 0; s -= 8) prg.push_back(std::uint8_t(v >> s)); };
+    be32(std::uint32_t(code.size())); be32(0); be32(0); be32(0);
+    be32(0); be32(0); prg.push_back(0); prg.push_back(0);
+    prg.insert(prg.end(), code.begin(), code.end());
+    return prg;
+}
+
+// Overlay scenario: delete a lower file (whiteout), open a lower file for writing (copy-up).
+static std::vector<std::uint8_t> buildProgram2() {
+    Asm a;
+    a.pea("in"); a.w({0x3F3C, 0x0041, 0x4E41, 0x5C8F});                                  // Fdelete("IN.TXT")
+    a.w({0x4267}); a.pea("in"); a.w({0x3F3C, 0x003D, 0x4E41, 0x508F, 0x23C0, 0x000E, 0x0020});   // Fopen(IN.TXT) -> $E0020
+    a.w({0x3F3C, 0x0002}); a.pea("keep"); a.w({0x3F3C, 0x003D, 0x4E41, 0x508F, 0x3E00});        // Fopen(KEEP.TXT, rw) -> d7
+    a.pea("x"); a.w({0x2F3C, 0x0000, 0x0001, 0x3F07, 0x3F3C, 0x0040, 0x4E41, 0x4FEF, 0x000C});  // Fwrite(d7,1,"X")
+    a.w({0x3F07, 0x3F3C, 0x003E, 0x4E41, 0x588F});                                       // Fclose(d7)
+    a.w({0x23FC, 0x5753, 0x5423, 0x000E, 0x0024, 0x4267, 0x4E41});                        // marker, Pterm0
+    a.str("in", "IN.TXT"); a.str("keep", "KEEP.TXT"); a.str("x", "X");
+    return wrapPrg(a.finish());
+}
+
+static int runGuest(const char* rom, const fs::path& root, const fs::path& upper, const char* program, std::uint32_t marker, std::uint32_t markerAddr,
+                    std::vector<std::uint32_t>* peek = nullptr) {
+    wst::StMachine m;
+    REQUIRE(m.loadRom(rom));
+    wst::GemdosBridge br(m);
+    REQUIRE(br.configure({{'C', root, false, upper}}).empty());
+    REQUIRE(br.setAutorun(root / program).empty());
+    br.attach();
+    m.reset();
+    for (unsigned i = 0; i < 8000 && m.read32(markerAddr) != marker; ++i) m.executeInstructions(5000);
+    REQUIRE(m.read32(markerAddr) == marker);
+    if (peek) { peek->push_back(m.read32(0xE0010)); peek->push_back(m.read32(0xE0020)); }
+    return 0;
+}
+
+static std::string slurp(const fs::path& p) {
+    std::ifstream o(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(o)), std::istreambuf_iterator<char>());
+}
+
+static int testOverlay(const char* rom, const fs::path& root) {
+    const fs::path upper = root.parent_path() / "wst_phase_n_upper";
+    fs::remove_all(upper);
+    const auto p2 = buildProgram2();
+    { std::ofstream f(root / "TEST2.PRG", std::ios::binary); f.write(reinterpret_cast<const char*>(p2.data()), std::streamsize(p2.size())); }
+    { std::ofstream f(root / "KEEP.TXT", std::ios::binary); f << "ABCDEF"; }
+    fs::remove(root / "OUT.TXT");
+
+    // 1) the first program under an overlay: reads IN.TXT from the real folder, creates OUT.TXT in the overlay only.
+    std::vector<std::uint32_t> peek;
+    if (int rc = runGuest(rom, root, upper, "TEST.PRG", 0x57535422, 0xE0004, &peek)) return rc;
+    REQUIRE(peek[0] == 0x57535444);                                    // "WSTD" read through the overlay
+    REQUIRE(!fs::exists(root / "OUT.TXT"));
+    REQUIRE(slurp(upper / "OUT.TXT") == "HELLO");
+
+    // 2) delete + copy-up: the real folder is untouched.
+    peek.clear();
+    if (int rc = runGuest(rom, root, upper, "TEST2.PRG", 0x57535423, 0xE0024, &peek)) return rc;
+    REQUIRE(peek[1] == 0xFFFFFFDF);                                    // Fopen("IN.TXT") after Fdelete: EFILNF (-33)
+    REQUIRE(fs::exists(root / "IN.TXT") && slurp(root / "IN.TXT") == "WSTDATA");
+    REQUIRE(slurp(root / "KEEP.TXT") == "ABCDEF");
+    REQUIRE(slurp(upper / "KEEP.TXT") == "XBCDEF");                    // copied up, then modified
+    REQUIRE(fs::exists(upper / ".wst-whiteouts"));
+
+    // 3) a new session on the same overlay still sees the deletion and the modification.
+    wst::StMachine m;
+    wst::GemdosBridge br(m);
+    REQUIRE(br.configure({{'C', root, false, upper}}).empty());
+    REQUIRE(slurp(upper / ".wst-whiteouts").find("in.txt") != std::string::npos);
+    fs::remove_all(upper);
+    return 0;
+}
+
+static int realMain(int argc, char** argv);
+int main(int argc, char** argv) { try { return realMain(argc, argv); } catch (const std::exception& e) { std::fprintf(stderr, "EXC %s\n", e.what()); return 2; } }
+static int realMain(int argc, char** argv) {
     const fs::path root = fs::temp_directory_path() / "wst_phase_n";
     fs::remove_all(root);
     fs::create_directories(root / "sub");
@@ -90,6 +167,7 @@ int main(int argc, char** argv) {
     if (int rc = testNames(root)) return rc;
 
     if (argc > 1) {
+      {
         wst::StMachine m;
         REQUIRE(m.loadRom(argv[1]));
         wst::GemdosBridge br(m);
@@ -104,6 +182,8 @@ int main(int argc, char** argv) {
         REQUIRE(o);
         std::string content((std::istreambuf_iterator<char>(o)), std::istreambuf_iterator<char>());
         REQUIRE(content == "HELLO");
+      }
+      if (int rc = testOverlay(argv[1], root)) return rc;
     }
     fs::remove_all(root);
     std::puts("PASS phase N");

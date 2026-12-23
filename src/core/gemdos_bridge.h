@@ -19,6 +19,7 @@ struct GemdosDrive {
     char letter = 'C';             // 'C'..'P'
     std::filesystem::path root;
     bool readOnly = false;
+    std::filesystem::path upper;   // overlay: writes/deletes land here, root is never modified (empty: direct)
 };
 
 class GemdosBridge {

@@ -16,6 +16,7 @@
 #include "config.h"
 #include "instance.h"
 #include "ipc.h"
+#include "pointer_sync.h"
 #include "gemdos_bridge.h"
 #include "host_floppy.h"
 #include "st_machine.h"
@@ -238,10 +239,15 @@ int main(int argc, char** argv) {
         std::vector<std::int16_t> audioBuf(8192);
 
         bool captured = false;
+        wst::PointerSync pointer;
+        struct { unsigned width = 320, height = 200; } lastFb;
+        double vpX = 0, vpY = 0, vpW = 1, vpH = 1;      // the ST picture within the window (0..1), set when drawing
         auto capture = [&](bool on) {
             captured = on;
             SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
-            SDL_SetWindowTitle(window, (baseTitle + (on ? "  [F12 releases mouse]" : "  [click to capture mouse]")).c_str());
+            SDL_ShowCursor(on ? SDL_ENABLE : SDL_DISABLE);   // integrated: the ST draws its own pointer
+            pointer.lost();
+            SDL_SetWindowTitle(window, (baseTitle + (on ? "  [mouse captured - F12 releases]" : "  [F12 captures mouse]")).c_str());
         };
         instanceLock.tag(window);
         capture(prof.captureMouse && *prof.captureMouse);
@@ -293,16 +299,29 @@ int main(int argc, char** argv) {
                     if (const std::uint8_t st = toStScancode(e.key.keysym.scancode)) machine.ikbd().keyEvent(st, down);
                     break;
                 }
-                case SDL_MOUSEMOTION: if (captured) { mdx += e.motion.xrel; mdy += e.motion.yrel; } break;
+                case SDL_MOUSEMOTION:
+                    if (captured) { mdx += e.motion.xrel; mdy += e.motion.yrel; break; }
+                    {
+                        int winW = 1, winH = 1;
+                        SDL_GetWindowSize(window, &winW, &winH);
+                        const double nx = (double(e.motion.x) / winW - vpX) / vpW, ny = (double(e.motion.y) / winH - vpY) / vpH;
+                        pointer.setScreen(int(lastFb.width), int(lastFb.height));
+                        if (machine.ikbd().mouseMode() == wst::AtariIkbd::MouseMode::Absolute) machine.ikbd().mouseAbsoluteNormalized(nx, ny);
+                        else for (const auto& mv : pointer.target(nx, ny)) machine.ikbd().mouseMove(mv.first, mv.second);
+                    }
+                    break;
                 case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
                     const bool down = e.type == SDL_MOUSEBUTTONDOWN;
-                    if (!captured) { if (down) capture(true); break; }
+
                     if (e.button.button == SDL_BUTTON_LEFT) left = down;
                     if (e.button.button == SDL_BUTTON_RIGHT) right = down;
                     machine.ikbd().mouseButtons(left, right);
                     break;
                 }
-                case SDL_WINDOWEVENT: if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) capture(false); break;
+                case SDL_WINDOWEVENT:
+                    if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { pointer.lost(); left = right = false; machine.ikbd().mouseButtons(false, false); }
+                    else if (e.window.event == SDL_WINDOWEVENT_ENTER) pointer.lost();
+                    break;
                 default: break;
                 }
             }
@@ -339,6 +358,8 @@ int main(int argc, char** argv) {
             if (static_cast<float>(ww) / wh > aspect) { dst.h = wh; dst.w = static_cast<int>(wh * aspect); }
             else { dst.w = ww; dst.h = static_cast<int>(ww / aspect); }
             dst.x = (ww - dst.w) / 2; dst.y = (wh - dst.h) / 2;
+            vpX = double(dst.x) / ww; vpY = double(dst.y) / wh; vpW = double(dst.w) / ww; vpH = double(dst.h) / wh;
+            lastFb = {fb.width, fb.height};
             SDL_RenderCopy(renderer, texture, &src, &dst);
             SDL_RenderPresent(renderer);
             SDL_Delay(1);

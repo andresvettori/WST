@@ -1,5 +1,6 @@
 #include "atari_ikbd.h"
 
+#include <algorithm>
 #include <ctime>
 
 namespace wst {
@@ -8,7 +9,9 @@ void AtariIkbd::reset() {
     out_.clear();
     cmd_.clear();
     need_ = 0;
-    mouseEnabled_ = joyEnabled_ = true;
+    mouseMode_ = MouseMode::Relative;
+    joyEnabled_ = true;
+    absX_ = absY_ = 0; absMaxX_ = 320; absMaxY_ = 200; buttonAction_ = 0; absButtons_ = 0;
     paused_ = false;
     joyMode_ = 0x14;
     buttons_ = 0;
@@ -59,8 +62,21 @@ void AtariIkbd::dispatch() {
     case 0x80:                       // RESET (0x80 0x01)
         if (cmd_[1] == 0x01) { reset(); push(0xF1); }
         break;
-    case 0x08: case 0x09: case 0x0A: mouseEnabled_ = true; break;   // relative/abs/keycode (relative HLE)
-    case 0x12: mouseEnabled_ = false; break;
+    case 0x08: mouseMode_ = MouseMode::Relative; break;
+    case 0x09:                       // absolute mode, max X/Y
+        mouseMode_ = MouseMode::Absolute;
+        absMaxX_ = cmd_[1] << 8 | cmd_[2];
+        absMaxY_ = cmd_[3] << 8 | cmd_[4];
+        absX_ = std::min(absX_, absMaxX_); absY_ = std::min(absY_, absMaxY_);
+        break;
+    case 0x0A: mouseMode_ = MouseMode::Keycode; break;   // mouse as cursor keys: not generated
+    case 0x07: buttonAction_ = cmd_[1]; break;
+    case 0x0D: sendAbsolute(); break;
+    case 0x0E:                       // load absolute position
+        absX_ = std::min<int>(cmd_[2] << 8 | cmd_[3], absMaxX_);
+        absY_ = std::min<int>(cmd_[4] << 8 | cmd_[5], absMaxY_);
+        break;
+    case 0x12: mouseMode_ = MouseMode::Off; break;
     case 0x0F: yInverted_ = true; break;
     case 0x10: yInverted_ = false; break;
     case 0x11: paused_ = false; break;
@@ -104,16 +120,41 @@ void AtariIkbd::sendMouse(int dx, int dy) {
     } while (dx || dy);
 }
 
+void AtariIkbd::sendAbsolute() {
+    // 0xF7, button transitions since the last report, X.w, Y.w (Y from the bottom when so set).
+    const int y = yInverted_ ? absMaxY_ - absY_ : absY_;
+    push(0xF7);
+    push(absButtons_);
+    absButtons_ = 0;
+    push(static_cast<std::uint8_t>(absX_ >> 8)); push(static_cast<std::uint8_t>(absX_));
+    push(static_cast<std::uint8_t>(y >> 8)); push(static_cast<std::uint8_t>(y));
+}
+
 void AtariIkbd::mouseMove(int dx, int dy) {
-    if (!mouseEnabled_ || paused_ || (!dx && !dy)) return;
-    sendMouse(dx, dy);
+    if (paused_ || (!dx && !dy)) return;
+    if (mouseMode_ == MouseMode::Relative) { sendMouse(dx, dy); return; }
+    if (mouseMode_ == MouseMode::Absolute) {
+        absX_ = std::clamp(absX_ + dx, 0, absMaxX_);
+        absY_ = std::clamp(absY_ + dy, 0, absMaxY_);
+    }
+}
+
+void AtariIkbd::mouseAbsolute(int x, int y) {
+    if (mouseMode_ == MouseMode::Absolute) { absX_ = std::clamp(x, 0, absMaxX_); absY_ = std::clamp(y, 0, absMaxY_); }
 }
 
 void AtariIkbd::mouseButtons(bool left, bool right) {
     const std::uint8_t b = (left ? 2 : 0) | (right ? 1 : 0);
     if (b == buttons_) return;
+    const std::uint8_t changed = b ^ buttons_;
     buttons_ = b;
-    if (mouseEnabled_ && !paused_) { push(0xF8 | buttons_); push(0); push(0); }
+    if (paused_) return;
+    if (mouseMode_ == MouseMode::Relative) { push(0xF8 | buttons_); push(0); push(0); return; }
+    if (mouseMode_ != MouseMode::Absolute) return;
+    bool report = false;
+    if (changed & 1) { const bool down = b & 1; absButtons_ |= down ? 1 : 2; report |= down ? (buttonAction_ & 1) : (buttonAction_ & 2); }
+    if (changed & 2) { const bool down = b & 2; absButtons_ |= down ? 4 : 8; report |= down ? (buttonAction_ & 1) : (buttonAction_ & 2); }
+    if (report) sendAbsolute();
 }
 
 void AtariIkbd::joystick(unsigned port, std::uint8_t state) {

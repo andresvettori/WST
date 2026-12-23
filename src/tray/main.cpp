@@ -12,6 +12,7 @@
 
 #include "config.h"
 #include "ipc.h"
+#include "fuji_icon.h"
 #include "webui.h"
 
 namespace fs = std::filesystem;
@@ -169,8 +170,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g_nid.uID = 1;
     g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_nid.uCallbackMessage = WM_TRAY;
-    g_nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(g_nid.szTip, L"WST");
+    g_nid.hIcon = wst::makeFujiIcon(GetSystemMetrics(SM_CXSMICON));
+    if (!g_nid.hIcon) g_nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wcscpy_s(g_nid.szTip, L"WST - Atari ST");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
     SetTimer(hwnd, kTimer, 5000, nullptr);
     MSG msg;
