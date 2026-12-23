@@ -133,17 +133,16 @@ Verificado y verde:
 
 Pendiente para cerrar Phase B:
 
-- [ ] ciclos CPU reales 1:1;
-- [ ] HBL/VBL/DE timing real y frame golden;
-- [ ] MFP timers A-D completos: prescalers, pulse/event modes;
-- [ ] GPIP, IERA/IERB, IPRA/IPRB, ISRA/ISRB, IMRA/IMRB completos;
-- [ ] HBL/VBL/ MFP interrupt acknowledge/vector exactos;
-- [ ] STOP/wake con fixture ROM/reset válido;
-- [ ] IRQ priority/masking and STOP wake integrated;
-- [ ] STOP/wake test requires a valid ROM/reset CPU fixture.
-- [ ] STOP/wake fixture blocked: direct setPC/RAM STOP attempt triggered
+- [ ] Ciclos CPU reales 1:1 y integración de wait states.
+- [ ] HBL/VBL/DE timing real y frame golden.
+- [ ] MFP timers A-D completos: prescalers exactos, pulse/event modes and software EOI.
+- [ ] GPIP/DDR/AER edges and IERA/IERB/IPRA/IPRB/ISRA/ISRB/IMRA/IMRB completos.
+- [ ] HBL/VBL/MFP interrupt acknowledge/vector exactos.
+- [ ] IRQ priority/masking and STOP/wake integrated.
+- [ ] STOP/wake fixture valid ROM/reset CPU.
+  Direct setPC/RAM STOP attempt triggered
   Moira assertion `reg.pc == reg.pc0 + 2`; requires correct reset/prefetch fixture.
-- [ ] STOP/wake fixture corrected with setPC0 but code did not enter STOP;
+- [ ] STOP/wake fixture corrected with setPC0 but code did not enter STOP:
   prefetch/PC setup remains under investigation.
 - [ ] frame golden.
 
