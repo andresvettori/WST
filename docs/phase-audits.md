@@ -188,3 +188,17 @@ Diferido:
 | Single `bin/` output dir so stexec finds worker.exe | Done |
 | Tray app, instance list, worker<->tray IPC (named pipe) | Pending (next milestone) |
 | Installer / icons for ProgIDs, ".app" association may be too broad | Deferred |
+
+## Phase L (tray + control channel) — audit
+
+| Item | Status |
+|---|---|
+| Worker control pipe `\\.\pipe\WST.worker.<pid>`: info/pause/resume/reset/close (CRLF tolerated) | Done; tested in-process (phase_l) and by hand against a real worker |
+| `wst-tray`: notification-area icon, instance list with Show/Pause/Resume/Reset/Close, edit config, open config folder, start with Windows, "Open with" registration, single instance | Built; menu/UI **not** exercised by hand yet (only that it starts and stays resident) |
+| `stexec` starts the tray automatically if not running | Done (verified: tray process appears) |
+| Config UI | Interim: opens config.json in the default editor. **Decision: web UI served by the tray on 127.0.0.1** (see below) |
+| Custom icons, tooltips with names, notifications | Deferred |
+
+### Web configuration UI (decided, not implemented)
+Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session token required on every API call, Host/Origin check against DNS-rebinding/CSRF). Static SPA + JSON API:
+`GET/PUT /api/config`, `/api/kinds/<k>`, `/api/programs/<key>`, `GET /api/instances`, `POST /api/instances/<pid>/<cmd>`, ROM detection, file/folder picker via native dialog (the browser cannot give real paths). Reuses `config.cpp` (validation) and the pipe protocol. Tray menu "Settings..." opens the browser (or a WebView2 window later).

@@ -2,6 +2,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 
 #include "config.h"
 #include "instance.h"
+#include "ipc.h"
 #include "host_floppy.h"
 #include "st_machine.h"
 
@@ -224,12 +226,34 @@ int main(int argc, char** argv) {
         if (prof.fullscreen && *prof.fullscreen) SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
         const int volume = prof.volume ? *prof.volume : 100;
 
+        // Control channel for the tray (pause/resume/reset/close/info).
+        static std::atomic<bool> paused{false}, resetReq{false}, closeReq{false};   // static: read by the pipe thread until exit
+        static std::atomic<std::uintptr_t> hwndValue{0};
+        {
+            const std::string progName = lockTitle;
+            wst::ipc::serve([&, progName](const std::string& cmd) -> std::string {
+                if (cmd == "pause") { paused = true; return "ok\n"; }
+                if (cmd == "resume") { paused = false; return "ok\n"; }
+                if (cmd == "reset") { resetReq = true; return "ok\n"; }
+                if (cmd == "close") { closeReq = true; return "ok\n"; }
+                if (cmd == "info")
+                    return "pid=" + std::to_string(GetCurrentProcessId()) + "\nname=" + (progName.empty() ? "EmuTOS desktop" : progName) +
+                           "\npaused=" + (paused ? "1" : "0") + "\nhwnd=" + std::to_string(hwndValue.load()) + "\n";
+                return "error=unknown command\n";
+            });
+        }
         bool running = true, left = false, right = false;
         std::uint64_t lastFrame = machine.framebuffer().frameNumber;
         std::uint64_t shown = 0;
         const double frameMs = 1000.0 / 50.0;
         double nextFrameAt = static_cast<double>(SDL_GetTicks64());
+        {
+            SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
+            if (SDL_GetWindowWMInfo(window, &wm)) hwndValue = reinterpret_cast<std::uintptr_t>(wm.info.win.window);
+        }
         while (running) {
+            if (closeReq) running = false;
+            if (resetReq.exchange(false)) { machine.reset(); }
             SDL_Event e;
             int mdx = 0, mdy = 0;
             while (SDL_PollEvent(&e)) {
@@ -264,7 +288,8 @@ int main(int argc, char** argv) {
 
             // Emulate one PAL frame (until the next VBL), paced at 50 Hz.
             const double now = static_cast<double>(SDL_GetTicks64());
-            if (now >= nextFrameAt) {
+            if (paused) nextFrameAt = now;
+            else if (now >= nextFrameAt) {
                 nextFrameAt = std::max(nextFrameAt + frameMs, now - 4 * frameMs);
                 const std::uint64_t vbl = machine.vblCount();
                 while (machine.vblCount() == vbl) machine.executeInstructions(500);

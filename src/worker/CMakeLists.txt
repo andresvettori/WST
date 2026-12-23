@@ -3,4 +3,4 @@ add_executable(worker
 )
 
 target_compile_definitions(worker PRIVATE SDL_MAIN_HANDLED)
-target_link_libraries(worker PRIVATE SDL2::SDL2 wst_core)
+target_link_libraries(worker PRIVATE SDL2::SDL2 wst_core wst_ipc)

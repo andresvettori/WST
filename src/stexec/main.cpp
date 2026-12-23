@@ -66,6 +66,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (i == 1 && a.rfind(L"--", 0) != 0) a = fs::absolute(a).lexically_normal().wstring();   // the program path
         cmd += L" " + quote(a);
     }
+    // Start the tray (once per session) so the user always has the management icon.
+    {
+        HANDLE tray = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\WST.Tray");
+        if (tray) CloseHandle(tray);
+        else if (fs::exists(dir / L"wst-tray.exe")) {
+            STARTUPINFOW tsi{}; tsi.cb = sizeof(tsi);
+            PROCESS_INFORMATION tpi{};
+            std::wstring tcmd = quote((dir / L"wst-tray.exe").wstring());
+            std::vector<wchar_t> tb(tcmd.begin(), tcmd.end()); tb.push_back(0);
+            if (CreateProcessW((dir / L"wst-tray.exe").c_str(), tb.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, dir.c_str(), &tsi, &tpi)) {
+                CloseHandle(tpi.hThread); CloseHandle(tpi.hProcess);
+            }
+        }
+    }
     STARTUPINFOW si{}; si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);

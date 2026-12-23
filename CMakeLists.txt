@@ -20,5 +20,7 @@ add_subdirectory(third_party/moira/Moira moira-build)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 add_subdirectory(src/core)
+add_subdirectory(src/ipc)
 add_subdirectory(src/worker)
+add_subdirectory(src/tray)
 add_subdirectory(src/stexec)
