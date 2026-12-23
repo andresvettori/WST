@@ -110,6 +110,7 @@ int main(int argc, char** argv) {
     int scale = 3;
     std::uint64_t exitAfterFrames = 0;
     std::string dirPath, programPath, wavPath;
+    bool turbo = false;                       // run unthrottled (benchmarks)
     std::string romPath, diskPath;
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
@@ -127,6 +128,7 @@ int main(int argc, char** argv) {
         else if (a == "--profile" && i + 1 < argc) extraProfile = argv[++i];
         else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--wav" && i + 1 < argc) wavPath = argv[++i];
+        else if (a == "--turbo") turbo = true;
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (lowerExt() == ".img") cli.rom = a;
         else if (lowerExt() == ".st" || lowerExt() == ".msa") programPath = a;   // floppy image to boot
@@ -285,12 +287,15 @@ int main(int argc, char** argv) {
             static std::vector<std::uint8_t> icon = wst::fujiRgba(64);
             if (SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(icon.data(), 64, 64, 32, 64 * 4, SDL_PIXELFORMAT_RGBA32)) { SDL_SetWindowIcon(window, s); SDL_FreeSurface(s); }
         }
-        SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d11");     // GPU path of the modern API; falls back to SDL's default
+        SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | (turbo ? 0 : SDL_RENDERER_PRESENTVSYNC)) : nullptr;
+        if (!renderer && window) { SDL_SetHint(SDL_HINT_RENDER_DRIVER, ""); renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | (turbo ? 0 : SDL_RENDERER_PRESENTVSYNC)); }
         if (!renderer && window) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
         if (!renderer) {
             std::fprintf(stderr, "SDL window/renderer failed: %s\n", SDL_GetError());
             return 1;
         }
+        { SDL_RendererInfo ri{}; if (SDL_GetRendererInfo(renderer, &ri) == 0) std::fprintf(stderr, "Video: SDL renderer '%s' (%s)\n", ri.name, (ri.flags & SDL_RENDERER_ACCELERATED) ? "GPU accelerated" : "software"); }
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
         SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
                                                  wst::Framebuffer::kMaxWidth, wst::Framebuffer::kMaxHeight);
@@ -299,6 +304,7 @@ int main(int argc, char** argv) {
         SDL_AudioSpec want{}, have{};
         want.freq = wst::AtariYm2149::kSampleRate; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
         SDL_AudioDeviceID audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+        if (audio) std::fprintf(stderr, "Audio: SDL driver '%s', %d Hz, %d ch, buffer %d samples\n", SDL_GetCurrentAudioDriver(), have.freq, have.channels, have.samples);
         if (audio) SDL_PauseAudioDevice(audio, 0);
         else std::fprintf(stderr, "Audio disabled: %s\n", SDL_GetError());
         std::vector<std::int16_t> audioBuf(8192);
@@ -451,7 +457,7 @@ int main(int argc, char** argv) {
             // Emulate one PAL frame (until the next VBL), paced at 50 Hz.
             const double now = static_cast<double>(SDL_GetTicks64());
             if (paused) nextFrameAt = now;
-            else if (now >= nextFrameAt) {
+            else if (turbo || now >= nextFrameAt) {
                 nextFrameAt = std::max(nextFrameAt + frameMs, now - 4 * frameMs);
                 const std::uint64_t vbl = machine.vblCount();
                 while (machine.vblCount() == vbl) machine.executeInstructions(500);

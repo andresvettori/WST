@@ -266,3 +266,12 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | STE joypad ports `$FF9200-03` (row-select matrix, buttons, Pause/Option, keypad rows) and paddles `$FF9211/13/15/17` | Done (`atari_ste_pads.h`), bus-level test phase_p. Written from the documented register semantics (Hatari joy.c described, esp32ste only returns $FF); no code copied (Hatari is GPL) |
 | Worker mapping (pad A): gamepad d-pad/stick, A=A, B=B, X=C, Y/Back=Option, Start=Pause, shoulders=* and #; keyboard joystick = directions + fire A. The IKBD joystick 1 keeps being fed in parallel | Done, not played on real hardware |
 | Not done | Keypad digits 0-9 (no host mapping yet), pad B (second gamepad), byte-access bus error at `$FF9200` (Hatari raises one), light pen `$FF9220/22`, analog scaling for real sticks (digital min/centre/max only), no game that reads the pads was tried |
+
+## Phase S2 (performance, video/audio API) — audit
+
+| Item | Status |
+|---|---|
+| Measured (`--turbo`, 500 frames incl. start-up): Debug build 22-39 fps, Release build 69-85 fps; real time is 50 | The Debug build cannot keep real time, which is what produced choppy sound and frozen frames. Use `build/windows-msvc-release` |
+| Video | SDL2 renderer on Direct3D 11 (`direct3d11` hint, falls back to SDL's default then software); the ST frame is rendered on the CPU by the Shifter model and uploaded as one texture per frame, scaling/presentation (vsync) on the GPU |
+| Audio | SDL2 on WASAPI, 48 kHz 16-bit stereo, 1024-sample buffer; the machine produces the mix in lock-step with emulated cycles; ~100 ms queue limit |
+| Not done | Emulation-speed-independent audio (the reference esp32ste synthesises from timestamped register events on a separate render side), adaptive pacing against the audio clock, GPU Shifter/blitter, a CI Release build |
