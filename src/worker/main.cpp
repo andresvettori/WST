@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "config.h"
+#include "instance.h"
 #include "host_floppy.h"
 #include "st_machine.h"
 
@@ -63,12 +64,20 @@ std::uint8_t toStScancode(SDL_Scancode sc) {
     }
 }
 
-std::string findDefaultRom() {
+std::string findDefaultRom(const char* argv0) {
     namespace fs = std::filesystem;
-    for (fs::path dir = fs::current_path(); ; dir = dir.parent_path()) {
-        const fs::path candidate = dir / "roms" / "emutos-192k-1.4" / "etos192uk.img";
-        if (fs::exists(candidate)) return candidate.string();
-        if (dir == dir.parent_path()) break;
+    // Search upward from the executable (stexec starts us in the program's folder), the config dir, then the cwd.
+    std::vector<fs::path> starts;
+    std::error_code ec;
+    if (argv0) starts.push_back(fs::absolute(argv0, ec).parent_path());
+    starts.push_back(wst::configDir());
+    starts.push_back(fs::current_path());
+    for (fs::path dir : starts) {
+        for (;; dir = dir.parent_path()) {
+            const fs::path candidate = dir / "roms" / "emutos-192k-1.4" / "etos192uk.img";
+            if (fs::exists(candidate)) return candidate.string();
+            if (dir == dir.parent_path()) break;
+        }
     }
     return {};
 }
@@ -126,13 +135,24 @@ int main(int argc, char** argv) {
     if (prof.scale) scale = *prof.scale;
     if (prof.rom) romPath = *prof.rom;
     if (prof.floppyA) diskPath = prof.floppyA->path;
+    // One instance per program/image (a bare desktop session is not locked).
+    wst::InstanceLock instanceLock;
+    const std::string lockTitle = programPath.empty() ? std::string() : std::filesystem::path(programPath).filename().string();
+    {
+        const std::string lockTarget = programPath;
+        if (!lockTarget.empty() && !instanceLock.acquire(wst::programKey(lockTarget))) {
+            std::fprintf(stderr, "Already running: %s (focused)\n", lockTarget.c_str());
+            return 0;
+        }
+    }
     if (imageProgram) programPath.clear();
-    if (romPath.empty()) romPath = findDefaultRom();
+    if (romPath.empty()) romPath = findDefaultRom(argv[0]);
 
     try {
         wst::StMachine machine;
         if (romPath.empty() || !machine.loadRom(romPath)) {
             std::fprintf(stderr, "Cannot load ROM '%s'\n", romPath.c_str());
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "WST", ("Cannot load TOS/EmuTOS ROM. Set machine.rom in config.json or place roms/ next to the program.\n" + romPath).c_str(), nullptr);
             usage();
             return 1;
         }
@@ -172,7 +192,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
             return 1;
         }
-        SDL_Window* window = SDL_CreateWindow("WST", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        const std::string baseTitle = lockTitle.empty() ? "WST" : "WST - " + lockTitle;
+        SDL_Window* window = SDL_CreateWindow(baseTitle.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                               320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE);
         SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
         if (!renderer && window) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -196,8 +217,9 @@ int main(int argc, char** argv) {
         auto capture = [&](bool on) {
             captured = on;
             SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
-            SDL_SetWindowTitle(window, on ? "WST - F12 releases mouse" : "WST - click to capture mouse");
+            SDL_SetWindowTitle(window, (baseTitle + (on ? "  [F12 releases mouse]" : "  [click to capture mouse]")).c_str());
         };
+        instanceLock.tag(window);
         capture(prof.captureMouse && *prof.captureMouse);
         if (prof.fullscreen && *prof.fullscreen) SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
         const int volume = prof.volume ? *prof.volume : 100;

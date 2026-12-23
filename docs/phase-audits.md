@@ -175,3 +175,16 @@ Diferido:
 | Worker consumes rom/ram/scale/fullscreen/volume/captureMouse/floppyA | Done (no automated UI test) |
 | `floppyB`, `drives` (host-folder roots), `model` | Parsed only; floppyB/drives pending (GEMDOS bridge, B: wiring) |
 | `.STX`, MSA with non-zero start track partial writes | Deferred |
+
+## Phase K (stexec + file associations) — audit
+
+| Item | Status |
+|---|---|
+| `stexec <file> [worker opts]`: GUI-subsystem launcher, starts `worker.exe` detached from its own folder | Done (smoke-tested by hand) |
+| One instance per program/image: named mutex per `programKey`; second launch focuses the first window and exits | Done (smoke-tested: 1 worker after 2 launches); bare desktop session is not locked |
+| `stexec --register [--default]` / `--unregister`: per-user (HKCU) ProgIDs, "Open with" entries, previous default saved/restored | Done, registry logic tested on a scratch key (phase_k); real Explorer double-click not tested |
+| Window title shows the program name | Done |
+| ROM lookup relative to the exe/config dir (stexec changes cwd) + error dialog when missing | Done |
+| Single `bin/` output dir so stexec finds worker.exe | Done |
+| Tray app, instance list, worker<->tray IPC (named pipe) | Pending (next milestone) |
+| Installer / icons for ProgIDs, ".app" association may be too broad | Deferred |

@@ -18,6 +18,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 add_subdirectory(third_party/moira/Moira moira-build)
 
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 add_subdirectory(src/core)
 add_subdirectory(src/worker)
 add_subdirectory(src/stexec)
