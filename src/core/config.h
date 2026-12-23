@@ -50,6 +50,9 @@ bool saveProfileFile(const std::filesystem::path& file, const Profile& p, std::s
 std::filesystem::path configDir();                       // %APPDATA%\WST (or $WST_CONFIG_DIR)
 std::string programKind(const std::filesystem::path& program);   // "game" (.st/.msa), "tos", "gem", "" 
 std::string programKey(const std::filesystem::path& program);    // stable file name for the per-program profile
+// Overlay layer of a host-folder drive: <cfgDir>/overlays/<programKey(root)>-<LETTER>. letter==0 lists every letter that exists.
+std::filesystem::path overlayDir(const std::filesystem::path& cfgDir, const std::filesystem::path& root, char letter);
+std::vector<std::filesystem::path> overlayDirs(const std::filesystem::path& cfgDir, const std::filesystem::path& root, char letter);
 
 // Resolve the effective profile for a program (or image) by merging all stored layers.
 Profile resolveProfile(const std::filesystem::path& dir, const std::filesystem::path& program);

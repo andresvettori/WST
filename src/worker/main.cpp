@@ -189,7 +189,7 @@ int main(int argc, char** argv) {
                 const fs::path root = fs::u8path(d.path);
                 const bool ov = d.mode == wst::DiskMode::Overlay;
                 drives.push_back({d.letter, root, d.mode == wst::DiskMode::ReadOnly,
-                                  ov ? cfgDir / "overlays" / (wst::programKey(root) + "-" + char(std::toupper((unsigned char)d.letter))) : fs::path()});
+                                  ov ? wst::overlayDir(cfgDir, root, d.letter) : fs::path()});
             }
             const fs::path prog = programPath.empty() ? fs::path() : fs::absolute(programPath);
             if (!prog.empty()) {
@@ -203,7 +203,7 @@ int main(int argc, char** argv) {
                     char letter = 'C';
                     for (const auto& d : drives) if (std::toupper((unsigned char)d.letter) == letter) ++letter;
                     const char dl = letter > 'P' ? 'P' : letter;
-                    drives.insert(drives.begin(), {dl, prog.parent_path(), false, cfgDir / "overlays" / (wst::programKey(prog.parent_path()) + "-" + dl)});   // the implicit drive never modifies the original folder
+                    drives.insert(drives.begin(), {dl, prog.parent_path(), false, wst::overlayDir(cfgDir, prog.parent_path(), dl)});   // the implicit drive never modifies the original folder
                 }
             }
             if (!drives.empty()) {

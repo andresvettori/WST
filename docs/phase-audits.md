@@ -243,4 +243,4 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | Overlay layer per drive: writes go to `upper`, lower folder untouched; copy-up on write-open/Fattrib/Frename source; whiteouts persisted in `.wst-whiteouts`; `.wst-opaque` for recreated dirs; merged Fsfirst listings | Done; phase_n runs a guest program and checks the real folder is unchanged and deletions persist across sessions |
 | Config: `drives[].mode` direct/overlay/readonly (legacy `readOnly` read); worker maps overlay to `overlays/<key>-<letter>`; implicit program-folder drive is always overlay; web UI "Writes" select | Done |
 | Tray icon: Fuji logo from `content/images/AtariFuji.svg`, drawn at runtime, gaps widened for 16 px | Done, judged by eye only |
-| Not done | Renaming directories that exist in the lower layer (EACCDN), overlay reset/"discard changes" action in the UI, overlay size reporting, interactive web UI test (JS never run in a browser) |
+| Not done | Renaming directories that exist in the lower layer (EACCDN), overlay size reporting, interactive web UI test (JS never run in a browser) |

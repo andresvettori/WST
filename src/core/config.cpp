@@ -146,6 +146,18 @@ std::string programKey(const fs::path& program) {
     return os.str();
 }
 
+fs::path overlayDir(const fs::path& cfgDir, const fs::path& root, char letter) {
+    return cfgDir / "overlays" / (programKey(root) + "-" + static_cast<char>(std::toupper(static_cast<unsigned char>(letter))));
+}
+
+std::vector<fs::path> overlayDirs(const fs::path& cfgDir, const fs::path& root, char letter) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    if (letter) { fs::path d = overlayDir(cfgDir, root, letter); if (fs::is_directory(d, ec)) out.push_back(d); return out; }
+    for (char c = 'C'; c <= 'P'; ++c) { fs::path d = overlayDir(cfgDir, root, c); if (fs::is_directory(d, ec)) out.push_back(d); }
+    return out;
+}
+
 Profile resolveProfile(const fs::path& dir, const fs::path& program) {
     Profile r, layer;
     std::string err;

@@ -51,7 +51,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   <label>Writes to A<span><select data-f="storage.floppyA.mode"><option value="">(inherit)</option><option value="overlay">Keep original, save changes aside (safe)</option><option value="direct">Write into the image</option><option value="readonly">Read-only</option></select></span></label>
   <label>Drive folders<small>Host folders shown as C:, D:…<br>(active once the GEMDOS bridge lands)</small>
    <div><table id="drives"><thead><tr><th>Drive</th><th>Folder</th><th>Writes</th><th></th></tr></thead><tbody></tbody></table>
-   <button class="b" id="addDrive">Add folder</button></div></label>
+   <button class="b" id="addDrive">Add folder</button> <button class="b" id="resetProg" style="display:none">Discard changes to the program folder</button></div></label>
  </fieldset>
  <fieldset><legend>Video</legend>
   <label>Window scale<input type="number" min="1" max="8" data-f="video.scale" data-num="1" placeholder="(inherit)"></label>
@@ -84,7 +84,7 @@ function render(){
  const vol=get(cur,'audio.volume');$('#vol').value=vol??100;$('#volv').textContent=vol===undefined?'inherit':vol+'%';
  const tb=$('#drives tbody');tb.innerHTML='';
  (get(cur,'storage.drives')||[]).forEach((d,i)=>{const tr=document.createElement('tr');
-  tr.innerHTML=`<td><input style="width:50px" value="${d.letter}" data-d="${i}.letter" maxlength="1"></td><td><div class="row"><input value="${(d.path||'').replace(/"/g,'&quot;')}" data-d="${i}.path"><button class="b" data-dpick="${i}">…</button></div></td><td><select data-d="${i}.mode">${[["direct","Write into the folder"],["overlay","Keep original, save changes aside"],["readonly","Read-only"]].map(([v,t])=>`<option value="${v}"${(d.mode||(d.readOnly?"readonly":"direct"))===v?" selected":""}>${t}</option>`).join("")}</select></td><td><button class="b" data-ddel="${i}">✕</button></td>`;tb.appendChild(tr)});
+  tr.innerHTML=`<td><input style="width:50px" value="${d.letter}" data-d="${i}.letter" maxlength="1"></td><td><div class="row"><input value="${(d.path||'').replace(/"/g,'&quot;')}" data-d="${i}.path"><button class="b" data-dpick="${i}">…</button></div></td><td><select data-d="${i}.mode">${[["direct","Write into the folder"],["overlay","Keep original, save changes aside"],["readonly","Read-only"]].map(([v,t])=>`<option value="${v}"${(d.mode||(d.readOnly?"readonly":"direct"))===v?" selected":""}>${t}</option>`).join("")}</select></td><td><button class="b" data-ddel="${i}">✕</button> ${(d.mode==='overlay'&&d.path)?`<button class="b" data-dreset="${i}" title="Discard changes kept aside for this folder">Discard changes</button>`:''}</td>`;tb.appendChild(tr)});
  $('#scopeLabel').textContent=({global:'All programs',game:'Games',gem:'GEM programs',tos:'TOS programs',program:'One program'})[scope]+' — empty fields inherit';
 }
 function collect(){
@@ -96,7 +96,7 @@ async function load(){try{const r=await api('GET','/api/profile?'+q());cur=r.pro
 function msg(t,bad){const m=$('#msg');m.textContent=t;m.className=bad?'bad':'ok'}
 $('#save').onclick=async()=>{try{await api('PUT','/api/profile?'+q(),collect());msg('Saved. New instances use these settings.')}catch(e){msg(e.message,1)}};
 $$('nav [data-scope]').forEach(b=>b.onclick=()=>{scope=b.dataset.scope;$$('nav button').forEach(x=>x.classList.toggle('on',x===b));
- $$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='settings'));$('#progBox').style.display=scope==='program'?'block':'none';
+ $$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='settings'));$('#progBox').style.display=scope==='program'?'block':'none';$('#resetProg').style.display=scope==='program'?'inline-block':'none';
  if(scope==='program'&&!$('#progPath').value){cur={};render();return}load()});
 $('nav [data-tab=instances]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='instances'));refreshInst()};
 $('#loadProg').onclick=load;
@@ -104,7 +104,15 @@ $('#vol').oninput=e=>{set(cur,'audio.volume',Number(e.target.value));$('#volv').
 $('#volclr').onclick=()=>{set(cur,'audio.volume',undefined);render()};
 $('#addDrive').onclick=()=>{collect();const d=get(cur,'storage.drives')||[];const used=d.map(x=>x.letter);
  const l='CDEFGHIJKLMNOP'.split('').find(c=>!used.includes(c))||'C';d.push({letter:l,path:'',mode:'direct'});set(cur,'storage.drives',d);render()};
+async function discard(path,letter,what){
+ try{const i=await api('GET','/api/overlay?path='+encodeURIComponent(path)+'&letter='+(letter||''));
+  if(!i.files){msg('No saved changes for '+what+'.');return}
+  if(!confirm('Discard '+i.files+' changed file(s) ('+Math.ceil(i.bytes/1024)+' KB) kept aside for '+what+'? The original folder is not touched.'))return;
+  await api('POST','/api/overlay/discard?path='+encodeURIComponent(path)+'&letter='+(letter||''));msg('Changes discarded for '+what+'.')}
+ catch(e){msg(e.message,1)}}
+$('#resetProg').onclick=()=>{const p=$('#progPath').value;const k=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));if(k>0)discard(p.slice(0,k),'','the program folder')};
 document.addEventListener('click',async e=>{const t=e.target;
+ if(t.dataset.dreset!==undefined){collect();const d=get(cur,'storage.drives')[+t.dataset.dreset];discard(d.path,d.letter,'drive '+d.letter+':')}
  if(t.dataset.ddel!==undefined){collect();get(cur,'storage.drives').splice(+t.dataset.ddel,1);if(!get(cur,'storage.drives').length)set(cur,'storage.drives',undefined);render()}
  if(t.dataset.dpick!==undefined){const r=await api('POST','/api/pick?type=folder');if(r.path){collect();get(cur,'storage.drives')[+t.dataset.dpick].path=r.path;render()}}
  if(t.dataset.pick){const r=await api('POST','/api/pick?type='+t.dataset.type+'&kind='+t.dataset.kind);if(r.path)$('#'+t.dataset.pick).value=r.path}

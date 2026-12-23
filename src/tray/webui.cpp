@@ -141,6 +141,30 @@ void WebUi::routes() {
         const std::string r = ipc::request(DWORD(std::stoul(req.matches[1])), req.matches[2]);
         reply(res, r == "ok\n" ? 200 : 502, {{"ok", r == "ok\n"}});
     });
+    // Overlay of a drive folder: size info and discard (refused while an emulator instance is running).
+    auto overlayTargets = [this](const httplib::Request& req) {
+        const std::string l = req.get_param_value("letter");
+        return overlayDirs(cfgDir_, fs::u8path(req.get_param_value("path")), l.empty() ? '\0' : l[0]);
+    };
+    svr_->Get("/api/overlay", [guard, overlayTargets](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::uintmax_t bytes = 0, files = 0;
+        std::error_code ec;
+        for (const auto& d : overlayTargets(req))
+            for (const auto& e : fs::recursive_directory_iterator(d, ec))
+                if (e.is_regular_file(ec)) { ++files; bytes += e.file_size(ec); }
+        reply(res, 200, {{"files", files}, {"bytes", bytes}});
+    });
+    svr_->Post("/api/overlay/discard", [guard, overlayTargets](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (!ipc::workerPids().empty()) return reply(res, 409, {{"error", "close the running emulator instances first"}});
+        std::error_code ec;
+        for (const auto& d : overlayTargets(req)) {
+            fs::remove_all(d, ec);
+            if (ec) return reply(res, 500, {{"error", ec.message()}});
+        }
+        reply(res, 200, {{"ok", true}});
+    });
     svr_->Post("/api/pick", [guard](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
         const std::string p = pickPath(req.get_param_value("type") == "folder", req.get_param_value("kind"));

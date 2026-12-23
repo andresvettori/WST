@@ -1,5 +1,6 @@
 // Phase M: configuration web server (auth, validation, persistence).
 #include <httplib.h>
+#include "config.h"
 #include "webui.h"
 
 #include <cstdio>
@@ -53,6 +54,23 @@ int main() {
     auto inst = c.Get("/api/instances", tok);
     REQUIRE(inst && inst->status == 200 && nlohmann::json::parse(inst->body).is_array());
     REQUIRE(c.Post("/api/instances/999999/close", tok, "", "text/plain")->status == 502);
+
+    // Overlay discard: info counts the saved files, discard removes them (409 if a real instance happens to be running).
+    {
+        const fs::path drive = root / "gamefolder";
+        const fs::path ov = wst::overlayDir(root / "cfg", drive, 'D');
+        fs::create_directories(ov / "SAVES"); { std::ofstream(ov / "SAVES" / "A.DAT") << "12345"; }
+
+
+        const std::string qp = httplib::detail::params_to_query_str(httplib::Params{{"path", drive.string()}, {"letter", "D"}});
+        const std::string q = "/api/overlay?" + qp;
+        auto info = nlohmann::json::parse(c.Get(q, tok)->body);
+        REQUIRE(info["files"] == 1 && info["bytes"] == 5);
+        REQUIRE(c.Get("/api/overlay?path=x", httplib::Headers{})->status == 403);
+        auto d = c.Post("/api/overlay/discard?" + qp, tok, "", "text/plain");
+        REQUIRE(d && (d->status == 200 || d->status == 409));
+        if (d->status == 200) REQUIRE(!fs::exists(ov));
+    }
 
     web.stop();
     fs::remove_all(root);
