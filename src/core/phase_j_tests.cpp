@@ -1,5 +1,7 @@
 // Phase J: layered configuration profiles.
 #include "config.h"
+#include "host_floppy.h"
+#include <fstream>
 
 #include <cstdio>
 #include <filesystem>
@@ -47,6 +49,20 @@ int main() {
     REQUIRE(f2.joystick && *f2.scale == 2);                       // outer folder reaches subfolders
     REQUIRE(!resolveProfile(dir, "C:/elsewhere/x.prg").joystick); // other folders unaffected
     REQUIRE(*resolveProfile(dir, prg).scale == 5);                // a program layer still wins
+
+    // Folder fingerprint changes with content-visible edits and ignores nothing else.
+    {
+        const fs::path fd = dir / "fp";
+        fs::create_directories(fd / "sub");
+        { std::ofstream(fd / "a.prg") << "x"; }
+        const std::string f0 = folderFingerprint(fd);
+        REQUIRE(f0 == folderFingerprint(fd));
+        { std::ofstream(fd / "sub" / "b.dat") << "y"; }
+        const std::string f1 = folderFingerprint(fd);
+        REQUIRE(f1 != f0);
+        { std::ofstream(fd / "a.prg") << "xyz"; }
+        REQUIRE(folderFingerprint(fd) != f1);
+    }
     const Profile other = resolveProfile(dir, "C:/other/bar.prg");
     REQUIRE(*other.ramKb == 1024 && *other.scale == 3 && !other.fullscreen);
 

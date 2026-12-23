@@ -22,4 +22,9 @@ bool buildHostFloppy(const std::filesystem::path& root, const HostFloppyOptions&
 // collisions resolved by ~N. `existing` holds names already used in the directory.
 std::string mapTo83(const std::string& hostName, const std::vector<std::string>& existing);
 
+
+// Cheap fingerprint of a folder tree (relative paths, sizes, modification times; no file contents).
+// Changes whenever a file is added, removed, resized or modified.
+std::string folderFingerprint(const std::filesystem::path& root);
+
 } // namespace wst

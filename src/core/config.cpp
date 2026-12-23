@@ -31,7 +31,7 @@ std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(),
 Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb);
-    over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.gemdos, o.gemdos);
+    over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
     over(r.scale, o.scale); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick);
     return r;
 }
@@ -48,6 +48,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
         }
         if (auto s = j.find("storage"); s != j.end() && s->is_object()) {
             if (s->contains("gemdos")) p.gemdos = (*s)["gemdos"].get<bool>();
+            if (s->contains("onFolderChange")) { auto v = (*s)["onFolderChange"].get<std::string>(); if (v == "update" || v == "ask" || v == "ignore") p.onFolderChange = v; }
             if (s->contains("floppyA")) { auto f = floppyFrom((*s)["floppyA"]); if (!f.path.empty()) p.floppyA = f; }
             if (s->contains("floppyB")) { auto f = floppyFrom((*s)["floppyB"]); if (!f.path.empty()) p.floppyB = f; }
             if (s->contains("drives")) {
@@ -86,6 +87,7 @@ std::string profileToJson(const Profile& p) {
     if (p.floppyA) s["floppyA"] = floppyJson(*p.floppyA);
     if (p.floppyB) s["floppyB"] = floppyJson(*p.floppyB);
     if (p.gemdos) s["gemdos"] = *p.gemdos;
+    if (p.onFolderChange) s["onFolderChange"] = *p.onFolderChange;
     if (p.drives) {
         json arr = json::array();
         for (const auto& d : *p.drives) arr.push_back({{"letter", std::string(1, d.letter)}, {"path", d.path}, {"mode", modeName(d.mode)}});

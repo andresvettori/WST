@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -218,6 +219,24 @@ bool buildHostFloppy(const fs::path& root, const HostFloppyOptions& options,
     }
     out = std::move(img.bytes);
     return true;
+}
+std::string folderFingerprint(const std::filesystem::path& root) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> lines;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        std::string rel = it->path().lexically_relative(root).generic_string();
+        std::transform(rel.begin(), rel.end(), rel.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        lines.push_back(rel + "|" + std::to_string(it->file_size(e2)) + "|" + std::to_string(it->last_write_time(e2).time_since_epoch().count()));
+    }
+    std::sort(lines.begin(), lines.end());
+    std::uint64_t h = 1469598103934665603ull;               // FNV-1a
+    for (const auto& l : lines) { for (unsigned char c : l) { h ^= c; h *= 1099511628211ull; } h ^= '\n'; h *= 1099511628211ull; }
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "%016llx:%zu", static_cast<unsigned long long>(h), lines.size());
+    return buf;
 }
 
 } // namespace wst

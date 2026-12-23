@@ -204,6 +204,29 @@ int main(int argc, char** argv) {
                     const std::string key = wst::programKey(prog.parent_path());
                     const fs::path base = cfgDir / "overlays" / (key + "-pack.base.st"), save = cfgDir / "overlays" / (key + "-pack.st");
                     { std::ofstream o(base, std::ios::binary); o.write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size())); }
+                    // The cached changes belong to a snapshot of the folder; handle a folder that changed since.
+                    {
+                        const fs::path meta = cfgDir / "overlays" / (key + "-pack.meta");
+                        const std::string fp = wst::folderFingerprint(prog.parent_path());
+                        std::string old;
+                        { std::ifstream m(meta); std::getline(m, old); }
+                        bool dropSave = false;
+                        if (fs::exists(save) && !old.empty() && old != fp) {
+                            const std::string policy = prof.onFolderChange ? *prof.onFolderChange : "update";
+                            if (policy == "update") dropSave = true;
+                            else if (policy == "ask") {
+                                const SDL_MessageBoxButtonData btns[] = {{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Keep my changes"}, {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Update from folder"}};
+                                const std::string text = "The folder of this program changed since the disk image was created:\n" + prog.parent_path().string() +
+                                                         "\n\nUpdate from the folder (saved game data in the image is discarded) or keep the saved changes?";
+                                const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING, nullptr, "WST", text.c_str(), 2, btns, nullptr};
+                                int pressed = 1;
+                                if (SDL_ShowMessageBox(&box, &pressed) != 0) pressed = 1;
+                                dropSave = pressed == 0;
+                            }
+                        }
+                        if (dropSave) { std::error_code ec; fs::remove(save, ec); }
+                        if (old != fp) { std::ofstream m(meta, std::ios::trunc); m << fp << "\n"; }
+                    }
                     if (!machine.fdc().loadDisk(0, base.string(), false, save.string())) { std::fprintf(stderr, "Cannot load packed floppy\n"); return 1; }
                     programPath.clear();         // booted from A:, no bridge
                 } else {
