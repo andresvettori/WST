@@ -123,6 +123,9 @@ Verificado y verde:
 
 - [x] Scheduler PAL básico: 313 HBL y 1 VBL por frame.
 - [x] MFP Timer C underflow con IER/IMR pending.
+- [x] MFP Timer D underflow con IER/IMR pending/ack.
+- [x] MFP Timer B underflow con IER/IMR pending/ack.
+- [x] MFP Timer A underflow con IER/IMR pending/ack.
 - [x] MFP level 6 acknowledge devuelve vector USER y limpia pending.
 - [x] CTest Phase B pasa junto con CTest Phase A.
 

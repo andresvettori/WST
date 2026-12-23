@@ -26,6 +26,38 @@ int main() {
     REQUIRE(!machine.mfpInterruptPending());
     REQUIRE(vector != 0);
 
+    machine.write8(0xFFFA09, 0x10);
+    machine.write8(0xFFFA15, 0x10);
+    machine.write8(0xFFFA1D, 0x01);
+    machine.write8(0xFFFA25, 0x01);
+    machine.mfpTick(100000);
+    REQUIRE(machine.mfpInterruptPending());
+    moira::u8 timerDVector = 0;
+    REQUIRE(machine.readIrqVector(6, &timerDVector) == moira::IrqMode::USER);
+    REQUIRE(!machine.mfpInterruptPending());
+
+    machine.write8(0xFFFA1D, 0x00);
+    machine.write8(0xFFFA07, 0x01);
+    machine.write8(0xFFFA13, 0x01);
+    machine.write8(0xFFFA1B, 0x01);
+    machine.write8(0xFFFA21, 0x01);
+    machine.mfpTick(100000);
+    REQUIRE(machine.mfpInterruptPending());
+    moira::u8 timerBVector = 0;
+    REQUIRE(machine.readIrqVector(6, &timerBVector) == moira::IrqMode::USER);
+    REQUIRE(!machine.mfpInterruptPending());
+
+    machine.write8(0xFFFA1B, 0x00);
+    machine.write8(0xFFFA07, 0x20);
+    machine.write8(0xFFFA13, 0x20);
+    machine.write8(0xFFFA19, 0x01);
+    machine.write8(0xFFFA1F, 0x01);
+    machine.mfpTick(100000);
+    REQUIRE(machine.mfpInterruptPending());
+    moira::u8 timerAVector = 0;
+    REQUIRE(machine.readIrqVector(6, &timerAVector) == moira::IrqMode::USER);
+    REQUIRE(!machine.mfpInterruptPending());
+
     std::puts("PASS phase B");
     return 0;
 }
