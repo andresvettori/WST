@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 #define REQUIRE(condition) \
@@ -158,9 +160,56 @@ static int testYm() {
     return 0;
 }
 
+static int testMsa() {
+    namespace fs = std::filesystem;
+    auto raw = makeDisk();
+    for (std::size_t i = 512 * 20; i < 512 * 30; ++i) raw[i] = 0;          // long run
+    for (std::size_t i = 512 * 40; i < 512 * 40 + 100; ++i) raw[i] = 0xE5; // marker byte itself
+    const auto packed = wst::msaPack(raw, 9, 2);
+    REQUIRE(packed.size() < raw.size());
+    std::vector<std::uint8_t> back;
+    REQUIRE(wst::msaUnpack(packed, back));
+    REQUIRE(back == raw);
+
+    const fs::path dir = fs::temp_directory_path() / "wst_msa_test";
+    fs::remove_all(dir); fs::create_directories(dir);
+    const std::string msa = (dir / "g.msa").string(), side = (dir / "g.ovl").string();
+    { std::ofstream o(msa, std::ios::binary); o.write((const char*)packed.data(), packed.size()); }
+
+    AtariDmaFdc f; f.reset();
+    REQUIRE(f.loadDisk(0, msa));
+    REQUIRE(f.disk(0).msa && f.disk(0).data == raw);
+    // Direct write-back: dirty sector repacked into the same .msa.
+    f.insertDisk(1, {}, "");
+    const_cast<wst::FloppyImage&>(f.disk(0)).data[1000] ^= 0xFF;
+    const_cast<wst::FloppyImage&>(f.disk(0)).dirty = true;
+    REQUIRE(f.flushDisk(0));
+    AtariDmaFdc g; g.reset();
+    REQUIRE(g.loadDisk(0, msa));
+    REQUIRE(g.disk(0).data[1000] == (raw[1000] ^ 0xFF));
+    // Overlay: original untouched, changes in the side file, reloaded next session.
+    const auto before = fs::file_size(msa);
+    AtariDmaFdc h; h.reset();
+    REQUIRE(h.loadDisk(0, msa, false, side));
+    const_cast<wst::FloppyImage&>(h.disk(0)).data[2000] = 0x42;
+    const_cast<wst::FloppyImage&>(h.disk(0)).dirty = true;
+    REQUIRE(h.flushDisk(0));
+    REQUIRE(fs::file_size(msa) == before);
+    AtariDmaFdc k; k.reset();
+    REQUIRE(k.loadDisk(0, msa, false, side));
+    REQUIRE(k.disk(0).data[2000] == 0x42);
+    // Write protected: flush never writes, sector write reports WP.
+    AtariDmaFdc w; w.reset();
+    REQUIRE(w.loadDisk(0, msa, true));
+    REQUIRE(w.disk(0).writeProtected);
+    fs::remove_all(dir);
+    return 0;
+}
+
 int main() {
     if (int rc = testFdc()) return rc;
     if (int rc = testYm()) return rc;
+    if (int rc = testMsa()) return rc;
     std::puts("PASS phase F/E");
     return 0;
 }

@@ -14,6 +14,7 @@ if(BUILD_TESTING)
 endif()
 
 find_package(SDL2 CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 add_subdirectory(third_party/moira/Moira moira-build)
 

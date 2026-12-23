@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "config.h"
 #include "host_floppy.h"
 #include "st_machine.h"
 
@@ -75,6 +76,8 @@ std::string findDefaultRom() {
 void usage() {
     std::fprintf(stderr,
         "Usage: worker [options] [program.prg|.tos]\n"
+        "  --config-dir D  --profile f.json  layered profiles (see docs/config.md)\n"
+        "  game.st / game.msa  boot a floppy image (writes: overlay by default)\n"
         "  --rom file.img   EmuTOS ROM (default: roms/emutos-192k-1.4)\n"
         "  --disk file.st   floppy image in drive A (written back on exit)\n"
         "  --dir folder     build drive A from a host folder\n"
@@ -85,23 +88,45 @@ void usage() {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string romPath;
     std::size_t ramKb = 1024;
     int scale = 3;
     std::uint64_t exitAfterFrames = 0;
-    std::string diskPath, dirPath, programPath;
+    std::string dirPath, programPath;
+    std::string romPath, diskPath;
+    wst::Profile cli;                      // command line = topmost layer
+    std::filesystem::path cfgDir = wst::configDir();
+    std::string extraProfile;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a == "--rom" && i + 1 < argc) romPath = argv[++i];
-        else if (a == "--ram" && i + 1 < argc) ramKb = std::strtoull(argv[++i], nullptr, 10);
-        else if (a == "--scale" && i + 1 < argc) scale = std::max(1, std::atoi(argv[++i]));
-        else if (a == "--disk" && i + 1 < argc) diskPath = argv[++i];
+        auto lowerExt = [&] { std::string e = std::filesystem::path(a).extension().string(); for (auto& c : e) c = char(std::tolower((unsigned char)c)); return e; };
+        if (a == "--rom" && i + 1 < argc) cli.rom = argv[++i];
+        else if (a == "--ram" && i + 1 < argc) cli.ramKb = std::uint32_t(std::strtoull(argv[++i], nullptr, 10));
+        else if (a == "--scale" && i + 1 < argc) cli.scale = std::max(1, std::atoi(argv[++i]));
+        else if (a == "--disk" && i + 1 < argc) cli.floppyA = wst::FloppySlot{argv[++i], wst::DiskMode::Direct};
         else if (a == "--dir" && i + 1 < argc) dirPath = argv[++i];
+        else if (a == "--config-dir" && i + 1 < argc) cfgDir = argv[++i];
+        else if (a == "--profile" && i + 1 < argc) extraProfile = argv[++i];
         else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "-h" || a == "--help") { usage(); return 0; }
-        else if (a.size() > 4 && a.substr(a.size() - 4) == ".img") romPath = a;
+        else if (lowerExt() == ".img") cli.rom = a;
+        else if (lowerExt() == ".st" || lowerExt() == ".msa") programPath = a;   // floppy image to boot
         else programPath = a;
     }
+    // Layers: global < kind < program < --profile file < command line.
+    wst::Profile prof = wst::resolveProfile(cfgDir, programPath);
+    if (!extraProfile.empty()) {
+        wst::Profile p; std::string err;
+        if (!wst::loadProfileFile(extraProfile, p, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        prof = wst::merge(prof, p);
+    }
+    const bool imageProgram = !programPath.empty() && (wst::programKind(programPath) == "game");
+    if (imageProgram) cli.floppyA = wst::FloppySlot{programPath, prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay};
+    prof = wst::merge(prof, cli);
+    if (prof.ramKb) ramKb = *prof.ramKb;
+    if (prof.scale) scale = *prof.scale;
+    if (prof.rom) romPath = *prof.rom;
+    if (prof.floppyA) diskPath = prof.floppyA->path;
+    if (imageProgram) programPath.clear();
     if (romPath.empty()) romPath = findDefaultRom();
 
     try {
@@ -116,7 +141,10 @@ int main(int argc, char** argv) {
 
         // Drive A: explicit image, host folder, or a folder built around the requested program.
         if (!diskPath.empty()) {
-            if (!machine.fdc().loadDisk(0, diskPath)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return 1; }
+            const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Direct;
+            const std::string side = dm == wst::DiskMode::Overlay ? (cfgDir / "overlays" / (wst::programKey(diskPath) + ".st")).string() : "";
+            if (dm == wst::DiskMode::Overlay) std::filesystem::create_directories(cfgDir / "overlays");
+            if (!machine.fdc().loadDisk(0, diskPath, dm == wst::DiskMode::ReadOnly, side)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return 1; }
         } else if (!dirPath.empty() || !programPath.empty()) {
             namespace fs = std::filesystem;
             wst::HostFloppyOptions opt;
@@ -170,7 +198,9 @@ int main(int argc, char** argv) {
             SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
             SDL_SetWindowTitle(window, on ? "WST - F12 releases mouse" : "WST - click to capture mouse");
         };
-        capture(false);
+        capture(prof.captureMouse && *prof.captureMouse);
+        if (prof.fullscreen && *prof.fullscreen) SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        const int volume = prof.volume ? *prof.volume : 100;
 
         bool running = true, left = false, right = false;
         std::uint64_t lastFrame = machine.framebuffer().frameNumber;
@@ -222,6 +252,7 @@ int main(int argc, char** argv) {
                 const std::size_t queued = SDL_GetQueuedAudioSize(audio) / 4;
                 std::size_t n;
                 while ((n = machine.drainAudio(audioBuf.data(), audioBuf.size() / 2)) > 0)
+                    if (volume < 100) for (std::size_t k = 0; k < n * 2; ++k) audioBuf[k] = std::int16_t(audioBuf[k] * volume / 100);
                     if (queued < wst::AtariYm2149::kSampleRate / 5) SDL_QueueAudio(audio, audioBuf.data(), static_cast<Uint32>(n * 4));
             } else { machine.drainAudio(audioBuf.data(), audioBuf.size() / 2); }
             const auto& fb = machine.framebuffer();

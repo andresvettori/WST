@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 
 namespace wst {
@@ -63,19 +64,109 @@ bool AtariDmaFdc::insertDisk(unsigned drive, std::vector<std::uint8_t> image, co
     return d.configure() || (d.data.clear(), false);
 }
 
-bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return insertDisk(drive, std::move(bytes), path);
+bool msaUnpack(const std::vector<std::uint8_t>& m, std::vector<std::uint8_t>& raw) {
+    if (m.size() < 10 || m[0] != 0x0E || m[1] != 0x0F) return false;
+    auto be = [&](std::size_t o) { return unsigned(m[o] << 8 | m[o + 1]); };
+    const unsigned spt = be(2), sides = be(4) + 1, first = be(6), last = be(8);
+    if (spt < 1 || spt > 22 || sides > 2 || last < first || last > 100) return false;
+    const std::size_t trackBytes = std::size_t(512) * spt;
+    raw.assign(trackBytes * sides * (last + 1), 0);
+    std::size_t p = 10;
+    for (unsigned t = first; t <= last; ++t) {
+        for (unsigned s = 0; s < sides; ++s) {
+            if (p + 2 > m.size()) return false;
+            const unsigned len = be(p);
+            p += 2;
+            if (p + len > m.size() || len > trackBytes) return false;
+            std::uint8_t* out = &raw[(std::size_t(t) * sides + s) * trackBytes];
+            if (len == trackBytes) {
+                std::memcpy(out, &m[p], len);
+            } else {
+                std::size_t o = 0;
+                for (std::size_t i = 0; i < len && o < trackBytes;) {
+                    if (m[p + i] == 0xE5 && i + 3 < len) {
+                        unsigned n = m[p + i + 2] << 8 | m[p + i + 3];
+                        while (n-- && o < trackBytes) out[o++] = m[p + i + 1];
+                        i += 4;
+                    } else {
+                        out[o++] = m[p + i++];
+                    }
+                }
+            }
+            p += len;
+        }
+    }
+    return true;
+}
+
+std::vector<std::uint8_t> msaPack(const std::vector<std::uint8_t>& raw, unsigned spt, unsigned sides) {
+    const std::size_t tb = std::size_t(512) * spt;
+    const unsigned tracks = static_cast<unsigned>(raw.size() / (tb * sides));
+    std::vector<std::uint8_t> out = {0x0E, 0x0F, std::uint8_t(spt >> 8), std::uint8_t(spt), 0, std::uint8_t(sides - 1),
+                                     0, 0, std::uint8_t((tracks - 1) >> 8), std::uint8_t(tracks - 1)};
+    std::vector<std::uint8_t> pk;
+    for (unsigned t = 0; t < tracks; ++t)
+        for (unsigned s = 0; s < sides; ++s) {
+            const std::uint8_t* in = &raw[(std::size_t(t) * sides + s) * tb];
+            pk.clear();
+            bool fits = true;
+            for (std::size_t i = 0; i < tb && fits;) {
+                std::size_t run = 1;
+                while (i + run < tb && in[i + run] == in[i] && run < 0xFFFF) ++run;
+                if (run >= 4 || in[i] == 0xE5) {
+                    pk.insert(pk.end(), {0xE5, in[i], std::uint8_t(run >> 8), std::uint8_t(run)});
+                    i += run;
+                } else pk.push_back(in[i++]);
+                if (pk.size() >= tb) fits = false;
+            }
+            const std::uint8_t* src = fits ? pk.data() : in;
+            const std::size_t n = fits ? pk.size() : tb;
+            out.push_back(std::uint8_t(n >> 8));
+            out.push_back(std::uint8_t(n));
+            out.insert(out.end(), src, src + n);
+        }
+    return out;
+}
+
+bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path, bool wp, const std::string& savePath) {
+    namespace fs = std::filesystem;
+    auto slurp = [](const std::string& p, std::vector<std::uint8_t>& v) {
+        std::ifstream in(p, std::ios::binary);
+        if (!in) return false;
+        v.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return true;
+    };
+    std::vector<std::uint8_t> bytes;
+    bool overlay = false;
+    if (!savePath.empty() && !wp && fs::exists(savePath)) overlay = slurp(savePath, bytes);   // previous session's changes
+    if (!overlay && !slurp(path, bytes)) return false;
+    bool isMsa = false;
+    if (!overlay && bytes.size() > 10 && bytes[0] == 0x0E && bytes[1] == 0x0F) {
+        std::vector<std::uint8_t> raw;
+        if (!msaUnpack(bytes, raw)) return false;
+        bytes = std::move(raw);
+        isMsa = true;
+    }
+    if (!insertDisk(drive, std::move(bytes), path)) return false;
+    FloppyImage& d = disks_[drive & 1];
+    d.msa = isMsa;
+    d.writeProtected = wp;
+    d.savePath = savePath;
+    return true;
 }
 
 bool AtariDmaFdc::flushDisk(unsigned drive) {
     FloppyImage& d = disks_[drive & 1];
-    if (!d.dirty || d.path.empty()) return true;
-    std::ofstream out(d.path, std::ios::binary | std::ios::trunc);
+    if (!d.dirty || d.writeProtected) return true;
+    const bool overlay = !d.savePath.empty();
+    if (!overlay && d.path.empty()) return true;
+    const std::string target = overlay ? d.savePath : d.path;
+    std::vector<std::uint8_t> packed;
+    const std::vector<std::uint8_t>* src = &d.data;
+    if (d.msa && !overlay) { packed = msaPack(d.data, d.sectorsPerTrack, d.sides); src = &packed; }
+    std::ofstream out(target, std::ios::binary | std::ios::trunc);
     if (!out) return false;
-    out.write(reinterpret_cast<const char*>(d.data.data()), static_cast<std::streamsize>(d.data.size()));
+    out.write(reinterpret_cast<const char*>(src->data()), static_cast<std::streamsize>(src->size()));
     d.dirty = false;
     return static_cast<bool>(out);
 }
@@ -83,6 +174,7 @@ bool AtariDmaFdc::flushDisk(unsigned drive) {
 std::uint8_t AtariDmaFdc::readStatus() {
     intrq_ = false;                                       // reading status clears INTRQ
     std::uint8_t s = status_ & ~(kNotReady | 0x40);
+    if (drive_ >= 0 && disks_[drive_].writeProtected && (typeI_ || (command_ & 0xE0) == 0xA0)) s |= 0x40;
     if (!ready()) s |= kNotReady;
     if (typeI_) {
         s &= ~(kTrack0 | 0x02);
@@ -239,6 +331,7 @@ void AtariDmaFdc::finishWrite() {
     status_ &= ~kBusy;
     FloppyImage* img = image();
     if (!ready() || !img) { status_ |= kRnf; intrq_ = true; dmaError_ = true; return; }
+    if (img->writeProtected) { status_ |= 0x40; intrq_ = true; return; }   // WP
     const bool multi = (command_ & 0x10) != 0;
     const unsigned t = head_[drive_];
     while (true) {

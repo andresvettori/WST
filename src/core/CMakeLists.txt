@@ -9,13 +9,14 @@ add_library(wst_core STATIC
     atari_ym2149.cpp
     atari_blitter.cpp
     host_floppy.cpp
+    config.cpp
 )
 
 target_include_directories(wst_core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(wst_core PUBLIC moira)
+target_link_libraries(wst_core PUBLIC moira nlohmann_json::nlohmann_json)
 
 add_executable(wst_core_smoke
     core_smoke.cpp
@@ -82,4 +83,10 @@ if(BUILD_TESTING)
     target_link_libraries(wst_phase_i_tests PRIVATE wst_core)
     add_test(NAME wst_phase_i COMMAND wst_phase_i_tests
         "${CMAKE_SOURCE_DIR}/roms/emutos-192k-1.4/etos192uk.img")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_j_tests phase_j_tests.cpp)
+    target_link_libraries(wst_phase_j_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_j COMMAND wst_phase_j_tests)
 endif()

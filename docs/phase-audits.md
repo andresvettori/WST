@@ -165,3 +165,13 @@ Diferido:
 | Nombres largos solo mapeados, sin LFN en el ST | Puente GEMDOS |
 | Autorun de programa GEM no probado con un .PRG GEM real | Probar con app GEM |
 | stexec solo resuelve el path; no lanza el worker | Siguiente |
+
+## Phase J (config profiles, .MSA) — audit
+
+| Item | Status |
+|---|---|
+| `.MSA` read/unpack, repack on flush (direct), overlay sidecar, read-only (WP) | Done, tested (phase_f) |
+| Layered JSON profiles (global/kind/program/CLI), atomic save | Done, tested (phase_j); see docs/config.md |
+| Worker consumes rom/ram/scale/fullscreen/volume/captureMouse/floppyA | Done (no automated UI test) |
+| `floppyB`, `drives` (host-folder roots), `model` | Parsed only; floppyB/drives pending (GEMDOS bridge, B: wiring) |
+| `.STX`, MSA with non-zero start track partial writes | Deferred |

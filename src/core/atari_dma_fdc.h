@@ -14,10 +14,17 @@ struct FloppyImage {
     std::string path;
     unsigned sectorsPerTrack = 9, sides = 2, tracks = 80;
     bool dirty = false;
+    bool msa = false;            // source file is .MSA: repacked on flush
+    bool writeProtected = false; // writes get WP error, never saved
+    std::string savePath;        // where flush writes (empty = path); lets callers keep originals intact
     bool present() const { return !data.empty(); }
     bool configure();                                    // derive geometry from BPB/size
     std::uint8_t* sector(unsigned track, unsigned side, unsigned sector);  // sector is 1-based
 };
+
+// MSA (Magic Shadow Archiver) codec.
+bool msaUnpack(const std::vector<std::uint8_t>& msa, std::vector<std::uint8_t>& raw);
+std::vector<std::uint8_t> msaPack(const std::vector<std::uint8_t>& raw, unsigned spt, unsigned sides);
 
 // ST DMA controller (FF8604-FF860F) + WD1772 floppy controller.
 class AtariDmaFdc {
@@ -33,7 +40,7 @@ public:
     bool irq() const { return intrq_; }                   // INTRQ (GPIP5 low when asserted)
 
     bool insertDisk(unsigned drive, std::vector<std::uint8_t> image, const std::string& path = {});
-    bool loadDisk(unsigned drive, const std::string& path);
+    bool loadDisk(unsigned drive, const std::string& path, bool writeProtect = false, const std::string& savePath = {});
     bool flushDisk(unsigned drive);
     const FloppyImage& disk(unsigned drive) const { return disks_[drive & 1]; }
 

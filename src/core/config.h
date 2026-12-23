@@ -1,0 +1,56 @@
+#pragma once
+// WST configuration: layered profiles (defaults < global < kind < program < command line).
+// Every field is optional so a layer only states what it overrides.
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace wst {
+
+enum class DiskMode { Direct, Overlay, ReadOnly };   // how writes to a floppy image are treated
+
+struct DriveMap {                  // host folder exposed as a GEMDOS drive (GEMDOS bridge: later phase)
+    char letter = 'C';             // 'C'..'P'
+    std::string path;
+    bool readOnly = false;
+};
+
+struct FloppySlot {
+    std::string path;              // .st / .msa
+    DiskMode mode = DiskMode::Overlay;
+};
+
+struct Profile {
+    // machine
+    std::optional<std::string> model;          // "st" | "ste" (informational: the ROM size decides today)
+    std::optional<std::string> rom;            // path to TOS image
+    std::optional<std::uint32_t> ramKb;
+    // storage
+    std::optional<FloppySlot> floppyA, floppyB;
+    std::optional<std::vector<DriveMap>> drives;   // a layer replaces the whole list
+    // video / audio / input
+    std::optional<int> scale;
+    std::optional<bool> fullscreen;
+    std::optional<int> volume;                 // 0..100
+    std::optional<bool> captureMouse;
+};
+
+// Later layers win field by field.
+Profile merge(const Profile& base, const Profile& over);
+
+Profile profileFromJson(const std::string& text, std::string& error);
+std::string profileToJson(const Profile& p);
+bool loadProfileFile(const std::filesystem::path& file, Profile& out, std::string& error);   // missing file = empty profile, true
+bool saveProfileFile(const std::filesystem::path& file, const Profile& p, std::string& error);
+
+// Directory holding config.json, kinds/<kind>.json, programs/<name>-<hash>.json, overlays/.
+std::filesystem::path configDir();                       // %APPDATA%\WST (or $WST_CONFIG_DIR)
+std::string programKind(const std::filesystem::path& program);   // "game" (.st/.msa), "tos", "gem", "" 
+std::string programKey(const std::filesystem::path& program);    // stable file name for the per-program profile
+
+// Resolve the effective profile for a program (or image) by merging all stored layers.
+Profile resolveProfile(const std::filesystem::path& dir, const std::filesystem::path& program);
+
+}

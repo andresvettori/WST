@@ -1,0 +1,161 @@
+#include "config.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <nlohmann/json.hpp>
+#include <sstream>
+
+namespace wst {
+using json = nlohmann::json;
+namespace fs = std::filesystem;
+
+namespace {
+template <class T> void over(std::optional<T>& dst, const std::optional<T>& src) { if (src) dst = src; }
+
+std::string modeName(DiskMode m) { return m == DiskMode::Direct ? "direct" : m == DiskMode::ReadOnly ? "readonly" : "overlay"; }
+DiskMode modeFrom(const std::string& s) { return s == "direct" ? DiskMode::Direct : s == "readonly" ? DiskMode::ReadOnly : DiskMode::Overlay; }
+
+json floppyJson(const FloppySlot& f) { return {{"path", f.path}, {"mode", modeName(f.mode)}}; }
+FloppySlot floppyFrom(const json& j) {
+    FloppySlot f;
+    if (j.is_string()) { f.path = j.get<std::string>(); return f; }
+    f.path = j.value("path", "");
+    f.mode = modeFrom(j.value("mode", "overlay"));
+    return f;
+}
+std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); }); return s; }
+}
+
+Profile merge(const Profile& b, const Profile& o) {
+    Profile r = b;
+    over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb);
+    over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives);
+    over(r.scale, o.scale); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse);
+    return r;
+}
+
+Profile profileFromJson(const std::string& text, std::string& error) {
+    Profile p;
+    json j = json::parse(text, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) { error = "invalid JSON"; return p; }
+    try {
+        if (auto m = j.find("machine"); m != j.end() && m->is_object()) {
+            if (m->contains("model")) p.model = lower((*m)["model"].get<std::string>());
+            if (m->contains("rom")) p.rom = (*m)["rom"].get<std::string>();
+            if (m->contains("ramKb")) p.ramKb = (*m)["ramKb"].get<std::uint32_t>();
+        }
+        if (auto s = j.find("storage"); s != j.end() && s->is_object()) {
+            if (s->contains("floppyA")) p.floppyA = floppyFrom((*s)["floppyA"]);
+            if (s->contains("floppyB")) p.floppyB = floppyFrom((*s)["floppyB"]);
+            if (s->contains("drives")) {
+                std::vector<DriveMap> v;
+                for (const auto& d : (*s)["drives"]) {
+                    DriveMap m;
+                    const std::string l = d.value("letter", "C");
+                    m.letter = l.empty() ? 'C' : static_cast<char>(std::toupper(static_cast<unsigned char>(l[0])));
+                    m.path = d.value("path", "");
+                    m.readOnly = d.value("readOnly", false);
+                    v.push_back(m);
+                }
+                p.drives = std::move(v);
+            }
+        }
+        if (auto v = j.find("video"); v != j.end() && v->is_object()) {
+            if (v->contains("scale")) p.scale = std::clamp((*v)["scale"].get<int>(), 1, 8);
+            if (v->contains("fullscreen")) p.fullscreen = (*v)["fullscreen"].get<bool>();
+        }
+        if (auto a = j.find("audio"); a != j.end() && a->is_object() && a->contains("volume"))
+            p.volume = std::clamp((*a)["volume"].get<int>(), 0, 100);
+        if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("captureMouse"))
+            p.captureMouse = (*i)["captureMouse"].get<bool>();
+    } catch (const std::exception& e) { error = e.what(); }
+    return p;
+}
+
+std::string profileToJson(const Profile& p) {
+    json j = json::object();
+    json m = json::object(), s = json::object(), v = json::object(), a = json::object(), i = json::object();
+    if (p.model) m["model"] = *p.model;
+    if (p.rom) m["rom"] = *p.rom;
+    if (p.ramKb) m["ramKb"] = *p.ramKb;
+    if (p.floppyA) s["floppyA"] = floppyJson(*p.floppyA);
+    if (p.floppyB) s["floppyB"] = floppyJson(*p.floppyB);
+    if (p.drives) {
+        json arr = json::array();
+        for (const auto& d : *p.drives) arr.push_back({{"letter", std::string(1, d.letter)}, {"path", d.path}, {"readOnly", d.readOnly}});
+        s["drives"] = arr;
+    }
+    if (p.scale) v["scale"] = *p.scale;
+    if (p.fullscreen) v["fullscreen"] = *p.fullscreen;
+    if (p.volume) a["volume"] = *p.volume;
+    if (p.captureMouse) i["captureMouse"] = *p.captureMouse;
+    if (!m.empty()) j["machine"] = m;
+    if (!s.empty()) j["storage"] = s;
+    if (!v.empty()) j["video"] = v;
+    if (!a.empty()) j["audio"] = a;
+    if (!i.empty()) j["input"] = i;
+    return j.dump(2) + "\n";
+}
+
+bool loadProfileFile(const fs::path& file, Profile& out, std::string& error) {
+    out = {};
+    std::error_code ec;
+    if (!fs::exists(file, ec)) return true;
+    std::ifstream in(file, std::ios::binary);
+    if (!in) { error = "cannot open " + file.string(); return false; }
+    std::stringstream ss; ss << in.rdbuf();
+    std::string e;
+    out = profileFromJson(ss.str(), e);
+    if (!e.empty()) { error = file.string() + ": " + e; return false; }
+    return true;
+}
+
+bool saveProfileFile(const fs::path& file, const Profile& p, std::string& error) {
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    const fs::path tmp = file.string() + ".tmp";        // write-then-rename: the tray and workers may read concurrently
+    { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); if (!o) { error = "cannot write " + tmp.string(); return false; } o << profileToJson(p); }
+    fs::rename(tmp, file, ec);
+    if (ec) { error = ec.message(); return false; }
+    return true;
+}
+
+fs::path configDir() {
+    if (const char* e = std::getenv("WST_CONFIG_DIR"); e && *e) return e;
+    if (const char* a = std::getenv("APPDATA"); a && *a) return fs::path(a) / "WST";
+    return fs::path(".") / "wst-config";
+}
+
+std::string programKind(const fs::path& program) {
+    const std::string e = lower(program.extension().string());
+    if (e == ".st" || e == ".msa") return "game";
+    if (e == ".tos" || e == ".ttp") return "tos";
+    if (e == ".prg" || e == ".app") return "gem";
+    return "";
+}
+
+std::string programKey(const fs::path& program) {
+    std::error_code ec;
+    fs::path abs = fs::absolute(program, ec);
+    std::string full = lower(abs.lexically_normal().generic_string());
+    std::ostringstream os;
+    os << lower(program.stem().string()) << '-' << std::hex << (std::hash<std::string>{}(full) & 0xFFFFFFFFu);
+    return os.str();
+}
+
+Profile resolveProfile(const fs::path& dir, const fs::path& program) {
+    Profile r, layer;
+    std::string err;
+    auto add = [&](const fs::path& f) { if (loadProfileFile(f, layer, err)) r = merge(r, layer); };
+    add(dir / "config.json");
+    if (!program.empty()) {
+        const std::string kind = programKind(program);
+        if (!kind.empty()) add(dir / "kinds" / (kind + ".json"));
+        add(dir / "programs" / (programKey(program) + ".json"));
+    }
+    return r;
+}
+
+}
