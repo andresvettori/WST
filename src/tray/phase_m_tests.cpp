@@ -35,10 +35,11 @@ int main() {
     REQUIRE(r && r->status == 200 && nlohmann::json::parse(r->body)["profile"].empty());
     REQUIRE(c.Put("/api/profile?scope=global", tok, "{broken", "application/json")->status == 400);
     REQUIRE(c.Get("/api/profile?scope=bogus", tok)->status == 400);
-    const char* body = R"({"machine":{"ramKb":2048},"video":{"scale":4},"storage":{"floppyA":{"path":"g.st","mode":"direct"},"drives":[{"letter":"d","path":"C:/x","readOnly":true}]}})";
+    const char* body = R"({"machine":{"ramKb":2048},"video":{"scale":4},"storage":{"floppyA":{"path":"g.st","mode":"direct"},"drives":[{"letter":"d","path":"C:/x","mode":"overlay"}]}})";
     REQUIRE(c.Put("/api/profile?scope=global", tok, body, "application/json")->status == 200);
     auto j = nlohmann::json::parse(c.Get("/api/profile?scope=global", tok)->body)["profile"];
     REQUIRE(j["machine"]["ramKb"] == 2048 && j["storage"]["drives"][0]["letter"] == "D" && j["storage"]["floppyA"]["mode"] == "direct");
+    REQUIRE(j["storage"]["drives"][0]["mode"] == "overlay");
     REQUIRE(fs::exists(root / "cfg" / "config.json"));
 
     // Program scope: own file plus resolved view merging the global layer.

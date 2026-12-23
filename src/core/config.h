@@ -14,7 +14,8 @@ enum class DiskMode { Direct, Overlay, ReadOnly };   // how writes to a floppy i
 struct DriveMap {                  // host folder exposed as a GEMDOS drive (GEMDOS bridge: later phase)
     char letter = 'C';             // 'C'..'P'
     std::string path;
-    bool readOnly = false;
+    bool readOnly = false;          // legacy; true when mode == ReadOnly
+    DiskMode mode = DiskMode::Direct; // direct: write the folder; overlay: folder untouched, changes aside; readonly
 };
 
 struct FloppySlot {

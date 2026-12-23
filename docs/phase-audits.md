@@ -226,3 +226,21 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | Worker | Program folder becomes drive C: automatically; profile `storage.drives` honoured; `--dir` kept only as legacy floppy packer |
 | Not done | Per-drive current dir after Dsetdrv changes by programs is TOS's (ok); label/volume, hidden/system attrs, Fdatime on dirs, Fsfirst with volume label, long-name collisions (two host files mapping to one 8.3 name resolve to the first), GEM apps with real windows not exercised, only the 192K ST ROM tested, STE ROM / 68000-only assumptions (6-byte exception frame) |
 | Open risks | Games writing to C: write the host folder directly (no overlay yet); Pexec modes 4/5/6/7 and overlays are handled by TOS (fine), program-flag/TT-RAM ignored |
+
+## Phase O (IKBD absolute mouse, integrated pointer) — audit
+
+| Item | Status |
+|---|---|
+| IKBD modes relative / absolute (0x09, max X/Y, 0x0E load, 0x0F/0x10 origin, 0x07 button action, 0x0D interrogate) / keycode (0x0A) / off (0x12); absolute report `F7 buttons X.w Y.w` | Done, phase_o tests |
+| Integrated pointer (`pointer_sync.h`): host cursor drives the Atari pointer over relative IKBD packets, homing after enter/resolution change/focus loss; absolute mode uses `mouseAbsoluteNormalized` | Done; logic unit-tested, NOT exercised interactively |
+| F12 captures/releases; `captureMouse=true` starts captured | Done |
+| Not done | 0x0C scale ignored (as the reference does), joystick/keycode-mode motion, interactive validation with GEM and games that read the mouse directly |
+
+## Phase P (drive overlay, tray icon) — audit
+
+| Item | Status |
+|---|---|
+| Overlay layer per drive: writes go to `upper`, lower folder untouched; copy-up on write-open/Fattrib/Frename source; whiteouts persisted in `.wst-whiteouts`; `.wst-opaque` for recreated dirs; merged Fsfirst listings | Done; phase_n runs a guest program and checks the real folder is unchanged and deletions persist across sessions |
+| Config: `drives[].mode` direct/overlay/readonly (legacy `readOnly` read); worker maps overlay to `overlays/<key>-<letter>`; implicit program-folder drive is always overlay; web UI "Writes" select | Done |
+| Tray icon: Fuji logo from `content/images/AtariFuji.svg`, drawn at runtime, gaps widened for 16 px | Done, judged by eye only |
+| Not done | Renaming directories that exist in the lower layer (EACCDN), overlay reset/"discard changes" action in the UI, overlay size reporting, interactive web UI test (JS never run in a browser) |

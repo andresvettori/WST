@@ -11,7 +11,7 @@ Directory: `%APPDATA%\WST` (override with `WST_CONFIG_DIR` or `--config-dir`). W
   "machine": { "model": "ste", "rom": "C:/roms/tos.img", "ramKb": 1024 },
   "storage": {
     "floppyA": { "path": "game.msa", "mode": "overlay" },
-    "drives":  [ { "letter": "C", "path": "D:/atari/c", "readOnly": false } ]
+    "drives":  [ { "letter": "C", "path": "D:/atari/c", "mode": "overlay" } ]
   },
   "video": { "scale": 3, "fullscreen": false },
   "audio": { "volume": 100 },
@@ -23,3 +23,11 @@ Directory: `%APPDATA%\WST` (override with `WST_CONFIG_DIR` or `--config-dir`). W
 - `drives` maps host folders to GEMDOS drives C:..P: (letters A:/B: are floppies). Launching a program whose folder is not under a drive adds that folder as an extra drive (C: if none).
 - `model` is informational for now (ROM size decides ST/STE).
 - Worker: a `.st`/`.msa` positional argument boots that image in A:.
+
+## Drive write mode
+
+Each entry of `storage.drives` has `mode`: `direct` (writes go to the folder), `overlay` (the folder is never modified; changes, copies and deletions are kept in `overlays/<key>-<letter>` under the config dir) or `readonly`. The legacy `"readOnly": true` is still read (as `readonly`) and is dropped when the profile is saved. The folder of a launched program that is not under any configured drive becomes drive C: automatically, always in `overlay` mode.
+
+## Mouse
+
+`input.captureMouse`: `false` (default) is the integrated pointer (the host cursor drives the Atari pointer, F12 captures); `true` starts captured in relative mode (F12 releases).

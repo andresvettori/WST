@@ -50,7 +50,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   <label>Floppy A<div class="row"><input data-f="storage.floppyA.path" id="fa" placeholder="(none)"><button class="b" data-pick="fa" data-type="file" data-kind="disk">Browse</button></div></label>
   <label>Writes to A<span><select data-f="storage.floppyA.mode"><option value="">(inherit)</option><option value="overlay">Keep original, save changes aside (safe)</option><option value="direct">Write into the image</option><option value="readonly">Read-only</option></select></span></label>
   <label>Drive folders<small>Host folders shown as C:, D:…<br>(active once the GEMDOS bridge lands)</small>
-   <div><table id="drives"><thead><tr><th>Drive</th><th>Folder</th><th>RO</th><th></th></tr></thead><tbody></tbody></table>
+   <div><table id="drives"><thead><tr><th>Drive</th><th>Folder</th><th>Writes</th><th></th></tr></thead><tbody></tbody></table>
    <button class="b" id="addDrive">Add folder</button></div></label>
  </fieldset>
  <fieldset><legend>Video</legend>
@@ -61,7 +61,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   <label>Volume<div class="row"><input type="range" min="0" max="100" id="vol"><span id="volv" class="set" style="width:60px"></span><button class="b" id="volclr">inherit</button></div></label>
  </fieldset>
  <fieldset><legend>Input</legend>
-  <label>Capture mouse at start<select data-f="input.captureMouse" data-bool="1"><option value="">(inherit)</option><option value="true">Yes</option><option value="false">No (click to capture)</option></select></label>
+  <label>Mouse<select data-f="input.captureMouse" data-bool="1"><option value="">(inherit)</option><option value="false">Integrated (host pointer, F12 captures)</option><option value="true">Captured at start (relative, F12 releases)</option></select></label>
  </fieldset>
  <div id="msg"></div>
 </div>
@@ -84,13 +84,13 @@ function render(){
  const vol=get(cur,'audio.volume');$('#vol').value=vol??100;$('#volv').textContent=vol===undefined?'inherit':vol+'%';
  const tb=$('#drives tbody');tb.innerHTML='';
  (get(cur,'storage.drives')||[]).forEach((d,i)=>{const tr=document.createElement('tr');
-  tr.innerHTML=`<td><input style="width:50px" value="${d.letter}" data-d="${i}.letter" maxlength="1"></td><td><div class="row"><input value="${(d.path||'').replace(/"/g,'&quot;')}" data-d="${i}.path"><button class="b" data-dpick="${i}">…</button></div></td><td><input type="checkbox" ${d.readOnly?'checked':''} data-d="${i}.readOnly"></td><td><button class="b" data-ddel="${i}">✕</button></td>`;tb.appendChild(tr)});
+  tr.innerHTML=`<td><input style="width:50px" value="${d.letter}" data-d="${i}.letter" maxlength="1"></td><td><div class="row"><input value="${(d.path||'').replace(/"/g,'&quot;')}" data-d="${i}.path"><button class="b" data-dpick="${i}">…</button></div></td><td><select data-d="${i}.mode">${[["direct","Write into the folder"],["overlay","Keep original, save changes aside"],["readonly","Read-only"]].map(([v,t])=>`<option value="${v}"${(d.mode||(d.readOnly?"readonly":"direct"))===v?" selected":""}>${t}</option>`).join("")}</select></td><td><button class="b" data-ddel="${i}">✕</button></td>`;tb.appendChild(tr)});
  $('#scopeLabel').textContent=({global:'All programs',game:'Games',gem:'GEM programs',tos:'TOS programs',program:'One program'})[scope]+' — empty fields inherit';
 }
 function collect(){
  $$('[data-f]').forEach(e=>{let v=e.value;if(v!==''){if(e.dataset.num)v=Number(v);else if(e.dataset.bool)v=v==='true'}set(cur,e.dataset.f,v)});
  if(typeof get(cur,'storage.floppyA')==='string')set(cur,'storage.floppyA',undefined);
- const d=get(cur,'storage.drives');if(d)$$('[data-d]').forEach(e=>{const[i,k]=e.dataset.d.split('.');d[i][k]=e.type==='checkbox'?e.checked:e.value});
+ const d=get(cur,'storage.drives');if(d)$$('[data-d]').forEach(e=>{const[i,k]=e.dataset.d.split('.');if(k==="mode")delete d[i].readOnly;d[i][k]=e.type==='checkbox'?e.checked:e.value});
  return cur}
 async function load(){try{const r=await api('GET','/api/profile?'+q());cur=r.profile||{};render();msg('')}catch(e){msg(e.message,1)}}
 function msg(t,bad){const m=$('#msg');m.textContent=t;m.className=bad?'bad':'ok'}
@@ -103,7 +103,7 @@ $('#loadProg').onclick=load;
 $('#vol').oninput=e=>{set(cur,'audio.volume',Number(e.target.value));$('#volv').textContent=e.target.value+'%'};
 $('#volclr').onclick=()=>{set(cur,'audio.volume',undefined);render()};
 $('#addDrive').onclick=()=>{collect();const d=get(cur,'storage.drives')||[];const used=d.map(x=>x.letter);
- const l='CDEFGHIJKLMNOP'.split('').find(c=>!used.includes(c))||'C';d.push({letter:l,path:'',readOnly:false});set(cur,'storage.drives',d);render()};
+ const l='CDEFGHIJKLMNOP'.split('').find(c=>!used.includes(c))||'C';d.push({letter:l,path:'',mode:'direct'});set(cur,'storage.drives',d);render()};
 document.addEventListener('click',async e=>{const t=e.target;
  if(t.dataset.ddel!==undefined){collect();get(cur,'storage.drives').splice(+t.dataset.ddel,1);if(!get(cur,'storage.drives').length)set(cur,'storage.drives',undefined);render()}
  if(t.dataset.dpick!==undefined){const r=await api('POST','/api/pick?type=folder');if(r.path){collect();get(cur,'storage.drives')[+t.dataset.dpick].path=r.path;render()}}

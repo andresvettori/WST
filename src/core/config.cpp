@@ -56,7 +56,8 @@ Profile profileFromJson(const std::string& text, std::string& error) {
                     const std::string l = d.value("letter", "C");
                     m.letter = l.empty() ? 'C' : static_cast<char>(std::toupper(static_cast<unsigned char>(l[0])));
                     m.path = d.value("path", "");
-                    m.readOnly = d.value("readOnly", false);
+                    m.mode = d.contains("mode") ? modeFrom(d.value("mode", "direct")) : (d.value("readOnly", false) ? DiskMode::ReadOnly : DiskMode::Direct);
+                    m.readOnly = m.mode == DiskMode::ReadOnly;
                     v.push_back(m);
                 }
                 p.drives = std::move(v);
@@ -84,7 +85,7 @@ std::string profileToJson(const Profile& p) {
     if (p.floppyB) s["floppyB"] = floppyJson(*p.floppyB);
     if (p.drives) {
         json arr = json::array();
-        for (const auto& d : *p.drives) arr.push_back({{"letter", std::string(1, d.letter)}, {"path", d.path}, {"readOnly", d.readOnly}});
+        for (const auto& d : *p.drives) arr.push_back({{"letter", std::string(1, d.letter)}, {"path", d.path}, {"mode", modeName(d.mode)}});
         s["drives"] = arr;
     }
     if (p.scale) v["scale"] = *p.scale;
