@@ -142,6 +142,8 @@ Pendiente para cerrar Phase B:
 - [ ] STOP/wake test requires a valid ROM/reset CPU fixture.
 - [ ] STOP/wake fixture blocked: direct setPC/RAM STOP attempt triggered
   Moira assertion `reg.pc == reg.pc0 + 2`; requires correct reset/prefetch fixture.
+- [ ] STOP/wake fixture corrected with setPC0 but code did not enter STOP;
+  prefetch/PC setup remains under investigation.
 - [ ] frame golden.
 
 1. Cronometro PAL/NTSC.
