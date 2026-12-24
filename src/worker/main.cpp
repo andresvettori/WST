@@ -22,6 +22,7 @@
 #include "gemdos_bridge.h"
 #include "host_floppy.h"
 #include "st_machine.h"
+#include "png_writer.h"
 
 namespace {
 
@@ -110,7 +111,7 @@ int main(int argc, char** argv) {
     std::size_t ramKb = 1024;
     int scale = 3;
     std::uint64_t exitAfterFrames = 0;
-    std::string dirPath, programPath, wavPath;
+    std::string dirPath, programPath, wavPath, shotPath;
     bool turbo = false;                       // run unthrottled (benchmarks)
     bool noAutorun = false;                   // --no-autorun: floppy image inserted after the desktop is up (stexec passes it when Shift is held)
     std::string romPath, diskPath;
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
         else if (a == "--profile" && i + 1 < argc) extraProfile = argv[++i];
         else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--wav" && i + 1 < argc) wavPath = argv[++i];
+        else if (a == "--shot" && i + 1 < argc) shotPath = argv[++i];   // PNG of the last frame on exit (with --frames)
         else if (a == "--turbo") turbo = true;
         else if (a == "--no-autorun") noAutorun = true;
         else if (a == "-h" || a == "--help") { usage(); return 0; }
@@ -206,7 +208,8 @@ int main(int argc, char** argv) {
             namespace fs = std::filesystem;
             // Simple mode (default): the program's folder is packed into a 720K floppy in A:, changes kept aside.
             // GEMDOS mode (storage.gemdos=true, or explicit drives): host folders as drives C:..P:.
-            bool useBridge = prof.gemdos ? *prof.gemdos : (prof.drives && !prof.drives->empty());
+            // A floppy image (game) boots on a clean machine: no bridge unless storage.gemdos asks for it.
+            bool useBridge = prof.gemdos ? *prof.gemdos : (!imageProgram && prof.drives && !prof.drives->empty());
             if (!programPath.empty() && !useBridge && diskPath.empty() && dirPath.empty()) {
                 const fs::path prog = fs::absolute(programPath);
                 wst::HostFloppyOptions fo;
@@ -489,7 +492,10 @@ int main(int argc, char** argv) {
             if (fb.frameNumber != lastFrame) {
                 lastFrame = fb.frameNumber;
                 SDL_UpdateTexture(texture, nullptr, fb.pixels.data(), wst::Framebuffer::kMaxWidth * 4);
-                if (exitAfterFrames && ++shown >= exitAfterFrames) running = false;
+                if (exitAfterFrames && ++shown >= exitAfterFrames) {
+                    running = false;
+                    if (!shotPath.empty()) wst::writePng(shotPath.c_str(), fb.pixels.data(), fb.width, fb.height, wst::Framebuffer::kMaxWidth);
+                }
             }
             SDL_RenderClear(renderer);
             int ww = 0, wh = 0;
