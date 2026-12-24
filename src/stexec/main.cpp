@@ -66,6 +66,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (i == 1 && a.rfind(L"--", 0) != 0) a = fs::absolute(a).lexically_normal().wstring();   // the program path
         cmd += L" " + quote(a);
     }
+    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) cmd += L" --no-autorun";   // Shift held: desktop first, image inserted after it
     // Start the tray (once per session) so the user always has the management icon.
     {
         HANDLE tray = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\WST.Tray");

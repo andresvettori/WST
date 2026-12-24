@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     if (!m.loadRom(argv[1])) { std::fprintf(stderr, "bad rom\n"); return 1; }
     if (argc > 4) m.setRamSize(std::strtoull(argv[4], nullptr, 10) * 1024);
     m.reset();
+    if (const char* dsk = std::getenv("WST_DISK")) { if (!m.fdc().loadDisk(0, dsk)) { std::fprintf(stderr, "bad disk\n"); return 1; } }
     if (const char* dir = std::getenv("WST_HOSTDIR")) {
         wst::HostFloppyOptions o; std::string err; std::vector<std::uint8_t> img;
         if (const char* ar = std::getenv("WST_AUTORUN")) o.autorun = std::filesystem::path(dir) / ar;

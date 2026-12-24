@@ -97,6 +97,7 @@ void usage() {
         "  game.st / game.msa  boot a floppy image (writes: overlay by default)\n"
         "  --rom file.img   EmuTOS ROM (default: roms/emutos-192k-1.4)\n"
         "  --disk file.st   floppy image in drive A (written back on exit)\n"
+        "  --no-autorun     boot the desktop first; the floppy image is inserted once it is up\n"
         "  --dir folder     (legacy) pack a folder into a 720K floppy in A:\n"
         "  A program's folder (or the profile's storage.drives) is exposed as GEMDOS drive C:..\n"
         "  --ram KB  --scale N  --frames N (exit after N frames, for tests)\n"
@@ -111,6 +112,7 @@ int main(int argc, char** argv) {
     std::uint64_t exitAfterFrames = 0;
     std::string dirPath, programPath, wavPath;
     bool turbo = false;                       // run unthrottled (benchmarks)
+    bool noAutorun = false;                   // --no-autorun: floppy image inserted after the desktop is up (stexec passes it when Shift is held)
     std::string romPath, diskPath;
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
@@ -129,6 +131,7 @@ int main(int argc, char** argv) {
         else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--wav" && i + 1 < argc) wavPath = argv[++i];
         else if (a == "--turbo") turbo = true;
+        else if (a == "--no-autorun") noAutorun = true;
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (lowerExt() == ".img") cli.rom = a;
         else if (lowerExt() == ".st" || lowerExt() == ".msa") programPath = a;   // floppy image to boot
@@ -174,11 +177,20 @@ int main(int argc, char** argv) {
         machine.reset();
 
         // Drive A: explicit image, host folder, or a folder built around the requested program.
-        if (!diskPath.empty()) {
+        // Autorun of floppy images: on by default; storage.autorunFloppies=false or --no-autorun (Shift held in
+        // Explorer) starts the desktop first and inserts the image once it is up (open A: to browse or run it).
+        const bool skipAutorun = imageProgram && (noAutorun || (prof.autorunFloppies && !*prof.autorunFloppies));
+        bool diskPending = false;
+        auto loadA = [&]() -> bool {
             const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Direct;
             const std::string side = dm == wst::DiskMode::Overlay ? (cfgDir / "overlays" / (wst::programKey(diskPath) + ".st")).string() : "";
             if (dm == wst::DiskMode::Overlay) std::filesystem::create_directories(cfgDir / "overlays");
-            if (!machine.fdc().loadDisk(0, diskPath, dm == wst::DiskMode::ReadOnly, side)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return 1; }
+            if (!machine.fdc().loadDisk(0, diskPath, dm == wst::DiskMode::ReadOnly, side)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return false; }
+            return true;
+        };
+        if (!diskPath.empty() && skipAutorun) diskPending = true;
+        else if (!diskPath.empty()) {
+            if (!loadA()) return 1;
         } else if (!dirPath.empty()) {
             // Legacy: pack a folder into a 720K FAT12 floppy in A: (use drive mappings instead).
             namespace fs = std::filesystem;
@@ -312,7 +324,7 @@ int main(int argc, char** argv) {
         std::uint64_t wavFrames = 0;
         if (!wavPath.empty()) { wav = std::fopen(wavPath.c_str(), "wb"); if (wav) { unsigned char hdr[44] = {0}; std::fwrite(hdr, 1, 44, wav); } }
 
-        bool captured = false, kbJoy = prof.joystick && *prof.joystick;
+        bool captured = false, kbJoy = prof.joystick ? *prof.joystick : imageProgram;   // floppy games: joystick by default
         std::uint8_t joyState = 0;                       // keyboard joystick (port 1): bit0 up,1 down,2 left,3 right,7 fire
         std::uint8_t padBits = 0;                        // physical gamepad, ORed with the keyboard joystick
         SDL_GameController* pad = nullptr;
@@ -461,6 +473,7 @@ int main(int argc, char** argv) {
                 nextFrameAt = std::max(nextFrameAt + frameMs, now - 4 * frameMs);
                 const std::uint64_t vbl = machine.vblCount();
                 while (machine.vblCount() == vbl) machine.executeInstructions(500);
+                if (diskPending && machine.vblCount() >= 500) { diskPending = false; loadA(); }   // desktop is up: insert the image
             }
             {
                 // Keep ~100 ms queued: drop surplus if the host falls behind, never starve the device.

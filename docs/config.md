@@ -51,3 +51,7 @@ Besides global < kind < program there is a **folder** layer: `folders/<programKe
 ## Folder changed since the cache was made
 
 In simple mode WST remembers a fingerprint of the folder (`overlays/<key>-pack.meta`: relative paths, sizes and modification times). If it differs at launch, `storage.onFolderChange` decides: `update` (default; the cached changes are discarded and the disk is rebuilt from the folder), `ask` (dialog: update or keep) or `ignore` (keep the cached changes). Without a previous fingerprint the cache is kept.
+
+## Autorun of floppy images
+
+`storage.autorunFloppies` (default `true`): a `.st`/`.msa` image boots at once. With `false`, or when Shift is held while opening the image in Explorer (`stexec` passes `--no-autorun`), the EmuTOS desktop starts first and the image is inserted in A: once it is up (about 10 s), so you can browse it or run a program from it. Floppy images also start with the keyboard joystick on unless `input.joystick` says otherwise (many games are joystick-only).
