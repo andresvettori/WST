@@ -195,6 +195,11 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         if (elapsed < 0) elapsed = 0;
         std::uint64_t cpuCycles = static_cast<std::uint64_t>(elapsed) + pendingWait_;
         cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
+        if (isSte_) {
+            cpuCycles += blitDebt_; blitDebt_ = 0;
+            cpuCycles += blitter_.cpuTime(static_cast<unsigned>(elapsed));   // (the blit's own wait is not a 68000 access)
+            mfp_.setGPIPLine(3, !blitter_.busy());   // blitter done line: low while it runs
+        }
         setClock(clockBefore + static_cast<moira::i64>(cpuCycles));
         totalCycles_ += cpuCycles;
         mfp_.tick(cpuCycles);
@@ -231,6 +236,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         } else if (glueCycleAccumulator_ == kCyclesPerLine) {
             glueCycleAccumulator_ = 0;
             hblPending_ = true;
+            if (isSte_) blitDebt_ += blitter_.lineEnd();
             ++hblCount_;
             if (++glueLine_ >= kLinesPerFrame) {
                 glueLine_ = 0;

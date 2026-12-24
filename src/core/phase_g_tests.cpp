@@ -108,6 +108,39 @@ static int testBlitterSte(const char* rom) {
     return 0;
 }
 
+// Bus sharing: a 64-line x 4-word copy (512 accesses). HOG: BUSY clear at once; shared: BUSY
+// stays set while its turns run, and clears after the 68000 has made enough instructions.
+static void bigBlit(wst::StMachine& m, std::uint16_t ctrl) {
+    m.write16(0xFF8A20, 2);  m.write16(0xFF8A22, 2);
+    m.write16(0xFF8A28, 0xFFFF); m.write16(0xFF8A2A, 0xFFFF); m.write16(0xFF8A2C, 0xFFFF);
+    m.write16(0xFF8A2E, 2);  m.write16(0xFF8A30, 2);
+    m.write32(0xFF8A24, 0x10000); m.write32(0xFF8A32, 0x20000);
+    m.write16(0xFF8A36, 4);  m.write16(0xFF8A38, 64);
+    m.write16(0xFF8A3A, 0x0203);
+    m.write16(0xFF8A3C, ctrl);
+}
+
+static int testBlitterSharing(const char* rom) {
+    {
+        wst::StMachine m;
+        REQUIRE(m.loadRom(rom)); m.reset();
+        bigBlit(m, 0xC000);                                // BUSY + HOG
+        REQUIRE((m.read8(0xFF8A3C) & 0x80) == 0);
+    }
+    {
+        wst::StMachine m;
+        REQUIRE(m.loadRom(rom)); m.reset();
+        bigBlit(m, 0x8000);                                // BUSY, shared
+        REQUIRE((m.read8(0xFF8A3C) & 0x80) != 0);          // time still running
+        unsigned guard = 0;
+        while ((m.read8(0xFF8A3C) & 0x80) && guard++ < 100000) m.executeInstructions(10);
+        REQUIRE((m.read8(0xFF8A3C) & 0x80) == 0);
+        REQUIRE(guard > 0);
+        REQUIRE(m.read16(0xFF8A38) == 0);
+    }
+    return 0;
+}
+
 static int testSteDesktop(const char* rom) {
     wst::StMachine m;
     REQUIRE(m.loadRom(rom));
@@ -126,6 +159,7 @@ int main(int argc, char** argv) {
     if (int rc = testBlitter()) return rc;
     if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;
+    if (argc > 1) if (int rc = testBlitterSharing(argv[1])) return rc;
     if (argc > 1) if (int rc = testSteDesktop(argv[1])) return rc;
     std::puts("PASS phase G");
     return 0;

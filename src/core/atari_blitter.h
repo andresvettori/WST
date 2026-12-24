@@ -23,6 +23,13 @@ public:
     // Returns the CPU cycles to charge (0 unless a blit ran).
     unsigned write(std::uint32_t a, std::uint8_t v, BlitterBus& bus);
     unsigned write16(std::uint32_t a, std::uint16_t v, BlitterBus& bus);
+    // Bus sharing (shared mode: blitter and 68000 take turns, 64 accesses each; HOG: all at once).
+    bool busy() const { return left_ != 0; }
+    // After each 68000 instruction (its cycles; one bus access per 4): returns the cycles the
+    // blitter's next turn takes when the 68000's turn is over.
+    unsigned cpuTime(unsigned cycles);
+    // At each scan line's end: a 68000 that made no instruction for two lines (STOP) gives the bus back.
+    unsigned lineEnd();
 
 private:
     std::array<std::uint8_t, 0x40> regs_{};
@@ -36,6 +43,11 @@ private:
     }
     unsigned checkStart(int off, BlitterBus& bus);
     unsigned blit(BlitterBus& bus);
+    unsigned turn(bool hog);
+    void finish();
+    std::uint32_t left_ = 0;   // the blit's bus accesses whose time is still to come
+    int cpuLeft_ = 0;          // the 68000's accesses left in its turn
+    int idle_ = 0;             // line ends since the 68000's last instruction
 };
 
 } // namespace wst

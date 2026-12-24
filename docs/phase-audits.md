@@ -275,3 +275,18 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 | Video | SDL2 renderer on Direct3D 11 (`direct3d11` hint, falls back to SDL's default then software); the ST frame is rendered on the CPU by the Shifter model and uploaded as one texture per frame, scaling/presentation (vsync) on the GPU |
 | Audio | SDL2 on WASAPI, 48 kHz 16-bit stereo, 1024-sample buffer; the machine produces the mix in lock-step with emulated cycles; ~100 ms queue limit |
 | Not done | Emulation-speed-independent audio (the reference esp32ste synthesises from timestamped register events on a separate render side), adaptive pacing against the audio clock, GPU Shifter/blitter, a CI Release build |
+
+## Phase T — Blitter bus sharing
+
+- Reference: esp32ste `blitter.c` (MIT; semantics measured against Hatari). Reimplemented, not copied.
+- Done: a blit's data is still computed when BUSY is set, but its time is now charged in turns:
+  4 CPU cycles per blitter access; HOG mode all at once; shared mode 64 accesses per turn, BUSY
+  stays set between turns. The 68000's turn ends after 64 of its bus accesses (approximated as
+  one per 4 cycles of each instruction), or when it writes BUSY (TAS in TOS's VDI), which hands the
+  bus back at once. A Y count written while the time runs starts a new blit; clearing BUSY stops it.
+  A 68000 that runs no instruction for two line ends (STOP) gives the bus back. MFP GPIP 3 is low
+  while the blitter runs (STE only).
+- Test: `phase_g` `testBlitterSharing` (HOG clears at once; shared stays BUSY, then clears).
+- Differences from the reference: the 68000's accesses are estimated from instruction cycles
+  (reference counts real accesses via memory hooks); no per-blitter-line Timer B interplay.
+- Not checked with a real STE game (`--model ste`).

@@ -4,6 +4,8 @@ namespace wst {
 
 namespace {
 constexpr std::uint8_t kBusy = 0x80, kSmudge = 0x20, kFxsr = 0x80, kNfsr = 0x40;
+constexpr unsigned kAccessCycles = 4, kTurnAccesses = 64;
+constexpr std::uint8_t kHog = 0x40;
 
 std::uint16_t logicOp(int op, std::uint16_t s, std::uint16_t d) {
     switch (op) {
@@ -27,14 +29,42 @@ std::uint16_t logicOp(int op, std::uint16_t s, std::uint16_t d) {
 }
 } // namespace
 
-void AtariBlitter::reset() { regs_.fill(0); }
+void AtariBlitter::reset() { regs_.fill(0); left_ = 0; cpuLeft_ = 0; idle_ = 0; }
 
 std::uint8_t AtariBlitter::read(std::uint32_t a) const {
     if (a >= 0xFF8A3E) return 0xFF;
     return regs_[(a - 0xFF8A00) & 0x3F];
 }
 
+void AtariBlitter::finish() { left_ = 0; regs_[0x3C] &= ~kBusy; }
+
+// The blitter's turn on the bus: 64 accesses (all that are left in HOG mode), then the 68000's.
+unsigned AtariBlitter::turn(bool hog) {
+    const std::uint32_t n = (hog || left_ < kTurnAccesses) ? left_ : kTurnAccesses;
+    left_ -= n;
+    if (!left_) finish();
+    else { cpuLeft_ = kTurnAccesses; idle_ = 0; }
+    return n * kAccessCycles;
+}
+
+unsigned AtariBlitter::cpuTime(unsigned cycles) {
+    if (!left_) return 0;
+    idle_ = 0;
+    cpuLeft_ -= static_cast<int>(cycles / 4 ? cycles / 4 : 1);
+    return cpuLeft_ <= 0 ? turn(false) : 0;
+}
+
+unsigned AtariBlitter::lineEnd() { return (left_ && ++idle_ >= 2) ? turn(false) : 0; }
+
 unsigned AtariBlitter::checkStart(int off, BlitterBus& bus) {
+    if (off == 0x3C && left_) {
+        // Time of a shared blit still running: BUSY written (TAS) hands the bus back to the
+        // blitter; BUSY cleared stops it; a new Y count meanwhile is a new blit.
+        if ((regs_[0x3C] & kBusy) && reg16(0x38)) { left_ = 0; return blit(bus); }
+        if (regs_[0x3C] & kBusy) return turn(regs_[0x3C] & kHog);
+        finish();
+        return 0;
+    }
     if (off == 0x3C && (regs_[0x3C] & kBusy)) {
         if (reg16(0x38)) return blit(bus);
         regs_[0x3C] &= ~kBusy;
@@ -116,8 +146,10 @@ unsigned AtariBlitter::blit(BlitterBus& bus) {
     setRegAddr(0x24, src & 0xFFFFFE);
     setRegAddr(0x32, dst & 0xFFFFFE);
     setReg16(0x38, 0);
-    regs_[0x3C] = static_cast<std::uint8_t>((ctrl & ~15) & ~kBusy) | line;   // done: BUSY clear
-    return accesses * 4;
+    regs_[0x3C] = static_cast<std::uint8_t>((ctrl & ~15) | kBusy | line);   // BUSY until its time has passed
+    left_ = accesses;
+    if (!left_) { finish(); return 0; }
+    return turn(ctrl & kHog);
 }
 
 } // namespace wst

@@ -137,6 +137,7 @@ private:
     mutable bool vblPending_ = false;
     mutable std::uint64_t totalCycles_ = 0;
     mutable unsigned pendingWait_ = 0;
+    mutable unsigned blitDebt_ = 0;   // blitter turn time from line ends, charged at the next instruction
     std::array<std::uint64_t, 256> vectorCounts_{};
     mutable std::uint64_t hblCount_ = 0;
     mutable std::uint64_t vblCount_ = 0;
