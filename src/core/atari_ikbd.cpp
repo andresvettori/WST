@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <ctime>
+#include <cstdio>
+#include <cstdlib>
 
 namespace wst {
 
@@ -15,7 +17,7 @@ void AtariIkbd::reset() {
     paused_ = false;
     joyMode_ = 0x14;
     buttons_ = 0;
-    joy_[0] = joy_[1] = 0;
+    joy_[0] = joy_[1] = 0; joyRaw_[0] = joyRaw_[1] = 0; hostL_ = hostR_ = false;
     yInverted_ = false;
 }
 
@@ -58,6 +60,8 @@ void AtariIkbd::receive(std::uint8_t b) {
 }
 
 void AtariIkbd::dispatch() {
+    static const bool trace = std::getenv("WST_IKBD_TRACE") != nullptr;
+    if (trace) { std::fprintf(stderr, "IKBD cmd %02X", cmd_[0]); for (std::size_t i = 1; i < cmd_.size(); ++i) std::fprintf(stderr, " %02X", cmd_[i]); std::fputc(10, stderr); }
     switch (cmd_[0]) {
     case 0x80:                       // RESET (0x80 0x01)
         if (cmd_[1] == 0x01) { reset(); push(0xF1); }
@@ -144,7 +148,15 @@ void AtariIkbd::mouseAbsolute(int x, int y) {
 }
 
 void AtariIkbd::mouseButtons(bool left, bool right) {
-    const std::uint8_t b = (left ? 2 : 0) | (right ? 1 : 0);
+    hostL_ = left; hostR_ = right;
+    applyButtons();
+}
+
+// Mouse buttons seen by the mouse logic: the host's, with joystick 1's fire as the right button while the
+// mouse is on (the IKBD wires them together; Hatari's IKBD_DuplicateMouseFireButtons).
+void AtariIkbd::applyButtons() {
+    const bool mouseOn = mouseMode_ != MouseMode::Off;
+    const std::uint8_t b = (hostL_ ? 2 : 0) | ((hostR_ || (mouseOn && (joyRaw_[1] & 0x80))) ? 1 : 0);
     if (b == buttons_) return;
     const std::uint8_t changed = b ^ buttons_;
     buttons_ = b;
@@ -157,10 +169,20 @@ void AtariIkbd::mouseButtons(bool left, bool right) {
     if (report) sendAbsolute();
 }
 
+// Joystick 0 is not connected while the mouse is on; joystick 1's fire goes to the mouse's right button then.
 void AtariIkbd::joystick(unsigned port, std::uint8_t state) {
-    if (port > 1 || joy_[port] == state) return;
-    joy_[port] = state;
-    if (joyEnabled_ && joyMode_ == 0x14) { push(0xFE + port); push(state); }
+    if (port > 1) return;
+    joyRaw_[port] = state;
+    const bool mouseOn = mouseMode_ != MouseMode::Off;
+    for (unsigned p = 0; p < 2; ++p) {
+        std::uint8_t s = joyRaw_[p];
+        if (mouseOn && p == 0) s = 0;
+        if (mouseOn && p == 1) s &= ~0x80;
+        if (s == joy_[p]) continue;
+        joy_[p] = s;
+        if (joyEnabled_ && joyMode_ == 0x14) { push(0xFE + p); push(s); }
+    }
+    applyButtons();
 }
 
 } // namespace wst

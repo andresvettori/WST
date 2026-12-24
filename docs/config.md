@@ -56,3 +56,7 @@ In simple mode WST remembers a fingerprint of the folder (`overlays/<key>-pack.m
 
 `storage.autorunFloppies` (default `true`): a `.st`/`.msa` image boots at once. With `false`, or when Shift is held while opening the image in Explorer (`stexec` passes `--no-autorun`), the EmuTOS desktop starts first and the image is inserted in A: once it is up (about 10 s), so you can browse it or run a program from it. Floppy images also start with the keyboard joystick on unless `input.joystick` says otherwise (many games are joystick-only).
 A floppy image (.st/.msa) boots on a clean machine: the GEMDOS bridge (drive C: etc.) is not installed for it unless `storage.gemdos` is `true`. With the bridge present, boot sectors/AUTO programs did not run (desktop instead).
+
+## IKBD joystick wiring
+
+As on the real IKBD (and Hatari's): while the mouse is on (the default), joystick 0 is not connected and joystick 1's fire button is reported as the **right mouse button** (packet `0xF9`), not in the joystick packet. Games that wait for "fire" through their own IKBD handler (1943) depend on this. The keyboard joystick and gamepad drive joystick 1.

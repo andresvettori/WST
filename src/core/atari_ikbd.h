@@ -43,7 +43,10 @@ private:
     void sendAbsolute();
     std::uint8_t joyMode_ = 0x14;           // 0x14 events, 0x15 interrogation, 0x17 monitoring
     std::uint8_t buttons_ = 0;
-    std::uint8_t joy_[2] = {0, 0};
+    std::uint8_t joy_[2] = {0, 0};        // as the IKBD reports them
+    std::uint8_t joyRaw_[2] = {0, 0};     // as the host sets them
+    bool hostL_ = false, hostR_ = false;
+    void applyButtons();
     bool yInverted_ = false;
 
     void dispatch();
