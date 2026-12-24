@@ -290,3 +290,8 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 - Differences from the reference: the 68000's accesses are estimated from instruction cycles
   (reference counts real accesses via memory hooks); no per-blitter-line Timer B interplay.
 - Not checked with a real STE game (`--model ste`).
+
+## Phase U — Jagpad host mapping
+
+- Done: second gamepad → STE pad B (hot-plug aware); Jagpad keypad 0-9 * # on the keyboard (STE + keyboard joystick on). Register side was Phase R.
+- Not done: byte-access bus error at $FF9200 (Hatari does it); analog paddles stay digital; not verified with a real Jagpad game or a second physical pad.

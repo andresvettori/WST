@@ -332,10 +332,16 @@ int main(int argc, char** argv) {
         std::uint8_t padBits = 0;                        // physical gamepad, ORed with the keyboard joystick
         SDL_GameController* pad = nullptr;
         auto pushJoy = [&] { machine.ikbd().joystick(1, std::uint8_t(joyState | padBits)); };
+        SDL_GameController* pad2 = nullptr;              // second gamepad: STE pad B
+        std::uint32_t kpad = 0;                          // Jagpad keypad keys held on the keyboard (STE, while the keyboard joystick is on)
         auto openPad = [&] {
-            if (pad) return;
-            for (int i = 0; i < SDL_NumJoysticks(); ++i)
-                if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i))) { std::fprintf(stderr, "Gamepad: %s\n", SDL_GameControllerName(pad)); break; }
+            for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+                if (!SDL_IsGameController(i) || (pad && pad2)) continue;
+                SDL_GameController* c = SDL_GameControllerOpen(i);
+                if (!c || c == pad || c == pad2) continue;
+                (pad ? pad2 : pad) = c;
+                std::fprintf(stderr, "Gamepad %s: %s\n", pad2 == c ? "2 (pad B)" : "1", SDL_GameControllerName(c));
+            }
         };
         openPad();
         wst::PointerSync pointer;
@@ -388,7 +394,8 @@ int main(int argc, char** argv) {
                 case SDL_QUIT: running = false; break;
                 case SDL_CONTROLLERDEVICEADDED: openPad(); break;
                 case SDL_CONTROLLERDEVICEREMOVED:
-                    if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) { SDL_GameControllerClose(pad); pad = nullptr; padBits = 0; pushJoy(); openPad(); }
+                    if (pad2 && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad2))) { SDL_GameControllerClose(pad2); pad2 = nullptr; }
+                    else if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) { SDL_GameControllerClose(pad); pad = pad2; pad2 = nullptr; padBits = 0; pushJoy(); }
                     break;
                 case SDL_KEYDOWN: case SDL_KEYUP: {
                     const bool down = e.type == SDL_KEYDOWN;
@@ -399,7 +406,7 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F8 && !e.key.repeat) {
-                        kbJoy = !kbJoy; joyState = 0; pushJoy(); capture(captured);
+                        kbJoy = !kbJoy; joyState = 0; kpad = 0; pushJoy(); capture(captured);
                         break;
                     }
                     if (kbJoy) {
@@ -410,6 +417,21 @@ int main(int argc, char** argv) {
                         case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: case SDL_SCANCODE_SPACE: bit = 0x80; break; default: break;
                         }
                         if (bit) { joyState = down ? (joyState | bit) : (joyState & ~bit); pushJoy(); break; }
+                    }
+                    if (kbJoy && wantSte) {   // Jagpad keypad on the keyboard: digit row (and numpad), - = *, = = #
+                        std::uint32_t k = 0;
+                        using P = wst::AtariStePads;
+                        switch (e.key.keysym.scancode) {
+                        case SDL_SCANCODE_1: case SDL_SCANCODE_KP_1: k = P::Key1; break; case SDL_SCANCODE_2: case SDL_SCANCODE_KP_2: k = P::Key2; break;
+                        case SDL_SCANCODE_3: case SDL_SCANCODE_KP_3: k = P::Key3; break; case SDL_SCANCODE_4: case SDL_SCANCODE_KP_4: k = P::Key4; break;
+                        case SDL_SCANCODE_5: case SDL_SCANCODE_KP_5: k = P::Key5; break; case SDL_SCANCODE_6: case SDL_SCANCODE_KP_6: k = P::Key6; break;
+                        case SDL_SCANCODE_7: case SDL_SCANCODE_KP_7: k = P::Key7; break; case SDL_SCANCODE_8: case SDL_SCANCODE_KP_8: k = P::Key8; break;
+                        case SDL_SCANCODE_9: case SDL_SCANCODE_KP_9: k = P::Key9; break; case SDL_SCANCODE_0: case SDL_SCANCODE_KP_0: k = P::Key0; break;
+                        case SDL_SCANCODE_MINUS: case SDL_SCANCODE_KP_MULTIPLY: k = P::KeyStar; break;
+                        case SDL_SCANCODE_EQUALS: case SDL_SCANCODE_KP_DIVIDE: k = P::KeyHash; break;
+                        default: break;
+                        }
+                        if (k) { kpad = down ? (kpad | k) : (kpad & ~k); break; }
                     }
                     if (e.key.repeat) break;
                     if (const std::uint8_t st = toStScancode(e.key.keysym.scancode)) machine.ikbd().keyEvent(st, down);
@@ -454,7 +476,7 @@ int main(int argc, char** argv) {
                 if (b != padBits) { padBits = b; pushJoy(); }
             }
             {   // STE pad A (joypad / Jagpad ports, STE model only): the gamepad plus the keyboard joystick
-                std::uint32_t pb = (joyState & 0x80) ? wst::AtariStePads::A : 0;
+                std::uint32_t pb = ((joyState & 0x80) ? wst::AtariStePads::A : 0) | kpad;
                 if (pad) {
                     auto btn = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad, b) != 0; };
                     if (btn(SDL_CONTROLLER_BUTTON_A)) pb |= wst::AtariStePads::A;
@@ -466,6 +488,23 @@ int main(int argc, char** argv) {
                     if (btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) pb |= wst::AtariStePads::KeyHash;
                 }
                 machine.stePads().set(0, std::uint8_t((joyState | padBits) & 0x0F), pb);
+                if (pad2) {   // second gamepad: STE pad B (same layout as pad A)
+                    auto btn = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad2, b) != 0; };
+                    const int ax = SDL_GameControllerGetAxis(pad2, SDL_CONTROLLER_AXIS_LEFTX), ay = SDL_GameControllerGetAxis(pad2, SDL_CONTROLLER_AXIS_LEFTY);
+                    std::uint8_t d = 0; std::uint32_t qb = 0;
+                    if (btn(SDL_CONTROLLER_BUTTON_DPAD_UP) || ay < -12000) d |= 1;
+                    if (btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || ay > 12000) d |= 2;
+                    if (btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || ax < -12000) d |= 4;
+                    if (btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || ax > 12000) d |= 8;
+                    if (btn(SDL_CONTROLLER_BUTTON_A)) qb |= wst::AtariStePads::A;
+                    if (btn(SDL_CONTROLLER_BUTTON_B)) qb |= wst::AtariStePads::B;
+                    if (btn(SDL_CONTROLLER_BUTTON_X)) qb |= wst::AtariStePads::C;
+                    if (btn(SDL_CONTROLLER_BUTTON_Y) || btn(SDL_CONTROLLER_BUTTON_BACK)) qb |= wst::AtariStePads::Option;
+                    if (btn(SDL_CONTROLLER_BUTTON_START)) qb |= wst::AtariStePads::Pause;
+                    if (btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) qb |= wst::AtariStePads::KeyStar;
+                    if (btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) qb |= wst::AtariStePads::KeyHash;
+                    machine.stePads().set(1, d, qb);
+                }
             }
             if (mdx || mdy) machine.ikbd().mouseMove(mdx, mdy);
 

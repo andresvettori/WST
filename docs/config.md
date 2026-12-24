@@ -60,3 +60,7 @@ A floppy image (.st/.msa) boots on a clean machine: the GEMDOS bridge (drive C: 
 ## IKBD joystick wiring
 
 As on the real IKBD (and Hatari's): while the mouse is on (the default), joystick 0 is not connected and joystick 1's fire button is reported as the **right mouse button** (packet `0xF9`), not in the joystick packet. Games that wait for "fire" through their own IKBD handler (1943) depend on this. The keyboard joystick and gamepad drive joystick 1.
+
+## Jagpad / STE pads on the host
+
+With `machine.model: "ste"`: gamepad 1 is pad A and gamepad 2 (if connected, hot-plug) is pad B; both: D-pad/left stick = directions, A/B/X = A/B/C, Y or Back = Option, Start = Pause, shoulders = `*` and `#`. With the keyboard joystick on (F8), the digit row or numpad gives the keypad `0`-`9`, `-` or numpad `*` = `*`, `=` or numpad `/` = `#` (pad A). Paddles are digital (centre/extremes).
