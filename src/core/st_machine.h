@@ -153,6 +153,7 @@ private:
     mutable unsigned lineDeStart_ = 56, lineDeStop_ = 376;
     mutable bool rightOpenPending_ = false;
     mutable bool blankThis_ = false;   // this line shows nothing and does not advance the video counter (hi-res pulse 50..10 cycles before the previous line end)
+    mutable bool hiLeftOpenNext_ = false, hiLeftOpenThis_ = false;   // right border opened by high resolution -> next line opens its left border
     mutable std::vector<std::pair<unsigned, std::uint8_t>> lineRes_;   // $FF8260 writes of the current line (cycle, value)
     mutable std::uint8_t resAtLineStart_ = 0;
     mutable unsigned lineLen_ = 512;                // 512 (50 Hz) or 508 (60 Hz): latched at cycle 56
@@ -164,6 +165,7 @@ private:
     bool lineLatched60() const;
     bool detectLeftOpenByRes() const;
     bool blankNextLine() const;
+    bool rightOpenByHi() const;
     unsigned stopMiddleCycle() const;
     bool is60At(unsigned cycle) const;
     bool detectLeftOpen() const;

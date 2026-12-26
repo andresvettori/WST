@@ -373,6 +373,8 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
                 if (wideLeftAtLineStart_ && lineDeStart_ != 4) lineDeStart_ -= shifter_.resolution() == AtariShifter::Low ? 16 : 8;
                 const unsigned stop = stopMiddleCycle();           // a switch to high resolution while the display is on stops it there
                 if (stop && stop < lineDeStop_) lineDeStop_ = stop;
+                if (hiLeftOpenThis_) lineDeStart_ = 4;             // Hatari: the line after a right border opened by high resolution starts at 4
+                if (!stop && rightOpenByHi()) { lineDeStop_ = 508; hiLeftOpenNext_ = true; }   // Hatari RIGHT_OFF_FULL: high resolution after cycle 164 removes the right border (226 bytes)
             }
             if (blankThis_) lineDeStart_ = lineDeStop_ = 56;
             timerBPending_ = true; timerBAt_ = lineDeStop_ + kTimerBDelay;
@@ -393,6 +395,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             rightOpenPending_ = timerBPending_ = false;
             lineSync_.clear(); syncAtLineStart_ = shifter_.syncReg();
             blankThis_ = blankNextLine();
+            hiLeftOpenThis_ = hiLeftOpenNext_; hiLeftOpenNext_ = false;
             lineRes_.clear(); resAtLineStart_ = shifter_.modeReg();
             wideLeftAtLineStart_ = wideLeftNext_;
             lineLen_ = 512;
@@ -442,6 +445,13 @@ bool StMachine::blankNextLine() const {
         if (e.second != 2) continue;
         return e.first >= lineLen_ - 50 && e.first <= lineLen_ - 10;
     }
+    return false;
+}
+
+// Hatari: the first switch to high resolution between cycle 165 and the display end removes the right border and the next line gets the left one.
+bool StMachine::rightOpenByHi() const {
+    for (const auto& e : lineRes_)
+        if (e.second == 2 && e.first > 164 && e.first <= 376) return true;
     return false;
 }
 
