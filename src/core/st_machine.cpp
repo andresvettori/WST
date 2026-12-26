@@ -184,12 +184,80 @@ void StMachine::updateIpl() {
     else setIPL(0);
 }
 
+namespace {
+// 68000 "pairing" (Hatari M68000_AddCyclesWithPairing): an instruction ending in an odd 2-cycle internal step followed
+// by one starting with such a step share one bus slot, so the pair costs 4 less than the sum of the rounded costs.
+enum Fam { F_OTHER, F_EXG, F_DBCC, F_MOVE, F_MOVEA, F_CMPA, F_CMP, F_BCC, F_BTST, F_MULU, F_MULS, F_DIVU, F_DIVS,
+           F_JSR, F_ADD, F_SUB, F_ABCD, F_SBCD, F_SHIFT, F_LEA, F_JMP, F_OR, F_AND, F_EOR, F_NOT, F_CLR, F_NEG,
+           F_ADDX, F_SUBX, F_COUNT };
+
+Fam opFamily(unsigned op) {
+    switch (op >> 12) {
+    case 0x0: return ((op & 0xF1C0) == 0x0100 || (op & 0xFFC0) == 0x0800) ? F_BTST : F_OTHER;
+    case 0x1: case 0x2: case 0x3: return ((op >> 6) & 7) == 1 ? F_MOVEA : F_MOVE;
+    case 0x4:
+        if ((op & 0xF1C0) == 0x41C0) return F_LEA;
+        if ((op & 0xFFC0) == 0x4EC0) return F_JMP;
+        if ((op & 0xFFC0) == 0x4E80) return F_JSR;
+        if ((op & 0xC0) != 0xC0) {
+            if ((op & 0xFF00) == 0x4200) return F_CLR;
+            if ((op & 0xFF00) == 0x4400) return F_NEG;
+            if ((op & 0xFF00) == 0x4600) return F_NOT;
+        }
+        return F_OTHER;
+    case 0x5: return (op & 0xF0F8) == 0x50C8 ? F_DBCC : F_OTHER;
+    case 0x6: return ((op >> 8) & 15) >= 2 ? F_BCC : F_OTHER;
+    case 0x8:
+        if ((op & 0xF1C0) == 0x80C0) return F_DIVU;
+        if ((op & 0xF1C0) == 0x81C0) return F_DIVS;
+        if ((op & 0xF1F0) == 0x8100) return F_SBCD;
+        return F_OR;
+    case 0x9: case 0xD: {
+        const bool sub = (op >> 12) == 9;
+        const unsigned opm = (op >> 6) & 7;
+        if (opm == 3 || opm == 7) return F_OTHER;                       // SUBA/ADDA
+        if (opm >= 4 && (op & 0x30) == 0) return sub ? F_SUBX : F_ADDX;
+        return sub ? F_SUB : F_ADD;
+    }
+    case 0xB: {
+        const unsigned opm = (op >> 6) & 7;
+        if (opm == 3 || opm == 7) return F_CMPA;
+        return opm < 3 ? F_CMP : F_EOR;
+    }
+    case 0xC:
+        if ((op & 0xF1C0) == 0xC0C0) return F_MULU;
+        if ((op & 0xF1C0) == 0xC1C0) return F_MULS;
+        if ((op & 0xF1F8) == 0xC140 || (op & 0xF1F8) == 0xC148 || (op & 0xF1F8) == 0xC188) return F_EXG;
+        if ((op & 0xF1F0) == 0xC100) return F_ABCD;
+        return F_AND;
+    case 0xE: return F_SHIFT;
+    default: return F_OTHER;
+    }
+}
+
+struct PairTable {
+    bool t[F_COUNT][F_COUNT] = {};
+    PairTable() {
+        auto set = [&](Fam a, std::initializer_list<Fam> bs) { for (Fam b : bs) t[a][b] = true; };
+        set(F_EXG, {F_DBCC, F_MOVE, F_MOVEA});
+        set(F_CMPA, {F_BCC}); set(F_CMP, {F_BCC}); set(F_BTST, {F_BCC});
+        set(F_MULU, {F_MOVEA, F_MOVE, F_DIVU, F_DIVS, F_JSR}); set(F_MULS, {F_MOVEA, F_MOVE, F_DIVU, F_DIVS, F_JSR});
+        set(F_ADD, {F_MOVE}); set(F_SUB, {F_MOVE});
+        set(F_ABCD, {F_DBCC}); set(F_SBCD, {F_DBCC});
+        set(F_SHIFT, {F_DBCC, F_MOVE, F_MOVEA, F_LEA, F_JMP, F_ADD, F_SUB, F_OR, F_AND, F_EOR, F_NOT, F_CLR, F_NEG,
+                      F_ADDX, F_SUBX, F_ABCD, F_SBCD});
+    }
+};
+const PairTable kPair;
+}  // namespace
+
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
         if (pcHook_ && ((getPC() & 0xFFFFFF) - hookLo_) < hookLen_ && pcHook_(*this)) continue;   // host-handled instruction
         const auto clockBefore = getClock();
         pendingWait_ = 0;
+        const Fam curFam = opFamily(getIRD());
         execute();
         // ST bus cycles are 4-cycle aligned: every instruction costs a multiple of 4.
         auto elapsed = getClock() - clockBefore;
@@ -198,6 +266,13 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         {   // diagnostics: WST_CPU_SCALE=0.9 runs the 68000 that much faster (to test timing hypotheses)
             static const double scale = std::getenv("WST_CPU_SCALE") ? std::atof(std::getenv("WST_CPU_SCALE")) : 1.0;
             if (scale != 1.0) cpuCycles = static_cast<std::uint64_t>(double(cpuCycles) * scale);
+        }
+        {   // pairing (see kPair): the odd 2-cycle tail of the previous instruction is shared with this one
+            const long long raw = static_cast<long long>(cpuCycles - pendingWait_);
+            const bool pair = kPair.t[lastPairFam_][curFam] && (lastPairCycles_ & 3) == 2 && (raw & 3) == 2;
+            lastPairFam_ = curFam; lastPairCycles_ = raw;
+            static const bool noPair = std::getenv("WST_NOPAIR") != nullptr;   // diagnostics
+            if (pair && !noPair) cpuCycles -= 2;
         }
         cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
         if (isSte_) {

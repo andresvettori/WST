@@ -138,6 +138,8 @@ private:
     mutable std::uint64_t totalCycles_ = 0;
     mutable unsigned pendingWait_ = 0;
     mutable unsigned blitDebt_ = 0;   // blitter turn time from line ends, charged at the next instruction
+    int lastPairFam_ = 0;             // 68000 pairing: family and raw cycles of the previous instruction
+    long long lastPairCycles_ = 0;
     std::array<std::uint64_t, 256> vectorCounts_{};
     mutable std::uint64_t hblCount_ = 0;
     mutable std::uint64_t vblCount_ = 0;

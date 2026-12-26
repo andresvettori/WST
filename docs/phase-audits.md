@@ -309,3 +309,14 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 - Not the blitter model: blits per frame are identical with `WST_BLIT_INSTANT=1` (137 HOG blits/frame, ~6400 accesses = 16% of a frame), but with instant blits the glitches vanish too, i.e. the game is simply near its frame budget.
 - CPU speed: `WST_CPU_SCALE=0.95` leaves 2 glitches in 60 frames, `0.9` none. Our 68000 rounds every instruction up to 4 cycles separately; the real ST pairs a trailing 2-cycle internal step with the next instruction's leading one (esp32ste `M68K_BUS_SLOTS` pairing, `slot_gaps()`: cmp.l+bne 16 not 20). Moira has no such per-opcode info, so we run slower than a real STE on loops.
 - Open: implement slot pairing (needs per-opcode "ends with 2-cycle internal step" / "starts with one" classification, or per-bus-access alignment through Moira's `sync()`).
+
+### Phase V (cont.) — 68000 pairing (Hatari reference)
+
+- Implemented Hatari's `M68000_AddCyclesWithPairing` rule in `StMachine::executeInstructions`: if the previous
+  instruction's raw cycles are 4n+2, the current one's are 4n+2 and the (previous, current) opcode families are in Hatari's
+  `PairingArray` (EXG→DBcc/MOVE/MOVEA, CMP/CMPA/BTST→Bcc, MULU/MULS→MOVE.., ADD/SUB→MOVE, ABCD/SBCD→DBcc, shifts→...),
+  2 cycles are subtracted. Families are decoded from the opcode in Moira's IRD before `execute()`. Reimplemented from the
+  rule description only (Hatari is GPL); ASE source was not available on disk. `WST_NOPAIR=1` disables it (diagnostic).
+- Effect is tiny (EmuTOS boot: +4 cycles over 4 frames, golden test updated to 641028 / PC $FC29C0).
+- FASTER flicker is **not** fixed by pairing: car-pixel glitch frames stay ~4 per 60 (same with `WST_NOPAIR`), while
+  `WST_CPU_SCALE=0.9` still removes them. So the 5–10 % deficit has another source (not rounding/pairing); open.
