@@ -3,7 +3,9 @@
 #include "png_writer.h"
 #include "host_floppy.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <map>
 #include <cstdlib>
 #include <string>
 #include <filesystem>
@@ -27,16 +29,23 @@ int main(int argc, char** argv) {
     const std::uint64_t frames = std::strtoull(argv[2], nullptr, 10);
     unsigned kf = 0, kc = 0; if (const char* k = std::getenv("WST_KEY")) { kc = unsigned(std::strtoul(k, nullptr, 16)); kf = 1000; }
     unsigned jp = 1, jf = 0; if (const char* j = std::getenv("WST_JOY")) { jp = unsigned(std::atoi(j)); jf = 1000; }   // WST_JOY=<port>: fire held from frame 1000
-    unsigned dmaFrames = 0; std::uint64_t lastVbl = 0;
-    while (m.vblCount() < frames) { if (m.vblCount() != lastVbl) { lastVbl = m.vblCount(); if (m.steAudio().playing()) ++dmaFrames; } if (kf && m.vblCount() == kf) { m.ikbd().keyEvent(std::uint8_t(kc), true); kf = 1010; kc |= 0x1000; } else if (kf && kf == 1010 && m.vblCount() == kf) { m.ikbd().keyEvent(std::uint8_t(kc), false); kf = 0; } if (jf && m.vblCount() == jf) { m.ikbd().joystick(jp, 0x80); jf = 0; } m.executeInstructions(1000); }
+    if (const char* sp = std::getenv("WST_BREAKROM")) {   // run (single steps) from frame N until the PC enters the ROM start $E00000-$E00200; print the last PCs
+        const std::uint64_t from = std::strtoull(sp, nullptr, 10); std::uint32_t ring[64] = {}; unsigned ri = 0;
+        while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 63] = pc; if (m.vblCount() >= from && pc >= 0xE00000 && pc < 0xE00200 && pc != 0xE00074 && pc != 0xE000B2) { std::printf("ROM entry at frame %llu; last PCs:", (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 64; ++i) std::printf(" %06X", ring[(ri + i) & 63]); std::printf("\n"); break; } m.executeInstructions(1); }
+    }
+    unsigned dmaFrames = 0; std::uint64_t lastVbl = 0; std::map<std::uint32_t, unsigned> pcHist; const bool wantHist = std::getenv("WST_PCHIST") != nullptr; const std::uint64_t histFrom = wantHist ? std::strtoull(std::getenv("WST_PCHIST"), nullptr, 10) : 0;
+    while (m.vblCount() < frames) { if (m.vblCount() != lastVbl) { lastVbl = m.vblCount(); if (m.steAudio().playing()) ++dmaFrames; } if (kf && m.vblCount() == kf) { m.ikbd().keyEvent(std::uint8_t(kc), true); kf = 1010; kc |= 0x1000; } else if (kf && kf == 1010 && m.vblCount() == kf) { m.ikbd().keyEvent(std::uint8_t(kc), false); kf = 0; } if (jf && m.vblCount() == jf) { m.ikbd().joystick(jp, 0x80); jf = 0; } m.executeInstructions(1000); if (wantHist && m.vblCount() >= histFrom) ++pcHist[m.getPC() & 0xFFFFFE]; }
     if (std::getenv("WST_DASM")) {
         std::uint32_t pc = std::getenv("WST_DASM")[0] == 0x31 ? m.getPC0() : std::strtoul(std::getenv("WST_DASM"), nullptr, 16);
         for (int i = 0; i < 12; ++i) { int len = 0; std::string s = m.disassemble("%p: %i", pc, &len); std::printf("%s\n", s.c_str()); pc += len ? len : 2; }
     }
     if (std::getenv("WST_DBG")) { std::printf("4BA=%u v69=%llu v28=%llu v26=%llu v70=%llu SR=%04X ipl-mfp=%d\n", m.read32(0x4BA), (unsigned long long)m.vectorCount(69), (unsigned long long)m.vectorCount(28), (unsigned long long)m.vectorCount(26), (unsigned long long)m.vectorCount(70), m.getSR(), (int)m.mfpInterruptPending()); for (int v=0; v<256; ++v) if (m.vectorCount(v)) std::printf(" vec%d=%llu", v, (unsigned long long)m.vectorCount(v)); std::puts(""); }
+    if (std::getenv("WST_STACK")) { const std::uint32_t sp = m.getSP(); std::printf("SP=%06X:", sp); for (int i = 0; i < 24; ++i) std::printf(" %08X", m.read32(sp + 4 * i)); std::printf("\n"); }
+    if (std::getenv("WST_MFP")) std::printf("GPIP=%02X DDR=%02X AER=%02X IERA=%02X IERB=%02X IMRA=%02X\n", m.read8(0xFFFA01), m.read8(0xFFFA05), m.read8(0xFFFA03), m.read8(0xFFFA07), m.read8(0xFFFA09), m.read8(0xFFFA13));
     if (std::getenv("WST_VID")) { std::printf("pal:"); for (int i = 0; i < 16; ++i) std::printf(" %03X", m.read16(0xFF8240 + 2 * i)); std::printf("\nbase=%02X%02X%02X res=%02X\n", m.read8(0xFF8201), m.read8(0xFF8203), m.read8(0xFF820D), m.read8(0xFF8260)); std::uint32_t b = (std::uint32_t(m.read8(0xFF8201)) << 16) | (std::uint32_t(m.read8(0xFF8203)) << 8) | m.read8(0xFF820D); unsigned nz = 0; for (std::uint32_t a = b; a < b + 32000; ++a) nz += m.read8(a) != 0; std::printf("screen nonzero bytes=%u  820A=%02X 820F=%02X 8265=%02X cnt=%02X%02X%02X\n", nz, m.read8(0xFF820A), m.read8(0xFF820F), m.read8(0xFF8265), m.read8(0xFF8205), m.read8(0xFF8207), m.read8(0xFF8209)); }
     if (const char* pk = std::getenv("WST_PEEK")) std::printf("peek[%s]=%08X\n", pk, m.read32(std::strtoul(pk, nullptr, 16)));
     if (const char* fd = std::getenv("WST_FIND")) { const std::uint32_t v = std::uint32_t(std::strtoul(fd, nullptr, 16)); for (std::uint32_t a = 0x400; a < 0x70000; a += 2) if (m.read32(a) == v) std::printf("find %06X\n", a); }
+    { std::vector<std::pair<unsigned, std::uint32_t>> v; for (auto& kv : pcHist) v.push_back({kv.second, kv.first}); std::sort(v.rbegin(), v.rend()); for (std::size_t i = 0; i < v.size() && i < 12; ++i) std::printf("pc %06X x%u\n", v[i].second, v[i].first); }
     const auto& fb = m.framebuffer();
     std::printf("dmaplay_frames=%u\n", dmaFrames);
     std::printf("frame=%llu %ux%u res=%d pc=%06X\n", (unsigned long long)fb.frameNumber, fb.width, fb.height,

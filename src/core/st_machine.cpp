@@ -207,7 +207,15 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         dmaFdc_.tick(cpuCycles);
         ym2149_.tick(cpuCycles);
         mfp_.setGPIPLine(5, !dmaFdc_.irq());   // FDC/HDC INTRQ is active-low on GPIP5
-        if (steAudio_.tick(cpuCycles, ram_.data(), ram_.size()) && isSte_) mfp_.timerEvent(0);   // DMA frame end -> Timer A input
+        const bool frameEnded = steAudio_.tick(cpuCycles, ram_.data(), ram_.size());
+        if (frameEnded && isSte_) mfp_.timerEvent(0);   // DMA frame end -> Timer A input
+        if (isSte_) {
+            // STE: GPIP 7 = monochrome-detect (1 = colour) XOR "DMA sound playing"; EmuTOS/TOS undo the XOR when they
+            // read the monitor. In repeat mode the line pulses back at each frame's end (as Timer A's input does).
+            const bool play = steAudio_.playing();
+            if (frameEnded && play) mfp_.setGPIPLine(7, true);
+            mfp_.setGPIPLine(7, !play);
+        }
         mfp_.setGPIPLine(4, !acia_.irq());   // ACIA /IRQ is active-low on GPIP4
         advanceGlueCycles(cpuCycles);
         updateIpl();

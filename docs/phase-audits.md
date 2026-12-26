@@ -295,3 +295,10 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 
 - Done: second gamepad → STE pad B (hot-plug aware); Jagpad keypad 0-9 * # on the keyboard (STE + keyboard joystick on). Register side was Phase R.
 - Not done: byte-access bus error at $FF9200 (Hatari does it); analog paddles stay digital; not verified with a real Jagpad game or a second physical pad.
+
+## Phase V — STE GPIP 7 and DMA sound with real games
+
+- Bug found with FASTER (Silly Venture 2024, STE only): once DMA sound played, EmuTOS's VBL monitor check (which undoes the STE's "GPIP 7 = monitor XOR DMA playing" by negating the read) saw a mono monitor and jumped to `swv_vec` → the machine restarted. We never inverted GPIP 7.
+- Fix: STE `GPIP 7 = colour XOR (DMA playing)`, with a pulse back at each repeat-mode frame end (esp32ste's `st_update_gpip7`, Hatari's behaviour). FASTER now runs (1405 frames of DMA playback in 2500).
+- Open: `PAC_STE.PRG` (STE, Mega STE/Falcon probes, needs ≥2 MB) stays black: its VBL handler's frame counter advances only once per ~20 frames; cause not found yet (Timer A/B interrupt load or timing?).
+- Debug aids: `WST_FDC_TRACE`, `WST_IKBD_TRACE`, frame_dump `WST_BREAKROM/PCHIST/STACK/MFP/VID/PEEK/FIND/DASM`.

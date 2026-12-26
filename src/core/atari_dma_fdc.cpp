@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "atari_dma_fdc.h"
 
 #include <algorithm>
@@ -172,6 +174,7 @@ bool AtariDmaFdc::flushDisk(unsigned drive) {
 }
 
 std::uint8_t AtariDmaFdc::readStatus() {
+    if (std::getenv("WST_FDC_TRACE")) std::fprintf(stderr, "FDC status read st=%02X irq=%d\n", status_, int(intrq_));
     intrq_ = false;                                       // reading status clears INTRQ
     std::uint8_t s = status_ & ~(kNotReady | 0x40);
     if (drive_ >= 0 && disks_[drive_].writeProtected && (typeI_ || (command_ & 0xE0) == 0xA0)) s |= 0x40;
@@ -206,6 +209,8 @@ std::uint8_t AtariDmaFdc::read(std::uint32_t a) {
 }
 
 void AtariDmaFdc::write(std::uint32_t a, std::uint8_t v) {
+    static const bool trace2 = std::getenv("WST_FDC_TRACE") != nullptr;
+    if (trace2 && a >= 0xFF8605 && a <= 0xFF8607) std::fprintf(stderr, "FDCW %06X=%02X mode=%04X\n", unsigned(a), v, mode_);
     switch (a) {
     case 0xFF8605:
         if (mode_ & 0x10) { sectorCount_ = v; return; }            // sector count register
@@ -232,6 +237,8 @@ void AtariDmaFdc::write(std::uint32_t a, std::uint8_t v) {
 }
 
 void AtariDmaFdc::writeCommand(std::uint8_t cmd) {
+    static const bool trace = std::getenv("WST_FDC_TRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "FDC t=%llu cmd %02X trk=%u sec=%u data=%u side=%d drv=%d dma=%06X cnt=%u\n", (unsigned long long)(cycles_ / 8000), cmd, track_, sector_, data_, side_, drive_, unsigned(dmaAddress_), sectorCount_);
     if ((cmd & 0xF0) == 0xD0) {                                    // force interrupt
         const bool wasBusy = (status_ & kBusy) != 0;
         op_ = Op::None;
@@ -352,6 +359,7 @@ void AtariDmaFdc::finishWrite() {
 }
 
 void AtariDmaFdc::complete() {
+    if (std::getenv("WST_FDC_TRACE")) std::fprintf(stderr, "FDC complete op=%d\n", int(op_));
     const Op op = op_;
     op_ = Op::None;
     switch (op) {
