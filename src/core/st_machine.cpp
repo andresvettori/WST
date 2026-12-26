@@ -179,6 +179,17 @@ bool StMachine::deActive() const {
            glueCycleAccumulator_ >= kDeStartCycle && glueCycleAccumulator_ < kDeEndCycle;
 }
 
+// The line has a display at all (the shifter works out from the cycle where the video counter is).
+bool StMachine::lineHasDisplay() const { return glueLine_ >= firstDeLine() && glueLine_ <= lastDeLine(); }
+
+// Where the display of the current line starts as far as the writes so far tell (the counter a CPU read sees moves from there).
+unsigned StMachine::estDeStart() const {
+    if (detectLeftOpen() || detectLeftOpenByRes()) return 4;
+    unsigned s = is60At(52) ? 52 : 56;
+    if (wideLeftAtLineStart_) s -= shifter_.resolution() == AtariShifter::Low ? 16 : 8;
+    return s;
+}
+
 void StMachine::updateIpl() {
     if (mfp_.interruptPending()) setIPL(6);
     else if (vblPending_) setIPL(4);
@@ -326,42 +337,62 @@ bool StMachine::detectLeftOpen() const {
 }
 
 void StMachine::renderDisplayLine() {
+    static const unsigned long long dbgFrom = std::getenv("WST_DEDBG") ? std::strtoull(std::getenv("WST_DEDBG"), nullptr, 10) : 0;
+    if (std::getenv("WST_DEDBG") && vblCount_ >= dbgFrom && vblCount_ < dbgFrom + 1) { std::fprintf(stderr, "DE line %u start %u stop %u res0=%u sync0=%u ev:", glueLine_, lineDeStart_, lineDeStop_, (unsigned)resAtLineStart_, (unsigned)syncAtLineStart_); for (auto& e : lineSync_) std::fprintf(stderr, " S%u=%u", e.first, (unsigned)e.second); for (auto& e : lineRes_) std::fprintf(stderr, " R%u=%u", e.first, (unsigned)e.second); std::fprintf(stderr, "\n"); }
     shifter_.renderLine(ram_.data(), ram_.size(), glueLine_ - firstDeLine(), lineDeStart_, lineDeStop_);
-    mfp_.setTimerInput(1, false);
-    mfp_.timerEvent(1);  // Timer B event count: end of each displayed line
 }
 
 void StMachine::advanceGlueCycles(std::uint64_t cycles) {
-    // Walk the line in segments so DE edges and line starts land on exact cycles.
+    // Walk the line in segments so every GLUE event lands on its exact cycle: line length latch (56), DE start (56), the DE window
+    // decision (376), the end of a line whose right border is open, Timer B's input (display stop + 24), and the line end (512 / 508).
     while (cycles > 0) {
         const bool inDeLine = glueLine_ >= firstDeLine() && glueLine_ <= lastDeLine();
-        std::uint64_t next = kCyclesPerLine;
+        const std::uint64_t acc = glueCycleAccumulator_;
+        std::uint64_t next = lineLen_;
+        auto consider = [&](std::uint64_t c) { if (c > acc && c < next) next = c; };
+        consider(kDeStartCycle);                                   // latch of the line length; DE start of a normal line
         if (inDeLine) {
-            if (glueCycleAccumulator_ < kDeStartCycle) next = kDeStartCycle;
-            else if (glueCycleAccumulator_ < kDeEndCycle) next = kDeEndCycle;
-            else if (rightOpenPending_ && glueCycleAccumulator_ < lineDeStop_) next = lineDeStop_;
+            consider(kDeEndCycle);
+            if (rightOpenPending_) consider(lineDeStop_);
+            if (timerBPending_) consider(timerBAt_);
         }
-        const std::uint64_t step = std::min<std::uint64_t>(cycles, next - glueCycleAccumulator_);
+        const std::uint64_t step = std::min<std::uint64_t>(cycles, next - acc);
         glueCycleAccumulator_ += step;
         cycles -= step;
-        if (glueCycleAccumulator_ == kDeStartCycle && inDeLine) {
-            mfp_.setTimerInput(1, true);
-        } else if (glueCycleAccumulator_ == kDeEndCycle && inDeLine) {
-            // The display window is decided from the sync writes up to here (60 Hz seen at 372 stops DE early; seen at 376 but not at 372 the right border stays open).
+        const std::uint64_t now = glueCycleAccumulator_;
+        if (now == kDeStartCycle) {
+            lineLen_ = lineLatched60() ? 508 : 512;                // the GLUE looks at the frequency once per line, here
+            if (inDeLine) mfp_.setTimerInput(1, true);
+        }
+        if (inDeLine && now == kDeEndCycle) {
+            // The display window is decided from the sync / resolution writes up to here.
             lineDeStart_ = 56; lineDeStop_ = 376; rightOpenPending_ = false;
             if (shifter_.resolution() != AtariShifter::High) {
-                lineDeStart_ = detectLeftOpen() ? 4 : (is60At(52) ? 52 : 56);
+                lineDeStart_ = (detectLeftOpen() || detectLeftOpenByRes()) ? 4 : (is60At(52) ? 52 : 56);
                 lineDeStop_ = is60At(372) ? 372 : (is60At(376) ? 464 : 376);
+                if (wideLeftAtLineStart_ && lineDeStart_ != 4) lineDeStart_ -= shifter_.resolution() == AtariShifter::Low ? 16 : 8;
+                const unsigned stop = stopMiddleCycle();           // a switch to high resolution while the display is on stops it there
+                if (stop && stop < lineDeStop_) lineDeStop_ = stop;
             }
-            if (lineDeStop_ > kDeEndCycle) rightOpenPending_ = true;   // the line keeps being fetched until 464
+            timerBPending_ = true; timerBAt_ = lineDeStop_ + kTimerBDelay;
+            if (lineDeStop_ > kDeEndCycle) rightOpenPending_ = true;   // the line keeps being fetched until its stop
             else renderDisplayLine();
-        } else if (rightOpenPending_ && glueCycleAccumulator_ == lineDeStop_ && inDeLine) {
+        } else if (inDeLine && rightOpenPending_ && now == lineDeStop_) {
             rightOpenPending_ = false;
             renderDisplayLine();
-        } else if (glueCycleAccumulator_ == kCyclesPerLine) {
+        }
+        if (inDeLine && timerBPending_ && now == timerBAt_) {
+            timerBPending_ = false;
+            mfp_.setTimerInput(1, false);
+            mfp_.timerEvent(1);                                    // Timer B event count: end of each displayed line
+        }
+        if (now == lineLen_) {
             glueCycleAccumulator_ = 0;
-            rightOpenPending_ = false;
+            rightOpenPending_ = timerBPending_ = false;
             lineSync_.clear(); syncAtLineStart_ = shifter_.syncReg();
+            lineRes_.clear(); resAtLineStart_ = shifter_.modeReg();
+            wideLeftAtLineStart_ = wideLeftNext_;
+            lineLen_ = 512;
             shifter_.startLine();
             hblPending_ = true;
             if (isSte_) blitDebt_ += blitter_.lineEnd();
@@ -376,6 +407,38 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             }
         }
     }
+}
+
+// The GLUE latches the line length (508 at 60 Hz, 512 at 50 Hz) early in the line: a switch to 60 Hz after the latch only counts from the next line.
+bool StMachine::lineLatched60() const {
+    const unsigned setPal = isSte_ ? 56 : 54;
+    std::uint8_t sync = syncAtLineStart_;
+    for (const auto& e : lineSync_) {
+        if (e.first > setPal) break;
+        if (e.first == setPal && !(e.second & 2)) continue;
+        sync = e.second;
+    }
+    return (sync & 2) == 0;
+}
+
+// Left border removal by resolution (the classic hi-res pulse): high resolution written at the very end of the previous line and left
+// again a few cycles into this one (after the display could start at 4, before the stabiliser window closes at ~40).
+bool StMachine::detectLeftOpenByRes() const {
+    if (resAtLineStart_ != 2) return false;
+    for (const auto& e : lineRes_) {
+        if (e.second == 2) continue;
+        return e.first > 4 && e.first <= 40;
+    }
+    return false;
+}
+
+// First switch to high resolution while the display is on: the display stops there (rounded up to the 4-cycle grid), 0 = none.
+unsigned StMachine::stopMiddleCycle() const {
+    for (const auto& e : lineRes_) {
+        if (e.second != 2) continue;
+        if (e.first > lineDeStart_ && e.first < lineDeStop_) return (e.first + 3) & ~3u;
+    }
+    return 0;
 }
 
 void StMachine::willInterrupt(moira::u8 level) {
@@ -433,8 +496,9 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
     case AddressRegion::Ym2149:
         return ym2149_.read(addr);
     case AddressRegion::Shifter:
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 12) std::fprintf(stderr, "RD %06X acc=%llu off=%lld pc=%06X\n", (unsigned)addr, (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)getPC()); }
         if (addr >= 0xFF8205 && addr <= 0xFF8209)
-            shifter_.setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), deActive());
+            shifter_.setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
         return shifter_.read(addr);
     case AddressRegion::Blitter:
         return blitter_.read(addr);
@@ -503,10 +567,16 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     case AddressRegion::Shifter:
         if (addr >= 0xFF8201 && addr <= 0xFF820D && std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "VW %06X %02X t %lld\n", static_cast<unsigned>(addr), static_cast<unsigned>(val), static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
         shifter_.setBeamCycle(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)));
-        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), deActive());
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
+        { const unsigned wc = blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
+          if (addr == 0xFF8260) lineRes_.emplace_back(wc, static_cast<std::uint8_t>(val & 3));
+          // STE 16 extra pixels on the left (ASE OnHScrollWrite): $FF8264 = 0 within 40 cycles of a non-zero $FF8265
+          const long long nowClk = const_cast<StMachine*>(this)->getClock();
+          if (addr == 0xFF8265) { last8265_ = val & 15; last8265Clock_ = nowClk; wideLeftNext_ = false; }
+          else if (addr == 0xFF8264) wideLeftNext_ = (val & 15) == 0 && last8265_ != 0 && nowClk - last8265Clock_ <= 40; }
         if (addr == 0xFF820A) lineSync_.emplace_back(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)), static_cast<std::uint8_t>(val & 3));
         // Bottom-border overscan (ASE VideoTiming.OnSyncWrite): a 60 Hz pulse around the 50 Hz stop line (263) makes the display miss its stop.
-        if (addr == 0xFF820A && std::getenv("WST_SYNCTRACE")) std::fprintf(stderr, "SY %02X line %u cyc %llu pc=%06X vbl=%llu\n", (unsigned)val, glueLine_, (unsigned long long)(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)), (unsigned)getPC(), (unsigned long long)vblCount_);
+        if ((addr == 0xFF8260 || addr == 0xFF820A) && std::getenv("WST_SYNCTRACE")) std::fprintf(stderr, "SY%s %02X line %u cyc %llu pc=%06X vbl=%llu\n", addr == 0xFF8260 ? "R" : "S", (unsigned)val, glueLine_, (unsigned long long)(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)), (unsigned)getPC(), (unsigned long long)vblCount_);
         if (addr == 0xFF820A && !(val & 2) && !topOpen_ && glueLine_ < kFirstDeLine && glueLine_ >= kFirstDeLineTopOpen - 2 && glueLine_ <= kFirstDeLineTopOpen + 1) topOpen_ = true;   // top border (ASE OnSyncWrite)
         if (addr == 0xFF820A && !(val & 2) && glueLine_ >= kLastDeLine - 1 && glueLine_ <= kLastDeLine + 1) bottomOpen_ = true;
         shifter_.write(addr, val);

@@ -62,8 +62,11 @@ public:
     static constexpr unsigned kDeStartCycle = 56;
     static constexpr unsigned kDeEndCycle = 376;
     bool deActive() const;
+    bool lineHasDisplay() const;
+    unsigned estDeStart() const;
     unsigned glueLine() const { return glueLine_; }
-    unsigned glueLineCycle() const { return static_cast<unsigned>(glueCycleAccumulator_); }
+    // Beam position (cycle of the line) of the bus access being executed: the line cycle at the start of the instruction plus the clock inside it.
+    unsigned glueLineCycle() const { return static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)); }
     AtariIkbd& ikbd() { return acia_.ikbd(); }
     AtariDmaFdc& fdc() { return dmaFdc_; }
     AtariYm2149& ym() { return ym2149_; }
@@ -149,6 +152,17 @@ private:
     mutable std::uint8_t syncAtLineStart_ = 2;
     mutable unsigned lineDeStart_ = 56, lineDeStop_ = 376;
     mutable bool rightOpenPending_ = false;
+    mutable std::vector<std::pair<unsigned, std::uint8_t>> lineRes_;   // $FF8260 writes of the current line (cycle, value)
+    mutable std::uint8_t resAtLineStart_ = 0;
+    mutable unsigned lineLen_ = 512;                // 512 (50 Hz) or 508 (60 Hz): latched at cycle 56
+    mutable bool timerBPending_ = false;
+    mutable unsigned timerBAt_ = 0;
+    static constexpr unsigned kTimerBDelay = 24;    // Timer B sees the display stop 24 cycles after it (Hatari / ASE)
+    mutable bool wideLeftNext_ = false, wideLeftAtLineStart_ = false;   // STE: 16 extra pixels on the left ($FF8264 = 0 right after a non-zero $FF8265)
+    mutable unsigned last8265_ = 0; mutable long long last8265Clock_ = 0;
+    bool lineLatched60() const;
+    bool detectLeftOpenByRes() const;
+    unsigned stopMiddleCycle() const;
     bool is60At(unsigned cycle) const;
     bool detectLeftOpen() const;
     void renderDisplayLine();

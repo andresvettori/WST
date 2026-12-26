@@ -159,7 +159,7 @@ static int testGlueIrq() {
     tb.write8(kTBDR, 2); tb.write8(kTBCR, 0x08);
     tb.advanceGlueCycles(512 * 63 + 376);
     REQUIRE(!tb.mfpInterruptPending());
-    tb.advanceGlueCycles(512);
+    tb.advanceGlueCycles(512 + 24);   // Timer B sees the display stop 24 cycles after it (line 64: 376 + 24)
     REQUIRE(tb.mfpInterruptPending());
     tb.updateIpl();
     moira::u8 vec = 0;

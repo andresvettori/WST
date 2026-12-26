@@ -38,10 +38,11 @@ public:
     // deStart/deStop: the GLUE display-enable window of this line in cycles (56..376 normally; 4 / 464 with the left / right border opened).
     void renderLine(const std::uint8_t* ram, std::size_t ramSize, unsigned line, unsigned deStart = 56, unsigned deStop = 376);
     std::uint8_t syncReg() const { return sync_; }
+    std::uint8_t modeReg() const { return mode_; }
     // Publishes the finished frame; returns true (a new frame is available).
     void endFrame();
     // Video counter as seen by the CPU (FF8205/07/09) for a given displayed line.
-    void setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive);
+    void setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive, unsigned deStart = 56);
     // Raster palette: the line's start palette and its register writes, replayed at the pixel where each happened.
     void startLine() { lineStartPal_ = palette_; palEvents_.clear(); }
     void setBeamCycle(unsigned cycleInLine) { beamCycle_ = cycleInLine; }
@@ -77,6 +78,7 @@ private:
     std::vector<std::uint32_t> lineStart_;   // video address at the start of each displayed line of this frame
     std::vector<unsigned> lineBytes_;        // bytes fetched on each
     bool scanRendered_ = false;
+    bool hscrollPrefetch_ = false;        // $FF8265 (prefetches an extra word per plane) vs $FF8264
 };
 
 } // namespace wst

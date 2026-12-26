@@ -261,6 +261,45 @@ static int testSideBordersMachine(const char* rom) {
     return 0;
 }
 
+// GLUE: 60 Hz latched at cycle 56 gives 508-cycle lines; a hi-res pulse (end of the previous line .. cycle 6) opens the left border;
+// a 60 Hz pulse around 374..382 opens the right one; $FF8264 = 0 right after a non-zero $FF8265 adds the 16 STE pixels.
+static int testGlueBorders() {
+    {   // 508-cycle lines
+        wst::StMachine m;
+        m.write8(0xFF820A, 0x00);                      // 60 Hz from cycle 0 of line 0: the latch at 56 sees it
+        m.advanceGlueCycles(508 * 3);
+        REQUIRE(m.hblCount() == 3);
+        wst::StMachine n;                               // 50 Hz: 512-cycle lines
+        n.advanceGlueCycles(508 * 3);
+        REQUIRE(n.hblCount() == 2);
+    }
+    {   // left border by a hi-res pulse
+        wst::StMachine m;
+        m.advanceGlueCycles(100 * 512 + 506);
+        m.write8(0xFF8260, 0x02);
+        m.advanceGlueCycles(12);                       // line 101, cycle 6
+        m.write8(0xFF8260, 0x00);
+        m.advanceGlueCycles(313 * 512 - (101 * 512 + 6));
+        REQUIRE(m.framebuffer().width == 416);
+        wst::StMachine plain;                          // no pulse: plain 320 picture
+        plain.advanceGlueCycles(313 * 512);
+        REQUIRE(plain.framebuffer().width == 320);
+    }
+    return 0;
+}
+
+// STE 16 extra pixels on the left: $FF8264 = 0 within 40 cycles of a non-zero $FF8265; the line starts 16 cycles earlier.
+static int testWideLeftSte(const char* rom) {
+    wst::StMachine m;
+    REQUIRE(m.loadRom(rom));
+    m.reset();
+    m.write8(0xFF8265, 0x03);
+    m.write8(0xFF8264, 0x00);
+    m.advanceGlueCycles(2 * 313 * 512);
+    REQUIRE(m.framebuffer().width == 416);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testDmaSound()) return rc;
     if (int rc = testBlitter()) return rc;
@@ -269,6 +308,8 @@ int main(int argc, char** argv) {
     if (int rc = testOverscanHeight()) return rc;
     if (int rc = testDmaPlayEdge()) return rc;
     if (int rc = testSideBordersShifter()) return rc;
+    if (int rc = testGlueBorders()) return rc;
+    if (argc > 1) if (int rc = testWideLeftSte(argv[1])) return rc;
     if (argc > 1) if (int rc = testSideBordersMachine(argv[1])) return rc;
     if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;

@@ -29,7 +29,7 @@ std::uint32_t AtariShifter::baseAddress() const {
 
 std::uint32_t AtariShifter::videoCounter() const { return counter_; }
 
-void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive) {
+void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive, unsigned deStart) {
     const unsigned bytesPerLine = (mode_ & 3) >= 2 ? 80 : 160;
     const unsigned stride = bytesPerLine + (ste_ ? lineWidth_ * 2u : 0u);
     const unsigned lines = (mode_ & 3) >= 2 ? 2 : 1;  // mono: 2 rows per PAL line
@@ -39,10 +39,16 @@ void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, boo
     const std::uint32_t start = scanRendered_ ? lineStart_[displayLine] : lineAddr_ + (displayLine - static_cast<unsigned>(lineStart_.size())) * stride;
     const unsigned lineBytes = scanRendered_ ? lineBytes_[displayLine] : bytesPerLine;
     (void)stride;
+    // The counter a CPU read sees trails the read by kCounterLag cycles and moves a
+    // word per 4 cycles from the display start; after the line was fetched it stays at its end.
+    // ASE / Hatari use 8 measured at the end of the bus access; our read callback fires earlier in the access, and the sync loops of
+    // NextST (written against Hatari) lock onto the full four-border pattern only with 4 here (0 and 8 fall into other phases).
+    static const unsigned kCounterLag = std::getenv("WST_CLAG") ? unsigned(std::atoi(std::getenv("WST_CLAG"))) : 4;
     unsigned done = 0;
-    if (deActive && lineCycle >= 56) {
-        done = (lineCycle - 56) / 2 & ~1u;  // bytes fetched so far (2 cycles/byte pair)
-        if (done > lineBytes) done = lineBytes;
+    if (deActive && lineCycle >= deStart + kCounterLag) {
+        done = (lineCycle - kCounterLag - deStart) / 2 & ~1u;   // bytes fetched so far (2 cycles/byte pair)
+        const unsigned cap = scanRendered_ ? lineBytes : (464 - deStart) / 2;
+        if (done > cap) done = cap;
     } else if (scanRendered_) done = lineBytes;
     counter_ = start + done;
     scanLine_ = displayLine; scanDone_ = done;
@@ -96,7 +102,8 @@ void AtariShifter::write(std::uint32_t a, std::uint8_t v) {
     case 0xFF820D: if (ste_) baseLow_ = v; break;
     case 0xFF820F: if (ste_) lineWidth_ = v; break;
     case 0xFF8260: mode_ = v & 3; break;
-    case 0xFF8265: if (ste_) hscroll_ = v & 0x0F; break;
+    case 0xFF8264: if (ste_) { hscroll_ = v & 0x0F; hscrollPrefetch_ = false; } break;   // same latch, no prefetch cycle
+    case 0xFF8265: if (ste_) { hscroll_ = v & 0x0F; hscrollPrefetch_ = hscroll_ != 0; } break;
     default: break;
     }
 }
@@ -150,7 +157,7 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
         std::uint32_t* out = &back_.pixels[outRow * Framebuffer::kMaxWidth];
         if (res != 2) for (unsigned c = 0; c < canvasW; ++c) out[c] = colors[0];   // border colour
         const std::uint32_t addr = lineAddr_;
-        const unsigned skip = ste_ ? hscroll_ : 0;                   // STE pixel scroll
+        const unsigned skip = ste_ && hscrollPrefetch_ ? hscroll_ : 0;   // STE pixel scroll (fetches one extra word per plane)
         const unsigned groups = bytesPerLine / (planes * 2) + (skip ? 1 : 0);
         unsigned x = 0;
         for (unsigned g = 0; g < groups; ++g) {
