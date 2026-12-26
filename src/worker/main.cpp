@@ -542,7 +542,8 @@ int main(int argc, char** argv) {
             SDL_Rect src{0, 0, static_cast<int>(fb.width), static_cast<int>(fb.height)};
             SDL_Rect dst{};
             // ST monitors are 4:3 in every mode; an opened bottom border (overscan) adds lines to the 200-line picture, keep the pixel shape.
-            const float aspect = (4.0f / 3.0f) * (fb.height > 200 && fb.height < 400 ? fb.height / 200.0f : 1.0f);
+            // Colour: 320 (640) x 200 is the 4:3 reference picture; opened borders add columns (416 / 832) and lines.
+            const float aspect = (4.0f / 3.0f) * (fb.height > 200 && fb.height < 400 ? fb.height / 200.0f : 1.0f) * (fb.height < 400 ? fb.width / (fb.width >= 640 ? 640.0f : 320.0f) : 1.0f);
             if (static_cast<float>(ww) / wh > aspect) { dst.h = wh; dst.w = static_cast<int>(wh * aspect); }
             else { dst.w = ww; dst.h = static_cast<int>(ww / aspect); }
             dst.x = (ww - dst.w) / 2; dst.y = (wh - dst.h) / 2;

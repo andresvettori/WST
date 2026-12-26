@@ -144,6 +144,14 @@ private:
     mutable AtariBlitter blitter_;
     mutable std::uint64_t glueCycleAccumulator_ = 0;
     mutable unsigned glueLine_ = 0;
+    // Horizontal overscan: the 50/60 Hz writes of the current line (cycle, value) decide where its display window starts/stops (as ASE VideoTiming).
+    mutable std::vector<std::pair<unsigned, std::uint8_t>> lineSync_;
+    mutable std::uint8_t syncAtLineStart_ = 2;
+    mutable unsigned lineDeStart_ = 56, lineDeStop_ = 376;
+    mutable bool rightOpenPending_ = false;
+    bool is60At(unsigned cycle) const;
+    bool detectLeftOpen() const;
+    void renderDisplayLine();
     mutable bool topOpen_ = false;      // overscan: a 60 Hz pulse around line 34 while the display is off started it early (reset every frame)
     mutable bool bottomOpen_ = false;   // overscan: a 60 Hz pulse around the 50 Hz stop line kept the display on (reset every frame)
     mutable bool hblPending_ = false;

@@ -1,4 +1,7 @@
 #include "atari_shifter.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace wst {
 
@@ -31,13 +34,18 @@ void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, boo
     const unsigned stride = bytesPerLine + (ste_ ? lineWidth_ * 2u : 0u);
     const unsigned lines = (mode_ & 3) >= 2 ? 2 : 1;  // mono: 2 rows per PAL line
     (void)lines;
-    std::uint32_t c = frameBase_ + displayLine * stride;
+    // Start of this line: recorded when it was rendered, else where the next line begins (lines can have different lengths with open borders).
+    scanRendered_ = displayLine < lineStart_.size();
+    const std::uint32_t start = scanRendered_ ? lineStart_[displayLine] : lineAddr_ + (displayLine - static_cast<unsigned>(lineStart_.size())) * stride;
+    const unsigned lineBytes = scanRendered_ ? lineBytes_[displayLine] : bytesPerLine;
+    (void)stride;
+    unsigned done = 0;
     if (deActive && lineCycle >= 56) {
-        const unsigned done = (lineCycle - 56) / 2 & ~1u;  // bytes fetched so far (2 cycles/byte pair)
-        c += done < bytesPerLine ? done : bytesPerLine;
-    }
-    counter_ = c;
-    scanLine_ = displayLine; scanDone_ = c - (frameBase_ + displayLine * stride);
+        done = (lineCycle - 56) / 2 & ~1u;  // bytes fetched so far (2 cycles/byte pair)
+        if (done > lineBytes) done = lineBytes;
+    } else if (scanRendered_) done = lineBytes;
+    counter_ = start + done;
+    scanLine_ = displayLine; scanDone_ = done;
 }
 
 std::uint8_t AtariShifter::read(std::uint32_t a) const {
@@ -78,7 +86,8 @@ void AtariShifter::write(std::uint32_t a, std::uint8_t v) {
             std::uint32_t nc = (counter_ & ~(0xFFu << sh)) | (std::uint32_t(v) << sh);
             if (a == 0xFF8209) nc &= ~1u;
             const unsigned bytesPerLine = (mode_ & 3) >= 2 ? 80 : 160;
-            lineAddr_ = nc - scanDone_;
+            // A write after the line was fetched replaces the end-of-line advance (next line starts at nc); before that it shifts this line.
+            lineAddr_ = scanRendered_ ? nc : nc - scanDone_;
             frameBase_ = lineAddr_ - scanLine_ * (bytesPerLine + lineWidth_ * 2u);
             counter_ = nc;
         }
@@ -102,32 +111,44 @@ std::uint32_t AtariShifter::paletteToRgba(std::uint16_t v) const {
 
 void AtariShifter::beginFrame() {
     linesRendered_ = 0;
+    wide_ = false;
+    lineStart_.clear(); lineBytes_.clear();
     frameBase_ = lineAddr_ = baseAddress();
     if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "SF %06X\n", frameBase_);
     counter_ = frameBase_;
 }
 
-void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsigned line) {
+void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsigned line, unsigned deStart, unsigned deStop) {
     const unsigned res = (mode_ & 3) >= 2 ? 2 : (mode_ & 3);
     const unsigned planes = res == 0 ? 4 : res == 1 ? 2 : 1;
-    const unsigned width = res == 0 ? 320 : 640;
     const unsigned rows = res == 2 ? 2 : 1;
-    backWidth_ = width;
-    if (line + 1 > linesRendered_) linesRendered_ = line + 1;   // overscan: more than 200 lines when the bottom border is open
+    // Canvas: cycles 8..424 of the line (ASE's visible window), 1 px per cycle in low res, 2 in medium; mono is 640 wide, no borders.
+    const unsigned ppc = res == 0 ? 1 : 2;
+    const unsigned canvasW = res == 2 ? 640 : 416 * ppc;
+    if (res == 2) { deStart = 56; deStop = 376; }
+    const unsigned drawStart = deStart == 52 ? 56 : deStart;           // a plain 60 Hz line (52..372) is drawn where the 50 Hz one is
+    const int ox = res == 2 ? 0 : (static_cast<int>(drawStart) - 8) * static_cast<int>(ppc);
+    if (res != 2 && (deStart < 52 || deStop > 376)) wide_ = true;    // a border was opened: publish the whole canvas
+    frameRes_ = res;
+    backWidth_ = canvasW;
+    if (line + 1 > linesRendered_) linesRendered_ = line + 1;   // overscan: more than 200 lines when the top/bottom border is open
     backHeight_ = res == 2 ? 400 : (linesRendered_ > 200 ? linesRendered_ : 200);
     std::uint32_t colors[16];
     for (unsigned i = 0; i < 16; ++i) colors[i] = paletteToRgba(lineStartPal_[i]);
     std::size_t evIdx = 0;
     if (std::getenv("WST_PALDBG")) { std::fprintf(stderr, "PE %u n=%zu start0=%03X", line + 63, palEvents_.size(), lineStartPal_[0]); for (auto& e : palEvents_) std::fprintf(stderr, " [%u:%u=%03X]", e.cycle, e.index, e.value); std::fprintf(stderr, "\n"); }
-    constexpr unsigned kDeStart = 56, kPaletteWriteLead = 27;   // ASE/Hatari: a write shows 27 pixels later (shifter pipeline)
+    constexpr unsigned kPaletteWriteLead = 27;   // ASE/Hatari: a write shows 27 pixels later (shifter pipeline)
 
-    const unsigned bytesPerLine = res == 2 ? 80 : 160;
-    if (std::getenv("WST_BLITSEQ") && res == 0) { std::uint32_t h = 2166136261u; for (unsigned o = 0; o < 160; ++o) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; h = (h ^ (a < ramSize ? ram[a] : 0)) * 16777619u; } std::fprintf(stderr, "RL %u %06X %08X\n", line + 63, lineAddr_, h); if (line + 63 >= 150 && line + 63 <= 175) { std::fprintf(stderr, "RX %u ", line + 63); for (unsigned o = 0; o < 160; o += 2) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; std::fprintf(stderr, "%02X%02X", a < ramSize ? ram[a] : 0, a + 1 < ramSize ? ram[a + 1] : 0); } std::fprintf(stderr, "\n"); } }
+    const unsigned bytesPerLine = res == 2 ? 80 : (deStop - deStart) / 2;
+    if (lineStart_.size() <= line) { lineStart_.resize(line + 1, 0); lineBytes_.resize(line + 1, 0); }
+    lineStart_[line] = lineAddr_; lineBytes_[line] = bytesPerLine;
+    if (std::getenv("WST_BLITSEQ") && res == 0) { std::uint32_t h = 2166136261u; for (unsigned o = 0; o < bytesPerLine; ++o) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; h = (h ^ (a < ramSize ? ram[a] : 0)) * 16777619u; } std::fprintf(stderr, "RL %u %06X %08X\n", line + 63, lineAddr_, h); if (line + 63 >= 150 && line + 63 <= 175) { std::fprintf(stderr, "RX %u ", line + 63); for (unsigned o = 0; o < 160; o += 2) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; std::fprintf(stderr, "%02X%02X", a < ramSize ? ram[a] : 0, a + 1 < ramSize ? ram[a + 1] : 0); } std::fprintf(stderr, "\n"); } }
     // Mono: each PAL line yields two source scanlines (71 Hz approximated on 50 Hz timing).
     for (unsigned r = 0; r < rows; ++r) {
         const unsigned outRow = line * rows + r;
         if (outRow >= Framebuffer::kMaxHeight) break;
         std::uint32_t* out = &back_.pixels[outRow * Framebuffer::kMaxWidth];
+        if (res != 2) for (unsigned c = 0; c < canvasW; ++c) out[c] = colors[0];   // border colour
         const std::uint32_t addr = lineAddr_;
         const unsigned skip = ste_ ? hscroll_ : 0;                   // STE pixel scroll
         const unsigned groups = bytesPerLine / (planes * 2) + (skip ? 1 : 0);
@@ -139,10 +160,13 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
                 w[p] = a + 1 < ramSize ? static_cast<std::uint16_t>(ram[a] << 8 | ram[a + 1]) : 0;
             }
             for (int bit = 15; bit >= 0; --bit, ++x) {
-                while (evIdx < palEvents_.size() && palEvents_[evIdx].cycle <= kDeStart + (res == 0 ? x : x / 2) + kPaletteWriteLead) { colors[palEvents_[evIdx].index] = paletteToRgba(palEvents_[evIdx].value); ++evIdx; }
+                while (evIdx < palEvents_.size() && palEvents_[evIdx].cycle <= drawStart + (res == 0 ? x : x / 2) + kPaletteWriteLead) { colors[palEvents_[evIdx].index] = paletteToRgba(palEvents_[evIdx].value); ++evIdx; }
                 unsigned idx = 0;
                 for (unsigned p = 0; p < planes; ++p) idx |= ((w[p] >> bit) & 1u) << p;
-                if (x >= skip && x - skip < width) out[x - skip] = colors[idx];
+                if (x >= skip) {
+                    const int col = ox + static_cast<int>(x - skip);
+                    if (col >= 0 && col < static_cast<int>(canvasW)) out[col] = colors[idx];
+                }
             }
         }
         lineAddr_ += bytesPerLine + (skip ? planes * 2u : 0u) + (ste_ ? lineWidth_ * 2u : 0u);
@@ -152,6 +176,15 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
 void AtariShifter::endFrame() {
     back_.width = backWidth_;
     back_.height = backHeight_;
+    if (frameRes_ != 2 && !wide_) {
+        // No border was opened this frame: publish the usual 320 (640) pixel picture, cropped out of the canvas.
+        const unsigned cropX = frameRes_ == 0 ? 48 : 96, cropW = frameRes_ == 0 ? 320 : 640;
+        for (unsigned y = 0; y < backHeight_; ++y) {
+            std::uint32_t* row = &back_.pixels[y * Framebuffer::kMaxWidth];
+            std::copy(row + cropX, row + cropX + cropW, row);
+        }
+        back_.width = cropW;
+    }
     back_.frameNumber = front_.frameNumber + 1;
     front_ = back_;
 }

@@ -219,6 +219,48 @@ static int testDmaPlayEdge() {
     return 0;
 }
 
+// Horizontal overscan, shifter level: a line fetched with the left (cycle 4) and right (cycle 464) borders open reads 230 bytes
+// (186 / 204 with only one of them) and makes the published frame the full 416 px canvas; a normal frame is cropped to 320.
+static int testSideBordersShifter() {
+    wst::AtariShifter s;
+    std::vector<std::uint8_t> ram(0x10000, 0);
+    s.beginFrame();
+    s.renderLine(ram.data(), ram.size(), 0, 56, 376);
+    s.endFrame();
+    REQUIRE(s.framebuffer().width == 320 && s.baseAddress() == 0);
+    s.beginFrame();
+    s.setScanPosition(0, 0, false);
+    s.renderLine(ram.data(), ram.size(), 0, 4, 464);
+    s.setScanPosition(1, 0, false);
+    REQUIRE(s.videoCounter() == 230);                    // (464 - 4) / 2 bytes were fetched
+    s.renderLine(ram.data(), ram.size(), 1, 56, 464);
+    s.setScanPosition(2, 0, false);
+    REQUIRE(s.videoCounter() == 230 + 204);
+    s.endFrame();
+    REQUIRE(s.framebuffer().width == 416);
+    return 0;
+}
+
+// Horizontal overscan, machine level: a loop that pulses 60 Hz / 50 Hz on $FF820A with a period of ~518 cycles sweeps over every
+// cycle of the line, so some lines open a side border and the frame comes out 416 px wide.
+static int testSideBordersMachine(const char* rom) {
+    wst::StMachine m;
+    REQUIRE(m.loadRom(rom));
+    m.reset();
+    const std::uint16_t code[] = {0x41F9, 0x00FF, 0x820A, 0x7200, 0x7402, 0x1081, 0x1082, 0x363C, 47, 0x51CB, 0xFFFE, 0x60F2};
+    for (unsigned i = 0; i < sizeof(code) / 2; ++i) m.write16(0x10000 + 2 * i, code[i]);
+    m.setSR(0x2700);
+    m.jump(0x10000);
+    unsigned wide = 0;
+    std::uint64_t last = m.framebuffer().frameNumber;
+    while (m.vblCount() < 8) {
+        m.executeInstructions(200);
+        if (m.framebuffer().frameNumber != last) { last = m.framebuffer().frameNumber; if (m.framebuffer().width == 416) ++wide; }
+    }
+    REQUIRE(wide >= 1);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testDmaSound()) return rc;
     if (int rc = testBlitter()) return rc;
@@ -226,6 +268,8 @@ int main(int argc, char** argv) {
     if (int rc = testRasterPalette()) return rc;
     if (int rc = testOverscanHeight()) return rc;
     if (int rc = testDmaPlayEdge()) return rc;
+    if (int rc = testSideBordersShifter()) return rc;
+    if (argc > 1) if (int rc = testSideBordersMachine(argv[1])) return rc;
     if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSharing(argv[1])) return rc;

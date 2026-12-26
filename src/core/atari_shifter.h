@@ -12,7 +12,7 @@ namespace wst {
 
 // Host-neutral frame: RGBA8888 (0xAARRGGBB in a uint32_t), emitted once per frame.
 struct Framebuffer {
-    static constexpr unsigned kMaxWidth = 640;
+    static constexpr unsigned kMaxWidth = 832;   // 416 px of colour canvas (cycles 8..424) at 2 px per cycle in medium res
     static constexpr unsigned kMaxHeight = 400;
     unsigned width = 320;
     unsigned height = 200;
@@ -35,7 +35,9 @@ public:
     void beginFrame();
     // Renders displayed line `line` (0..199) from the palette/mode in force right now,
     // which makes mid-frame palette/resolution (raster) changes visible.
-    void renderLine(const std::uint8_t* ram, std::size_t ramSize, unsigned line);
+    // deStart/deStop: the GLUE display-enable window of this line in cycles (56..376 normally; 4 / 464 with the left / right border opened).
+    void renderLine(const std::uint8_t* ram, std::size_t ramSize, unsigned line, unsigned deStart = 56, unsigned deStop = 376);
+    std::uint8_t syncReg() const { return sync_; }
     // Publishes the finished frame; returns true (a new frame is available).
     void endFrame();
     // Video counter as seen by the CPU (FF8205/07/09) for a given displayed line.
@@ -70,6 +72,11 @@ private:
     Framebuffer back_, front_;
     unsigned backWidth_ = 320, backHeight_ = 200;
     unsigned linesRendered_ = 0;
+    bool wide_ = false;                   // a border was opened on some line of this frame
+    unsigned frameRes_ = 0;
+    std::vector<std::uint32_t> lineStart_;   // video address at the start of each displayed line of this frame
+    std::vector<unsigned> lineBytes_;        // bytes fetched on each
+    bool scanRendered_ = false;
 };
 
 } // namespace wst
