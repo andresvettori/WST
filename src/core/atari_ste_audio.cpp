@@ -51,8 +51,16 @@ std::uint8_t AtariSteAudio::read(std::uint32_t a) const {
 void AtariSteAudio::write(std::uint32_t a, std::uint8_t v) {
     switch (a) {
     case 0xFF8901:
-        control_ = v & 3;
-        if (control_ & 1) { counter_ = start_; latchedEnd_ = end_; }
+        {
+            // A frame starts only on the 0->1 edge of the play bit (ASE SetControl, real STE): rewriting
+            // $01 while playing changes nothing, which VBL-driven replayers rely on.
+            const std::uint8_t old = control_;
+            control_ = v & 3;
+            if (!(old & 1) && (control_ & 1)) {
+                counter_ = start_; latchedEnd_ = end_;
+                if (counter_ == latchedEnd_ && !(control_ & 2)) control_ &= ~1;   // start==end, no repeat: off at once
+            }
+        }
         break;
     case 0xFF8903: start_ = (start_ & 0x00FFFF) | (std::uint32_t(v & 0x3F) << 16); break;
     case 0xFF8905: start_ = (start_ & 0xFF00FF) | (std::uint32_t(v) << 8); break;

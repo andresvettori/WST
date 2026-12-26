@@ -412,3 +412,8 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Antes: pantalla negra. Ahora (2 MB y 4 MB, EmuTOS 1.4, `WST_HOSTDIR`+`WST_AUTORUN`): dibuja la tabla de récords (frame 1500) y la pantalla de título "PAC-MANIA" (frame 3000).
 - Causa probable: las mismas correcciones de FASTER (contador de video STE escribible, paleta por línea, escrituras del blitter a registros del shifter).
 - Pendiente: probar entrada ($FF9200 joypad) y DMA sound en juego real (dmaplay_frames=0 en los frames medidos sin input, solo título).
+
+## Auditoría: DMA sound — $FF8901 solo arranca frame en el flanco 0→1
+- ASE (`SetControl`) y el hardware: escribir play=1 con la reproducción ya activa no hace nada (los replayers por VBL reescriben $01 cada frame). WST reiniciaba el contador a `start` en cada escritura → ahora solo en el flanco; start==end sin repeat apaga de inmediato. ctest 14/14.
+- PAC_STE (headless, fuego desde frame 1000): YM RMS≈1000 y DMA RMS≈2000 durante la partida; el título (frames 673–1327) es silencioso en WST (el juego solo inicia DMA a partir de 1327). Pendiente: confirmar contra ASE si el título/juego tiene música y por qué canal (YM o DMA).
+- Diagnósticos nuevos: `WST_YMTRACE` (frame_dump: estado YM/DMA y RMS por 300 frames), `WST_SNDTRACE` (escrituras a $FF89xx).

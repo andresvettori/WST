@@ -454,6 +454,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         dmaFdc_.write(addr, val);
         return;
     case AddressRegion::SteAudio:
+        { static const bool tr = std::getenv("WST_SNDTRACE") != nullptr; static int n = 0; if (tr && n < 400 && addr != 0xFF8923 && addr != 0xFF8922) { ++n; std::fprintf(stderr, "SW %06X=%02X pc=%06X vbl=%llu\n", (unsigned)addr, (unsigned)val, (unsigned)getPC(), (unsigned long long)vblCount()); } }
         steAudio_.write(addr, val);
         return;
     case AddressRegion::Ym2149:
