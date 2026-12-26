@@ -66,6 +66,7 @@ void AtariShifter::write(std::uint32_t a, std::uint8_t v) {
         const std::uint16_t mask = ste_ ? 0x0FFF : 0x0777;
         const std::uint16_t next = (a & 1) ? (p & 0xFF00) | v : (p & 0x00FF) | (std::uint16_t(v) << 8);
         p = next & mask;
+        if (palEvents_.size() < 256) palEvents_.push_back({beamCycle_, static_cast<unsigned>((a - 0xFF8240) / 2), p});
         return;
     }
     switch (a) {
@@ -113,7 +114,10 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
     backWidth_ = width;
     backHeight_ = res == 2 ? 400 : 200;
     std::uint32_t colors[16];
-    for (unsigned i = 0; i < 16; ++i) colors[i] = paletteToRgba(palette_[i]);
+    for (unsigned i = 0; i < 16; ++i) colors[i] = paletteToRgba(lineStartPal_[i]);
+    std::size_t evIdx = 0;
+    if (std::getenv("WST_PALDBG")) { std::fprintf(stderr, "PE %u n=%zu start0=%03X", line + 63, palEvents_.size(), lineStartPal_[0]); for (auto& e : palEvents_) std::fprintf(stderr, " [%u:%u=%03X]", e.cycle, e.index, e.value); std::fprintf(stderr, "\n"); }
+    constexpr unsigned kDeStart = 56, kPaletteWriteLead = 27;   // ASE/Hatari: a write shows 27 pixels later (shifter pipeline)
 
     const unsigned bytesPerLine = res == 2 ? 80 : 160;
     if (std::getenv("WST_BLITSEQ") && res == 0) { std::uint32_t h = 2166136261u; for (unsigned o = 0; o < 160; ++o) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; h = (h ^ (a < ramSize ? ram[a] : 0)) * 16777619u; } std::fprintf(stderr, "RL %u %06X %08X\n", line + 63, lineAddr_, h); if (line + 63 >= 150 && line + 63 <= 175) { std::fprintf(stderr, "RX %u ", line + 63); for (unsigned o = 0; o < 160; o += 2) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; std::fprintf(stderr, "%02X%02X", a < ramSize ? ram[a] : 0, a + 1 < ramSize ? ram[a + 1] : 0); } std::fprintf(stderr, "\n"); } }
@@ -133,6 +137,7 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
                 w[p] = a + 1 < ramSize ? static_cast<std::uint16_t>(ram[a] << 8 | ram[a + 1]) : 0;
             }
             for (int bit = 15; bit >= 0; --bit, ++x) {
+                while (evIdx < palEvents_.size() && palEvents_[evIdx].cycle <= kDeStart + (res == 0 ? x : x / 2) + kPaletteWriteLead) { colors[palEvents_[evIdx].index] = paletteToRgba(palEvents_[evIdx].value); ++evIdx; }
                 unsigned idx = 0;
                 for (unsigned p = 0; p < planes; ++p) idx |= ((w[p] >> bit) & 1u) << p;
                 if (x >= skip && x - skip < width) out[x - skip] = colors[idx];

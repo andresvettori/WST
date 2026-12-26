@@ -170,10 +170,28 @@ static int testVideoCounterWrite() {
     return 0;
 }
 
+// Raster palette: a register write in the middle of a line shows from the pixel where it happened (+27 pixel pipeline lead).
+static int testRasterPalette() {
+    wst::AtariShifter s;
+    s.setSte(true);
+    std::vector<std::uint8_t> ram(0x10000, 0);          // plane data all zero: every pixel is colour 0
+    s.beginFrame();
+    s.startLine();
+    s.setBeamCycle(100);                                 // write at cycle 100 of the line
+    s.write(0xFF8240, 0x00); s.write(0xFF8241, 0x07);    // colour 0 = $007 (blue)
+    s.renderLine(ram.data(), ram.size(), 0);
+    s.endFrame();
+    const auto& px = s.framebuffer().pixels;
+    REQUIRE(px[16] != px[17]);                           // 56 + x + 27 >= 100  ->  x >= 17
+    REQUIRE(px[0] == px[16] && px[17] == px[100]);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testDmaSound()) return rc;
     if (int rc = testBlitter()) return rc;
     if (int rc = testVideoCounterWrite()) return rc;
+    if (int rc = testRasterPalette()) return rc;
     if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSharing(argv[1])) return rc;

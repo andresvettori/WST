@@ -324,6 +324,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             mfp_.timerEvent(1);  // Timer B event count: end of each displayed line
         } else if (glueCycleAccumulator_ == kCyclesPerLine) {
             glueCycleAccumulator_ = 0;
+            shifter_.startLine();
             hblPending_ = true;
             if (isSte_) blitDebt_ += blitter_.lineEnd();
             ++hblCount_;
@@ -461,6 +462,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::Shifter:
         if (addr >= 0xFF8201 && addr <= 0xFF820D && std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "VW %06X %02X t %lld\n", static_cast<unsigned>(addr), static_cast<unsigned>(val), static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
+        shifter_.setBeamCycle(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)));
         if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= kFirstDeLine ? glueLine_ - kFirstDeLine : 0, glueLineCycle(), deActive());
         shifter_.write(addr, val);
         return;
@@ -560,6 +562,7 @@ namespace wst {
 extern long long g_wstBlitT;
 
 std::uint16_t StMachine::BlitBus::read16(std::uint32_t a) {
+    ++acc;
     a &= 0xFFFFFE;
     if (a + 1 < m->ram_.size()) return static_cast<std::uint16_t>(m->ram_[a] << 8 | m->ram_[a + 1]);
     if (a >= m->romBase_ && a - m->romBase_ + 1 < m->rom_.size())
@@ -568,6 +571,14 @@ std::uint16_t StMachine::BlitBus::read16(std::uint32_t a) {
 }
 
 void StMachine::BlitBus::write16(std::uint32_t a, std::uint16_t v) {
+    const unsigned when = start + 4 * acc++;
+    if ((a & 0xFFFFFE) >= 0xFF8200 && (a & 0xFFFFFE) <= 0xFF82FE) {   // the blitter can write the video registers / palette (raster palette loads)
+        m->blitBeam_ = static_cast<int>(when);
+        m->wr8(a & 0xFFFFFE, static_cast<std::uint8_t>(v >> 8));
+        m->wr8((a & 0xFFFFFE) + 1, static_cast<std::uint8_t>(v));
+        m->blitBeam_ = -1;
+        return;
+    }
     a &= 0xFFFFFE;
     if (a + 1 < m->ram_.size()) { m->ram_[a] = v >> 8; m->ram_[a + 1] = static_cast<std::uint8_t>(v); }
 }

@@ -394,3 +394,15 @@ frames of gameplay): 2 MB 60/60 frames complete (before ~3 glitches), 4 MB no fl
 Earlier suspects (CPU speed, rounding/pairing, blitter overlap, ...) were wrong: the blit/VBL stream was identical.
 Also kept: blit bus arbitration 4 cycles/burst and MFP IACK +8 (both verified against ASE timings).
 Diagnostics left: `WST_BLITSEQ` (blits, VBL, counter writes, per-line RL/RX), used with an instrumented ASE build.
+
+### Phase V (cont.) — FASTER intro: raster palette + blitter writes to the shifter
+
+User report: the FASTER title was dark and garbled in WST, bright in ASE (same palette registers in both at the frame level).
+Causes, found by logging ASE's palette writes and blits (the title blits palette tables into $FF8240):
+1. `BlitBus::write16` only wrote RAM: blitter writes to the video registers/palette ($FF8200-$FF82FF) were dropped, so
+   the game's palette loads never arrived and the screen kept the dark boot palette. Now routed through the normal I/O
+   write path, stamped with the beam cycle at which the blitter does each access (start + 4 per access).
+2. The renderer used one palette per line. Now the palette at line start (`startLine`) is kept and the writes of the line
+   are replayed at the pixel where they happened (ASE/Hatari: write lead of 27 pixels), so >16 colours per line and
+   fast palette splits work. Test: `testRasterPalette`.
+Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gameplay unchanged (60/60 frames at 2 MB).

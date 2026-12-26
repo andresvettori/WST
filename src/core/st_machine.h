@@ -114,7 +114,9 @@ private:
     AddressRegion classifyAddress(moira::u32 address) const;
     struct BlitBus : BlitterBus {
         StMachine* m;
-        explicit BlitBus(StMachine* machine) : m(machine) {}
+        explicit BlitBus(StMachine* machine) : m(machine), start(static_cast<unsigned>(machine->glueCycleAccumulator_ + (machine->getClock() - machine->instrStart_))) {}
+        unsigned start;      // beam cycle in the line when the blit started; each bus access takes 4 more
+        unsigned acc = 0;    // accesses made so far
         std::uint16_t read16(std::uint32_t a) override;
         void write16(std::uint32_t a, std::uint16_t v) override;
     };
@@ -143,6 +145,7 @@ private:
     mutable std::uint64_t totalCycles_ = 0;
     mutable unsigned pendingWait_ = 0;
     mutable moira::i64 instrStart_ = 0;
+    mutable int blitBeam_ = -1;   // beam cycle override while the blitter writes video registers
     mutable unsigned blitDebt_ = 0;   // blitter turn time from line ends, charged at the next instruction
     int lastPairFam_ = 0;             // 68000 pairing: family and raw cycles of the previous instruction
     long long lastPairCycles_ = 0;

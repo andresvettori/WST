@@ -40,6 +40,9 @@ public:
     void endFrame();
     // Video counter as seen by the CPU (FF8205/07/09) for a given displayed line.
     void setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive);
+    // Raster palette: the line's start palette and its register writes, replayed at the pixel where each happened.
+    void startLine() { lineStartPal_ = palette_; palEvents_.clear(); }
+    void setBeamCycle(unsigned cycleInLine) { beamCycle_ = cycleInLine; }
 
     const Framebuffer& framebuffer() const { return front_; }
     Resolution resolution() const { return static_cast<Resolution>((mode_ & 3) > 2 ? 2 : (mode_ & 3)); }
@@ -60,6 +63,10 @@ private:
     std::uint32_t lineAddr_ = 0;
     std::uint32_t counter_ = 0;
     unsigned scanLine_ = 0, scanDone_ = 0;   // display line and bytes fetched when the counter was last sampled
+    struct PalEvent { unsigned cycle; unsigned index; std::uint16_t value; };
+    std::array<std::uint16_t, 16> lineStartPal_{};
+    std::vector<PalEvent> palEvents_;
+    unsigned beamCycle_ = 0;
     Framebuffer back_, front_;
     unsigned backWidth_ = 320, backHeight_ = 200;
 };
