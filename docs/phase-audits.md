@@ -463,3 +463,11 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Semantics from Hatari `video.c` (via a read-through); the direction of the pixel shift is my reading of the shift sign (positive = picture moves left) and is unverified against Hatari output.
 - Not implemented: 224-cycle (71 Hz) line timing on a colour monitor, byte-exact VideoOffset of LEFT_OFF_MED lines, ASE's DMA FIFO per-line refill; the display-window decision is still skipped when hi-res is active exactly at cycle 376.
 - Verified: ctest, NextST Full byte-identical; SPOON still noise (data problem, see previous note).
+
+## SPOON investigation (Hatari comparison) — YM2149 wait states
+
+- Reference runs with the local Hatari ARM64 (`--trace video_sync,video_res`, `--parse` + `b pc=... :file`): the demo's texture memory ($58000..) is byte-identical to Hatari's, the palette too; the difference is timing.
+- Found: SPOON's overscan loop touches the YM2149 ($FF8800, movep.l / move.l). Hatari's loop is exactly 512 cycles/line (sync at 376/392 every line); WST's drifted 8 cycles/line. Fix (esp32ste's measured rule): +1 wait state per YM access (even addresses = one access per word), then the instruction rounds to whole 4-cycle bus slots. The sweep is gone (pulses now line-stable).
+- Still different: the first sync pulses of a frame fall ~3 lines later than Hatari's (WST top pulse at line 36 vs Hatari line 33), so the demo's top border is not opened in WST and its later phases are offset by a constant (+190 cycles). The demo syncs on the video counter low byte (`$FF8209`) wrapping at 256-byte boundaries ($268C routine) and on its first non-zero value ($2A5A); the counter model (2 bytes / 4 cycles, lag) matches Hatari's rule, so the remaining suspect is the exact line/byte accounting of earlier lines (borders/blank lines) that the counter wraps depend on.
+- Diagnostics added: `WST_WATCHW=<hexaddr>` (writes with pc/line/cycle), `WST_DUMP=<addr>:<len>`, richer `WST_RDDBG`, `WST_DASM` now 80 instructions.
+- Verified: ctest 14/14, NextST Full byte-identical. SPOON still noise.

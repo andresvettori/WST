@@ -579,9 +579,10 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
     case AddressRegion::SteAudio:
         return steAudio_.read(addr);
     case AddressRegion::Ym2149:
+        if (!aseBus_ && !(addr & 1)) pendingWait_ += 1;
         return ym2149_.read(addr);
     case AddressRegion::Shifter:
-        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 12) std::fprintf(stderr, "RD %06X acc=%llu off=%lld pc=%06X\n", (unsigned)addr, (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)getPC()); }
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 400000) std::fprintf(stderr, "RD line=%u %06X v=%02X de=%d first=%u acc=%llu off=%lld pc=%06X\n", glueLine_, (unsigned)addr, (unsigned)shifter_.read(addr), (int)lineHasDisplay(), (unsigned)firstDeLine(), (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)getPC()); }
         if (addr >= 0xFF8205 && addr <= 0xFF8209)
             shifter_.setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
         return shifter_.read(addr);
@@ -619,6 +620,7 @@ moira::u32 StMachine::read32(moira::u32 addr) const {
 
 void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     addr &= kAddressSpaceMask;
+    { static const char* w = std::getenv("WST_WATCHW"); static const unsigned long wa = w ? std::strtoul(w, nullptr, 16) : 0; static unsigned n = 0; if (w && addr == wa && n < 400) { ++n; std::printf("WATCHW %06X <= %02X pc0=%06X vbl=%llu line=%u cyc=%llu\n", addr, val, static_cast<unsigned>(getPC0()) & 0xFFFFFF, (unsigned long long)vblCount_, glueLine_, (unsigned long long)glueLineCycle()); } }
     if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
         throw moira::BusError(addr);
     }
@@ -646,6 +648,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         steAudio_.write(addr, val);
         return;
     case AddressRegion::Ym2149:
+        if (!aseBus_ && !(addr & 1)) pendingWait_ += 1;   // YM2149 access: 1 wait state per access, the instruction then rounds to whole bus slots (esp32ste, measured from Hatari)
         ym2149_.write(addr, val);
         dmaFdc_.setDriveSelect(ym2149_.portA());
         return;
