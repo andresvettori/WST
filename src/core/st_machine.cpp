@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 namespace wst {
+extern long long g_wstBlitT;
 
 namespace {
 
@@ -256,7 +257,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     for (; executed < count; ++executed) {
         if (pcHook_ && ((getPC() & 0xFFFFFF) - hookLo_) < hookLen_ && pcHook_(*this)) continue;   // host-handled instruction
         const auto clockBefore = getClock();
-        pendingWait_ = 0;
+        pendingWait_ = 0; instrStart_ = clockBefore;
         const Fam curFam = opFamily(getIRD());
         execute();
         // ST bus cycles are 4-cycle aligned: every instruction costs a multiple of 4.
@@ -356,6 +357,7 @@ void StMachine::didJumpToVector(int nr, moira::u32 addr) {
 
 moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) const {
     if (level == 6) {
+        pendingWait_ += 8;   // the MFP puts its vector on the bus later than Moira's 4 IACK cycles: an MFP interrupt costs 56 cycles, not 44 (ASE, Hatari CPU_IACK_CYCLES_MFP)
         *vector = const_cast<AtariMfp&>(mfp_).acknowledgeVector();
         if (*vector == 24) return moira::IrqMode::SPURIOUS;
         return moira::IrqMode::USER;
@@ -462,6 +464,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::Blitter: {
         BlitBus bus{const_cast<StMachine*>(this)};
+        g_wstBlitT = static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_);
         pendingWait_ += blitter_.write(addr, val, bus);
         return;
     }
@@ -487,6 +490,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
 void StMachine::write16(moira::u32 addr, moira::u16 val) const {
     if (isSte_ && blitter_.handles(addr & kAddressSpaceMask) && !(addr & 1)) {   // whole-word writes: control+skew land together
         BlitBus bus{const_cast<StMachine*>(this)};
+        g_wstBlitT = static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_);
         pendingWait_ += blitter_.write16(addr & kAddressSpaceMask, val, bus);
         return;
     }
@@ -533,6 +537,7 @@ void StMachine::logUnmapped(moira::u32 addr, bool write) const {
 } // namespace wst
 
 namespace wst {
+extern long long g_wstBlitT;
 
 std::size_t StMachine::drainAudio(std::int16_t* out, std::size_t maxFrames) {
     std::size_t n = std::min({maxFrames, ym2149_.available(), steAudio_.available()});
@@ -550,6 +555,7 @@ std::size_t StMachine::drainAudio(std::int16_t* out, std::size_t maxFrames) {
 } // namespace wst
 
 namespace wst {
+extern long long g_wstBlitT;
 
 std::uint16_t StMachine::BlitBus::read16(std::uint32_t a) {
     a &= 0xFFFFFE;
@@ -567,6 +573,7 @@ void StMachine::BlitBus::write16(std::uint32_t a, std::uint16_t v) {
 } // namespace wst
 
 namespace wst {
+extern long long g_wstBlitT;
 
 moira::u8 StMachine::read8(moira::u32 addr) const { alignBus(addr); return rd8(addr); }
 void StMachine::write8(moira::u32 addr, moira::u8 val) const { alignBus(addr); wr8(addr, val); }

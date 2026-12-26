@@ -3,6 +3,7 @@
 #include <cstdio>
 
 namespace wst {
+long long g_wstBlitT = 0;
 
 namespace {
 constexpr std::uint8_t kBusy = 0x80, kSmudge = 0x20, kFxsr = 0x80, kNfsr = 0x40;
@@ -48,7 +49,8 @@ unsigned AtariBlitter::turn(bool hog) {
     left_ -= n;
     if (!left_) finish();
     else { cpuLeft_ = kTurnAccesses; idle_ = 0; }
-    return n * kAccessCycles;
+    static const unsigned arb = std::getenv("WST_BLIT_ARB") ? static_cast<unsigned>(std::atoi(std::getenv("WST_BLIT_ARB"))) : 4;   // bus arbitration per burst: the CPU keeps running while the bus is requested, so the net cost is ~4 cycles (verified against ASE blit timings)
+    return n ? n * kAccessCycles + arb : 0;
 }
 
 unsigned AtariBlitter::cpuTime(unsigned cycles) {
@@ -90,6 +92,7 @@ unsigned AtariBlitter::write16(std::uint32_t a, std::uint16_t v, BlitterBus& bus
 }
 
 unsigned AtariBlitter::blit(BlitterBus& bus) {
+    if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "BS %u %u %u %u t %lld\n", reg16(0x36) ? reg16(0x36) : 65536u, reg16(0x38), regs_[0x3B] & 15, regs_[0x3A] & 3, g_wstBlitT);
     const std::int16_t srcXinc = static_cast<std::int16_t>(reg16(0x20) & ~1), srcYinc = static_cast<std::int16_t>(reg16(0x22) & ~1);
     const std::int16_t dstXinc = static_cast<std::int16_t>(reg16(0x2E) & ~1), dstYinc = static_cast<std::int16_t>(reg16(0x30) & ~1);
     std::uint32_t src = regAddr(0x24), dst = regAddr(0x32);

@@ -361,3 +361,21 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
   line at its end like ASE (`WST_RENDER_LATE` experiment, reverted). Constants of video lines/DE match ASE.
   Known unported ASE details: DMA-sound FIFO refilled once per line at cycle 376 with the frame end on the last fetch,
   Timer B event at DE-stop+24, video counter lag of 8 cycles, 4-cycle arbitration in/out of each blit.
+
+### Phase V (cont.) — blit-by-blit comparison with ASE (FASTER)
+
+Method: log `xcount ycount op hop` and the position inside the frame (line*512+cycle) of every blit start, in ASE
+(local instrumented build) and in WST (`WST_BLITSEQ=1 wst_frame_dump`), same ROM/disk.
+- The two blit streams are **identical** (292 850 blits from boot, then identical again after one 24-blit difference in a
+  VBL-paced loop, 26 k more) and every VBL falls between the same two blits in both for 213 consecutive frames. Game
+  logic and per-frame work are the same; the glitch is not a workload difference.
+- Timing: WST reached each blit ~0.8 % *earlier* in the frame (+850 cycles at the end). Cause: ASE/Hatari charge bus
+  arbitration per blitter burst (4 cycles in, 4 out) which WST did not. Net cost to the CPU is 4 cycles per burst (the CPU
+  keeps running while the bus is requested); with `kArb = 4` WST blit starts are within ±50 cycles of ASE's.
+- ASE charges 8 extra cycles for the MFP interrupt acknowledge (56 cycles per MFP interrupt, not Moira's 44; Hatari
+  CPU_IACK_CYCLES_MFP). Added (`readIrqVector`).
+- MOIRA_PRECISE_TIMING=true (as ASE) is now on.
+- Glitches remain (3 frames per 60 at 2 MB, every 15th frame, same period in the whole gameplay from frame 2929 on, so it
+  is not Timer C phase either: shifting the boot by up to 33k cycles changes nothing). Timer B interrupts land on the same
+  cycles in both emulators; Timer C interrupts differ in phase because the runs are at different absolute times.
+  Still open. Diagnostics left in: `WST_BLITSEQ` (blit + IRQ trace), `WST_BLIT_ARB`, `WST_RED_FROM`.
