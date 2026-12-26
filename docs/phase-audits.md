@@ -406,3 +406,9 @@ Causes, found by logging ASE's palette writes and blits (the title blits palette
    are replayed at the pixel where they happened (ASE/Hatari: write lead of 27 pixels), so >16 colours per line and
    fast palette splits work. Test: `testRasterPalette`.
 Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gameplay unchanged (60/60 frames at 2 MB).
+
+## Auditoría: PAC_STE (PAC-MANIA STE) tras video counter / raster palette / blitter→shifter
+
+- Antes: pantalla negra. Ahora (2 MB y 4 MB, EmuTOS 1.4, `WST_HOSTDIR`+`WST_AUTORUN`): dibuja la tabla de récords (frame 1500) y la pantalla de título "PAC-MANIA" (frame 3000).
+- Causa probable: las mismas correcciones de FASTER (contador de video STE escribible, paleta por línea, escrituras del blitter a registros del shifter).
+- Pendiente: probar entrada ($FF9200 joypad) y DMA sound en juego real (dmaplay_frames=0 en los frames medidos sin input, solo título).
