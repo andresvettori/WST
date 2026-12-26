@@ -69,6 +69,7 @@ private:
     unsigned beamCycle_ = 0;
     Framebuffer back_, front_;
     unsigned backWidth_ = 320, backHeight_ = 200;
+    unsigned linesRendered_ = 0;
 };
 
 } // namespace wst

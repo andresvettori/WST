@@ -187,11 +187,45 @@ static int testRasterPalette() {
     return 0;
 }
 
+// Overscan: lines beyond 200 (opened top/bottom border) grow the frame; 200 stays the default.
+static int testOverscanHeight() {
+    wst::AtariShifter s;
+    std::vector<std::uint8_t> ram(0x10000, 0);
+    s.beginFrame();
+    for (unsigned l = 0; l < 200; ++l) s.renderLine(ram.data(), ram.size(), l);
+    s.endFrame();
+    REQUIRE(s.framebuffer().height == 200);
+    s.beginFrame();
+    for (unsigned l = 0; l < 274; ++l) s.renderLine(ram.data(), ram.size(), l);
+    s.endFrame();
+    REQUIRE(s.framebuffer().height == 274);
+    return 0;
+}
+
+// DMA sound: rewriting play=1 while a frame is playing must not restart it (only the 0->1 edge starts a frame).
+static int testDmaPlayEdge() {
+    wst::AtariSteAudio a;
+    a.reset();
+    std::vector<std::uint8_t> ram(0x10000, 1);
+    a.write(0xFF8903, 0); a.write(0xFF8905, 0x10); a.write(0xFF8907, 0);
+    a.write(0xFF890F, 0); a.write(0xFF8911, 0x20); a.write(0xFF8913, 0);
+    a.write(0xFF8921, 0x01);
+    a.write(0xFF8901, 1);
+    a.tick(20000, ram.data(), ram.size());
+    const std::uint32_t c = a.counter();
+    REQUIRE(c > 0x1000);
+    a.write(0xFF8901, 1);                                  // already playing: no restart
+    REQUIRE(a.counter() == c);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testDmaSound()) return rc;
     if (int rc = testBlitter()) return rc;
     if (int rc = testVideoCounterWrite()) return rc;
     if (int rc = testRasterPalette()) return rc;
+    if (int rc = testOverscanHeight()) return rc;
+    if (int rc = testDmaPlayEdge()) return rc;
     if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSharing(argv[1])) return rc;

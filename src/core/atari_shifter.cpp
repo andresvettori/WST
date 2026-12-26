@@ -101,6 +101,7 @@ std::uint32_t AtariShifter::paletteToRgba(std::uint16_t v) const {
 }
 
 void AtariShifter::beginFrame() {
+    linesRendered_ = 0;
     frameBase_ = lineAddr_ = baseAddress();
     if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "SF %06X\n", frameBase_);
     counter_ = frameBase_;
@@ -112,7 +113,8 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
     const unsigned width = res == 0 ? 320 : 640;
     const unsigned rows = res == 2 ? 2 : 1;
     backWidth_ = width;
-    backHeight_ = res == 2 ? 400 : 200;
+    if (line + 1 > linesRendered_) linesRendered_ = line + 1;   // overscan: more than 200 lines when the bottom border is open
+    backHeight_ = res == 2 ? 400 : (linesRendered_ > 200 ? linesRendered_ : 200);
     std::uint32_t colors[16];
     for (unsigned i = 0; i < 16; ++i) colors[i] = paletteToRgba(lineStartPal_[i]);
     std::size_t evIdx = 0;

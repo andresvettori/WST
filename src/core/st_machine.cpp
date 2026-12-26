@@ -93,6 +93,7 @@ void StMachine::reset() {
     blitter_.reset();
     glueCycleAccumulator_ = 0;
     glueLine_ = 0;
+    bottomOpen_ = topOpen_ = false;
     hblPending_ = vblPending_ = false;
     totalCycles_ = 0;
     pendingWait_ = 0;
@@ -174,7 +175,7 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
 }
 
 bool StMachine::deActive() const {
-    return glueLine_ >= kFirstDeLine && glueLine_ <= kLastDeLine &&
+    return glueLine_ >= firstDeLine() && glueLine_ <= lastDeLine() &&
            glueCycleAccumulator_ >= kDeStartCycle && glueCycleAccumulator_ < kDeEndCycle;
 }
 
@@ -307,7 +308,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
 void StMachine::advanceGlueCycles(std::uint64_t cycles) {
     // Walk the line in segments so DE edges and line starts land on exact cycles.
     while (cycles > 0) {
-        const bool inDeLine = glueLine_ >= kFirstDeLine && glueLine_ <= kLastDeLine;
+        const bool inDeLine = glueLine_ >= firstDeLine() && glueLine_ <= lastDeLine();
         std::uint64_t next = kCyclesPerLine;
         if (inDeLine) {
             if (glueCycleAccumulator_ < kDeStartCycle) next = kDeStartCycle;
@@ -319,7 +320,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         if (glueCycleAccumulator_ == kDeStartCycle && inDeLine) {
             mfp_.setTimerInput(1, true);
         } else if (glueCycleAccumulator_ == kDeEndCycle && inDeLine) {
-            shifter_.renderLine(ram_.data(), ram_.size(), glueLine_ - kFirstDeLine);
+            shifter_.renderLine(ram_.data(), ram_.size(), glueLine_ - firstDeLine());
             mfp_.setTimerInput(1, false);
             mfp_.timerEvent(1);  // Timer B event count: end of each displayed line
         } else if (glueCycleAccumulator_ == kCyclesPerLine) {
@@ -330,6 +331,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             ++hblCount_;
             if (++glueLine_ >= kLinesPerFrame) {
                 glueLine_ = 0;
+                bottomOpen_ = topOpen_ = false;
                 shifter_.endFrame();
                 shifter_.beginFrame();
                 vblPending_ = true;
@@ -395,7 +397,7 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return ym2149_.read(addr);
     case AddressRegion::Shifter:
         if (addr >= 0xFF8205 && addr <= 0xFF8209)
-            shifter_.setScanPosition(glueLine_ >= kFirstDeLine ? glueLine_ - kFirstDeLine : 0, glueLineCycle(), deActive());
+            shifter_.setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), deActive());
         return shifter_.read(addr);
     case AddressRegion::Blitter:
         return blitter_.read(addr);
@@ -464,7 +466,11 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     case AddressRegion::Shifter:
         if (addr >= 0xFF8201 && addr <= 0xFF820D && std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "VW %06X %02X t %lld\n", static_cast<unsigned>(addr), static_cast<unsigned>(val), static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
         shifter_.setBeamCycle(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)));
-        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= kFirstDeLine ? glueLine_ - kFirstDeLine : 0, glueLineCycle(), deActive());
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), deActive());
+        // Bottom-border overscan (ASE VideoTiming.OnSyncWrite): a 60 Hz pulse around the 50 Hz stop line (263) makes the display miss its stop.
+        if (addr == 0xFF820A && std::getenv("WST_SYNCTRACE")) std::fprintf(stderr, "SY %02X line %u cyc %llu pc=%06X vbl=%llu\n", (unsigned)val, glueLine_, (unsigned long long)(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)), (unsigned)getPC(), (unsigned long long)vblCount_);
+        if (addr == 0xFF820A && !(val & 2) && !topOpen_ && glueLine_ < kFirstDeLine && glueLine_ >= kFirstDeLineTopOpen - 2 && glueLine_ <= kFirstDeLineTopOpen + 1) topOpen_ = true;   // top border (ASE OnSyncWrite)
+        if (addr == 0xFF820A && !(val & 2) && glueLine_ >= kLastDeLine - 1 && glueLine_ <= kLastDeLine + 1) bottomOpen_ = true;
         shifter_.write(addr, val);
         return;
     case AddressRegion::Blitter: {

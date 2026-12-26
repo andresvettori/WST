@@ -54,7 +54,11 @@ public:
     static constexpr unsigned kCyclesPerLine = 512;
     static constexpr unsigned kLinesPerFrame = 313;
     static constexpr unsigned kFirstDeLine = 63;
+    static constexpr unsigned kFirstDeLineTopOpen = 34;      // ASE V_START_60: the display starts 29 lines earlier when the top border is opened
+    unsigned firstDeLine() const { return topOpen_ ? kFirstDeLineTopOpen : kFirstDeLine; }
     static constexpr unsigned kLastDeLine = 262;
+    static constexpr unsigned kLastDeLineBottomOpen = 307;   // ASE V_STOP_BOTTOM_OPEN (308) - 1: safety limit of an opened bottom border
+    unsigned lastDeLine() const { return bottomOpen_ ? kLastDeLineBottomOpen : kLastDeLine; }
     static constexpr unsigned kDeStartCycle = 56;
     static constexpr unsigned kDeEndCycle = 376;
     bool deActive() const;
@@ -140,6 +144,8 @@ private:
     mutable AtariBlitter blitter_;
     mutable std::uint64_t glueCycleAccumulator_ = 0;
     mutable unsigned glueLine_ = 0;
+    mutable bool topOpen_ = false;      // overscan: a 60 Hz pulse around line 34 while the display is off started it early (reset every frame)
+    mutable bool bottomOpen_ = false;   // overscan: a 60 Hz pulse around the 50 Hz stop line kept the display on (reset every frame)
     mutable bool hblPending_ = false;
     mutable bool vblPending_ = false;
     mutable std::uint64_t totalCycles_ = 0;

@@ -417,3 +417,10 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - ASE (`SetControl`) y el hardware: escribir play=1 con la reproducción ya activa no hace nada (los replayers por VBL reescriben $01 cada frame). WST reiniciaba el contador a `start` en cada escritura → ahora solo en el flanco; start==end sin repeat apaga de inmediato. ctest 14/14.
 - PAC_STE (headless, fuego desde frame 1000): YM RMS≈1000 y DMA RMS≈2000 durante la partida; el título (frames 673–1327) es silencioso en WST (el juego solo inicia DMA a partir de 1327). Pendiente: confirmar contra ASE si el título/juego tiene música y por qué canal (YM o DMA).
 - Diagnósticos nuevos: `WST_YMTRACE` (frame_dump: estado YM/DMA y RMS por 300 frames), `WST_SNDTRACE` (escrituras a $FF89xx).
+
+## Auditoría: overscan vertical (borde superior e inferior) — PAC_STE
+- Síntoma: el menú "1 - START GAME / H - HIGH SCORES / M - MUSIC ON/OFF" de PAC_STE no se veía: estaba en líneas >200. ASE muestra ~288 líneas visibles; WST solo 200.
+- Traza (`WST_SYNCTRACE`): el juego escribe $FF820A=00 (60 Hz) en la línea 32 y vuelve a 02 en la misma línea → **borde superior** (display empieza en 34 en lugar de 63); además otro pulso cerca de la línea 262 abre el inferior. Resultado 274 líneas (34..307), como ASE.
+- Implementado como ASE `VideoTiming.OnSyncWrite`: pulso 60 Hz con display apagado en líneas 32–35 → `topOpen_` (primera línea DE=34); pulso 60 Hz en 261–263 → `bottomOpen_` (última línea DE=307, límite de seguridad de ASE). Ambos flags se limpian cada frame. El DE de Timer B, la posición del contador de video y `renderLine` usan `firstDeLine()/lastDeLine()`; el framebuffer crece hasta `linesRendered_` (>200) y el worker mantiene la forma del píxel (aspecto 4/3 × altura/200).
+- Pendiente (no implementado): bordes laterales (línea de 230 bytes, cambio 50/60 Hz en ciclos 376/…, 'left border' con resolución), sync-scroll, 'stabilizer'/'Mode switch' y borde superior en 50 Hz con cambio de resolución; ASE modela los laterales con `DE_START_LEFT_OPEN=4` / `DE_STOP_RIGHT_OPEN=464`.
+- Tests: `testOverscanHeight`, `testDmaPlayEdge` en phase_g; ctest 14/14.
