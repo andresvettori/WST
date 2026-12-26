@@ -348,3 +348,9 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
   So we charge the same or slightly *less* than Hatari (we omit the 2x4 arbitration cycles in HOG). Over-charging the blit
   is therefore not the cause; the 0.9 blit-scale only compensates for something else (e.g. FASTER's frame budget vs. our
   VBL/blit interleaving). Cause still open.
+- FASTER per-frame budget (frames 2996-3029, 160 256 cycles/frame): CPU instructions ~108k + blit wait ~46k + rounding/
+  line-end ~5k = the whole frame; the CPU is never in STOP (it busy-waits). Every 15th frame (3004, 3019) has ~57k blit
+  wait and ~99k CPU (+11k blit) and the *following* frame (3005, 3020) is the one with the glitch (car red pixels 114/274).
+  So the game is saturated and a periodic heavy frame overruns by a few %. Blit wait is ~29 % of the frame (~11.5k
+  accesses); per-access cost matches Hatari/ASE. Remaining suspects: the game picks a different code path on real
+  hardware (e.g. machine/blitter-speed detection), or an unmodelled real-chip effect; not resolved.
