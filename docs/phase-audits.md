@@ -342,3 +342,9 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
   **blit time x0.9 (or x0.8) removes every glitch**. The blit's access counts equal ASE's (same src/dst need tables), so the
   extra cost is in the time per access / bus hand-back, not the number of accesses. Open: compare HOG time per blit with
   Hatari (arbitration, per-line overhead) and CPU-access-count based hand-back in shared mode.
+- Hatari blitter.c (web, first ~70 % read): 4 CPU cycles per blitter bus read and per write; +4 cycles to take the bus and
+  +4 to give it back (8 to take on Mega STE); no per-line or per-FXSR/NFSR overhead beyond the extra FXSR read; in
+  non-cycle-exact mode blit cycles are simply added to the main counter (no CPU overlap; overlap exists only in CE mode).
+  So we charge the same or slightly *less* than Hatari (we omit the 2x4 arbitration cycles in HOG). Over-charging the blit
+  is therefore not the cause; the 0.9 blit-scale only compensates for something else (e.g. FASTER's frame budget vs. our
+  VBL/blit interleaving). Cause still open.
