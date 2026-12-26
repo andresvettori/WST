@@ -354,3 +354,10 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
   So the game is saturated and a periodic heavy frame overruns by a few %. Blit wait is ~29 % of the frame (~11.5k
   accesses); per-access cost matches Hatari/ASE. Remaining suspects: the game picks a different code path on real
   hardware (e.g. machine/blitter-speed detection), or an unmodelled real-chip effect; not resolved.
+- ASE comparison (ASE built from source and run with FASTER; no flicker there): per-frame blit accesses are the same
+  (~11.3k vs ~11.5k, same 15-frame heavy-frame cycle, ASE peaks even higher), so budget/blit cost is not the difference.
+  Ruled out by experiment: RAM size (only moves the screen addresses; 2 MB vs 4 MB glitch counts are phase noise),
+  per-instruction rounding/pairing, ASE-style per-access bus alignment (`WST_ASEBUS`), blitter/CPU overlap, rendering each
+  line at its end like ASE (`WST_RENDER_LATE` experiment, reverted). Constants of video lines/DE match ASE.
+  Known unported ASE details: DMA-sound FIFO refilled once per line at cycle 376 with the frame end on the last fetch,
+  Timer B event at DE-stop+24, video counter lag of 8 cycles, 4-cycle arbitration in/out of each blit.
