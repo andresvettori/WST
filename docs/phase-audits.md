@@ -320,3 +320,16 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 - Effect is tiny (EmuTOS boot: +4 cycles over 4 frames, golden test updated to 641028 / PC $FC29C0).
 - FASTER flicker is **not** fixed by pairing: car-pixel glitch frames stay ~4 per 60 (same with `WST_NOPAIR`), while
   `WST_CPU_SCALE=0.9` still removes them. So the 5–10 % deficit has another source (not rounding/pairing); open.
+
+### Phase V (cont.) — ASE as reference (cloned from github.com/thebitculture/ase, architecture only, GPLv3)
+
+- ASE builds Moira with `MOIRA_PRECISE_TIMING=true` (each bus access lands at its real cycle inside the instruction).
+  We now do too (`target_compile_definitions(moira PUBLIC MOIRA_PRECISE_TIMING=true)` in the root CMakeLists). Total
+  instruction cycles are unchanged; golden test adjusted (641024 / PC $FC29BE).
+- ASE's bus model (`Memory.ApplyBusWait`): no per-instruction rounding; every CPU RAM/IO access is aligned to the 4-cycle
+  grid (2-cycle wait if misaligned), ROM exempt, MFP +4, ACIA waits for the E clock (CPU/10) then +6. Implemented as an
+  opt-in experiment, `WST_ASEBUS=1` (`StMachine::alignBus`); default stays the Hatari-like per-instruction rounding + pairing.
+- FASTER car glitch frames: identical (~4/60) with default, `WST_NOPAIR` and `WST_ASEBUS`. So neither rounding, pairing
+  nor access alignment explain it. ASE's blitter differs in one way worth trying: the CPU keeps executing its internal
+  cycles in parallel with a blit (stalls only at its next bus access), and counts CPU *accesses* (not cycles) for the
+  shared-mode 64-access hand-back (`NoteCpuBusAccess`); we charge by elapsed time. Access counts per word match ours.

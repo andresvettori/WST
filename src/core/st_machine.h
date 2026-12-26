@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdlib>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -76,6 +77,10 @@ public:
     // Recompute CPU IPL from MFP (6) > VBL (4) > HBL (2).
     void updateIpl();
 
+    moira::u8 rd8(moira::u32 addr) const;
+    void wr8(moira::u32 addr, moira::u8 val) const;
+    void alignBus(moira::u32 addr) const;
+    bool aseBus_ = std::getenv("WST_ASEBUS") != nullptr;
     moira::u8 read8(moira::u32 addr) const override;
     moira::u16 read16(moira::u32 addr) const override;
     moira::u32 read32(moira::u32 addr) const override;

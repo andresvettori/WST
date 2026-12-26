@@ -272,9 +272,9 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
             const bool pair = kPair.t[lastPairFam_][curFam] && (lastPairCycles_ & 3) == 2 && (raw & 3) == 2;
             lastPairFam_ = curFam; lastPairCycles_ = raw;
             static const bool noPair = std::getenv("WST_NOPAIR") != nullptr;   // diagnostics
-            if (pair && !noPair) cpuCycles -= 2;
+            if (pair && !noPair && !aseBus_) cpuCycles -= 2;
         }
-        cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
+        if (!aseBus_) cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
         if (isSte_) {
             cpuCycles += blitDebt_; blitDebt_ = 0;
             cpuCycles += blitter_.cpuTime(static_cast<unsigned>(elapsed));   // (the blit's own wait is not a 68000 access)
@@ -363,7 +363,7 @@ moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) cons
     return moira::IrqMode::AUTO;
 }
 
-moira::u8 StMachine::read8(moira::u32 addr) const {
+moira::u8 StMachine::rd8(moira::u32 addr) const {
     addr &= kAddressSpaceMask;
     if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
         throw moira::BusError(addr);
@@ -380,7 +380,7 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
     case AddressRegion::Rom:
         return rom_[addr - romBase_];
     case AddressRegion::Mfp:
-        pendingWait_ += 2;
+        if (!aseBus_) pendingWait_ += 2;
         return mfp_.read(addr);
     case AddressRegion::Acia:
         return acia_.read(addr);
@@ -418,14 +418,15 @@ moira::u8 StMachine::read8(moira::u32 addr) const {
 }
 
 moira::u16 StMachine::read16(moira::u32 addr) const {
-    return static_cast<moira::u16>(read8(addr) << 8 | read8(addr + 1));
+    alignBus(addr);
+    return static_cast<moira::u16>(rd8(addr) << 8 | rd8(addr + 1));
 }
 
 moira::u32 StMachine::read32(moira::u32 addr) const {
     return static_cast<moira::u32>(read16(addr)) << 16 | read16(addr + 2);
 }
 
-void StMachine::write8(moira::u32 addr, moira::u8 val) const {
+void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     addr &= kAddressSpaceMask;
     if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
         throw moira::BusError(addr);
@@ -440,7 +441,7 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const {
         const_cast<std::vector<std::uint8_t>&>(ram_)[addr] = val;
         return;
     case AddressRegion::Mfp:
-        pendingWait_ += 2;
+        if (!aseBus_) pendingWait_ += 2;
         mfp_.write(addr, val);
         return;
     case AddressRegion::Acia:
@@ -489,8 +490,9 @@ void StMachine::write16(moira::u32 addr, moira::u16 val) const {
         pendingWait_ += blitter_.write16(addr & kAddressSpaceMask, val, bus);
         return;
     }
-    write8(addr, static_cast<moira::u8>(val >> 8));
-    write8(addr + 1, static_cast<moira::u8>(val));
+    alignBus(addr);
+    wr8(addr, static_cast<moira::u8>(val >> 8));
+    wr8(addr + 1, static_cast<moira::u8>(val));
 }
 
 void StMachine::write32(moira::u32 addr, moira::u32 val) const {
@@ -563,3 +565,29 @@ void StMachine::BlitBus::write16(std::uint32_t a, std::uint16_t v) {
 }
 
 } // namespace wst
+
+namespace wst {
+
+moira::u8 StMachine::read8(moira::u32 addr) const { alignBus(addr); return rd8(addr); }
+void StMachine::write8(moira::u32 addr, moira::u8 val) const { alignBus(addr); wr8(addr, val); }
+
+// ASE-style bus model (WST_ASEBUS=1): no per-instruction rounding; each CPU bus access is forced onto the 4-cycle MMU slot
+// grid (a misaligned access waits 2 cycles), ROM is exempt, the MFP adds 4 and the ACIA syncs to the E clock (CPU/10) + 6.
+void StMachine::alignBus(moira::u32 addr) const {
+    if (!aseBus_) return;
+    addr &= kAddressSpaceMask;
+    auto* self = const_cast<StMachine*>(this);
+    const moira::i64 clock = self->getClock();
+    if (addr >= romBase_ && addr < romBase_ + rom_.size()) return;
+    if (addr >= 0xFFFC00 && addr <= 0xFFFC07) {
+        moira::i64 toE = 10 - clock % 10;
+        if (toE == 10) toE = 0;
+        self->setClock(clock + toE + 6);
+        return;
+    }
+    moira::i64 wait = (-clock) & 3;
+    if (addr >= 0xFFFA00 && addr <= 0xFFFA2F) wait += 4;
+    if (wait) self->setClock(clock + wait);
+}
+
+}  // namespace wst

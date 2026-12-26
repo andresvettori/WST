@@ -217,8 +217,8 @@ static int testFrameGolden(const char* rom) {
     REQUIRE(m.hblCount() >= 4 * 313 && m.hblCount() <= 4 * 313 + 1);
     REQUIRE(m.totalCycles() % 4 == 0);               // 4-cycle aligned ST bus
     REQUIRE(m.vectorCount(28) >= 1);                 // EmuTOS takes level-4 VBL interrupts
-    REQUIRE(m.totalCycles() == 641028 && m.hblCount() == 1252 && m.vblCount() == 4);
-    REQUIRE(m.vectorCount(28) == 3 && (m.getPC() & 0xFFFFFF) == 0xFC29C0);
+    REQUIRE(m.totalCycles() == 641024 && m.hblCount() == 1252 && m.vblCount() == 4);
+    REQUIRE(m.vectorCount(28) == 3 && (m.getPC() & 0xFFFFFF) == 0xFC29BE);
     std::printf("golden: cycles=%llu hbl=%llu vbl=%llu vbl_irq=%llu hbl_irq=%llu pc=%06X\n",
                 static_cast<unsigned long long>(m.totalCycles()),
                 static_cast<unsigned long long>(m.hblCount()),

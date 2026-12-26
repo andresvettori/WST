@@ -18,6 +18,8 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(httplib CONFIG REQUIRED)
 
 add_subdirectory(third_party/moira/Moira moira-build)
+# Accesses are reported at their real cycle inside each instruction (needed for bus-slot alignment, palette timing, blitter).
+target_compile_definitions(moira PUBLIC MOIRA_PRECISE_TIMING=true)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 add_subdirectory(src/core)
