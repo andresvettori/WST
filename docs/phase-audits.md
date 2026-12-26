@@ -424,3 +424,8 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Implementado como ASE `VideoTiming.OnSyncWrite`: pulso 60 Hz con display apagado en líneas 32–35 → `topOpen_` (primera línea DE=34); pulso 60 Hz en 261–263 → `bottomOpen_` (última línea DE=307, límite de seguridad de ASE). Ambos flags se limpian cada frame. El DE de Timer B, la posición del contador de video y `renderLine` usan `firstDeLine()/lastDeLine()`; el framebuffer crece hasta `linesRendered_` (>200) y el worker mantiene la forma del píxel (aspecto 4/3 × altura/200).
 - Pendiente (no implementado): bordes laterales (línea de 230 bytes, cambio 50/60 Hz en ciclos 376/…, 'left border' con resolución), sync-scroll, 'stabilizer'/'Mode switch' y borde superior en 50 Hz con cambio de resolución; ASE modela los laterales con `DE_START_LEFT_OPEN=4` / `DE_STOP_RIGHT_OPEN=464`.
 - Tests: `testOverscanHeight`, `testDmaPlayEdge` en phase_g; ctest 14/14.
+
+## Verificación: tecla M (Music On/Off) de PAC_STE en WST
+- Headless (`WST_KEYS=32` en el título, frame 800, fuego en 1000): sin M → YM RMS≈1000 + DMA≈2200; con una M → YM=0 (solo efectos DMA); con dos M → vuelve la música. Pulsaciones de 1 a 10 frames funcionan igual. Es decir, el juego recibe la M y alterna la música YM; el efecto se oye al empezar la partida (en el título no suena nada que apagar).
+- Mapeo del worker revisado: SDL_SCANCODE_M→0x32, sin captura por el modo joystick de teclado; repeticiones SDL ignoradas.
+- Nuevos diagnósticos en frame_dump: `WST_KEYS` (lista hex de scancodes, uno cada 100 frames desde `WST_KEYF`, `WST_HOLD` frames), `WST_JOYF`.
