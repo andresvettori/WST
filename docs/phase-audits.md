@@ -336,3 +336,9 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 - Blitter/CPU overlap (ASE style) measured, not implemented: after the write that starts a blit, FASTER's instruction has
   on average 6 cycles left (`move.b d6,(a6)`-like), and its next prefetch needs the bus anyway, so the overlap is worth
   <1000 cycles/frame (~0.5 %) against the 5-10 % needed. The FASTER flicker cause is still open.
+- FASTER long-instruction survey (frames 2990-3050): ~109k instruction cycles/frame; instructions >=40 cycles are almost
+  all MOVEM (avg 80 cycles, ~4.8k cycles/frame = 3 %); MULU/MULS/DIV are negligible. So CPU_SCALE's effect came from
+  scaling `pendingWait_`, which includes the blit time. Splitting the scales: CPU-only 0.9 still glitches (3/60);
+  **blit time x0.9 (or x0.8) removes every glitch**. The blit's access counts equal ASE's (same src/dst need tables), so the
+  extra cost is in the time per access / bus hand-back, not the number of accesses. Open: compare HOG time per blit with
+  Hatari (arbitration, per-line overhead) and CPU-access-count based hand-back in shared mode.
