@@ -460,6 +460,8 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         dmaFdc_.setDriveSelect(ym2149_.portA());
         return;
     case AddressRegion::Shifter:
+        if (addr >= 0xFF8201 && addr <= 0xFF820D && std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "VW %06X %02X t %lld\n", static_cast<unsigned>(addr), static_cast<unsigned>(val), static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= kFirstDeLine ? glueLine_ - kFirstDeLine : 0, glueLineCycle(), deActive());
         shifter_.write(addr, val);
         return;
     case AddressRegion::Blitter: {

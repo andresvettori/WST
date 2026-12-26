@@ -59,6 +59,7 @@ private:
     std::uint32_t frameBase_ = 0;
     std::uint32_t lineAddr_ = 0;
     std::uint32_t counter_ = 0;
+    unsigned scanLine_ = 0, scanDone_ = 0;   // display line and bytes fetched when the counter was last sampled
     Framebuffer back_, front_;
     unsigned backWidth_ = 320, backHeight_ = 200;
 };

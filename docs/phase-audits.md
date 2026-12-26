@@ -379,3 +379,18 @@ Method: log `xcount ycount op hop` and the position inside the frame (line*512+c
   is not Timer C phase either: shifting the boot by up to 33k cycles changes nothing). Timer B interrupts land on the same
   cycles in both emulators; Timer C interrupts differ in phase because the runs are at different absolute times.
   Still open. Diagnostics left in: `WST_BLITSEQ` (blit + IRQ trace), `WST_BLIT_ARB`, `WST_RED_FROM`.
+
+### Phase V (cont.) — FASTER flicker: root cause found (STE video counter writes)
+
+Per-line comparison against ASE (RL = line address + hash of the 160 bytes the renderer reads): in the glitch frames the
+two emulators rendered different *pages* (WST $1E8000, ASE $1F8000), and WST's game drew into the page it was displaying
+(179 blits into the displayed page, 68 after the beam had passed). Both logs showed the same writes just after the VBL
+(line ~19, before the picture starts at line 63): `$FF8201/03/0D` (base) **and `$FF8205/07/09` (video counter)**. The STE
+counter is writable and the page flip works through it; WST ignored writes to it (the frame's page was latched from the base
+at line 0 only). ASE moves the counter at once if the display of the line has not started (VideoTiming.OnVideoCounterWrite).
+Fix: `AtariShifter::write` handles $FF8205/07/09 (STE only): the line address becomes the written value minus the bytes of
+the line already fetched, and the frame base is rebased so later lines and reads continue from it. Result on FASTER (60
+frames of gameplay): 2 MB 60/60 frames complete (before ~3 glitches), 4 MB no flicker. Test: `testVideoCounterWrite`.
+Earlier suspects (CPU speed, rounding/pairing, blitter overlap, ...) were wrong: the blit/VBL stream was identical.
+Also kept: blit bus arbitration 4 cycles/burst and MFP IACK +8 (both verified against ASE timings).
+Diagnostics left: `WST_BLITSEQ` (blits, VBL, counter writes, per-line RL/RX), used with an instrumented ASE build.

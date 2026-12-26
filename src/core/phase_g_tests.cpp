@@ -1,5 +1,6 @@
 #include "st_machine.h"
 #include "atari_ste_audio.h"
+#include "atari_shifter.h"
 
 #include <cstdio>
 #include <vector>
@@ -154,9 +155,25 @@ static int testSteDesktop(const char* rom) {
     return 0;
 }
 
+// The STE video counter ($FF8205/07/09) is writable: games flip pages with it after the VBL, before the picture starts.
+static int testVideoCounterWrite() {
+    wst::AtariShifter s;
+    s.setSte(true);
+    s.write(0xFF8201, 0x1E); s.write(0xFF8203, 0x80);   // base
+    s.beginFrame();
+    s.setScanPosition(0, 0, false);
+    s.write(0xFF8205, 0x1F); s.write(0xFF8207, 0x80); s.write(0xFF8209, 0x00);
+    s.setScanPosition(0, 0, false);
+    REQUIRE(s.read(0xFF8205) == 0x1F && s.read(0xFF8207) == 0x80 && s.read(0xFF8209) == 0x00);
+    s.setScanPosition(10, 0, false);                      // later lines continue from the new address (10 * 160 = $640)
+    REQUIRE(s.read(0xFF8205) == 0x1F && s.read(0xFF8207) == 0x86 && s.read(0xFF8209) == 0x40);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testDmaSound()) return rc;
     if (int rc = testBlitter()) return rc;
+    if (int rc = testVideoCounterWrite()) return rc;
     if (argc > 1) if (int rc = testStePath(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSte(argv[1])) return rc;
     if (argc > 1) if (int rc = testBlitterSharing(argv[1])) return rc;

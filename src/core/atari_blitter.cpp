@@ -92,7 +92,7 @@ unsigned AtariBlitter::write16(std::uint32_t a, std::uint16_t v, BlitterBus& bus
 }
 
 unsigned AtariBlitter::blit(BlitterBus& bus) {
-    if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "BS %u %u %u %u t %lld\n", reg16(0x36) ? reg16(0x36) : 65536u, reg16(0x38), regs_[0x3B] & 15, regs_[0x3A] & 3, g_wstBlitT);
+    if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "BS %u %u %u %u d %06X t %lld\n", reg16(0x36) ? reg16(0x36) : 65536u, reg16(0x38), regs_[0x3B] & 15, regs_[0x3A] & 3, regAddr(0x32) & 0xFFFFFE, g_wstBlitT);
     const std::int16_t srcXinc = static_cast<std::int16_t>(reg16(0x20) & ~1), srcYinc = static_cast<std::int16_t>(reg16(0x22) & ~1);
     const std::int16_t dstXinc = static_cast<std::int16_t>(reg16(0x2E) & ~1), dstYinc = static_cast<std::int16_t>(reg16(0x30) & ~1);
     std::uint32_t src = regAddr(0x24), dst = regAddr(0x32);

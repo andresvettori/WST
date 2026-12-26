@@ -37,6 +37,7 @@ void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, boo
         c += done < bytesPerLine ? done : bytesPerLine;
     }
     counter_ = c;
+    scanLine_ = displayLine; scanDone_ = c - (frameBase_ + displayLine * stride);
 }
 
 std::uint8_t AtariShifter::read(std::uint32_t a) const {
@@ -70,6 +71,17 @@ void AtariShifter::write(std::uint32_t a, std::uint8_t v) {
     switch (a) {
     case 0xFF8201: baseHigh_ = v; break;
     case 0xFF8203: baseMid_ = v; break;
+    case 0xFF8205: case 0xFF8207: case 0xFF8209:
+        if (ste_) {
+            const unsigned sh = a == 0xFF8205 ? 16 : a == 0xFF8207 ? 8 : 0;
+            std::uint32_t nc = (counter_ & ~(0xFFu << sh)) | (std::uint32_t(v) << sh);
+            if (a == 0xFF8209) nc &= ~1u;
+            const unsigned bytesPerLine = (mode_ & 3) >= 2 ? 80 : 160;
+            lineAddr_ = nc - scanDone_;
+            frameBase_ = lineAddr_ - scanLine_ * (bytesPerLine + lineWidth_ * 2u);
+            counter_ = nc;
+        }
+        break;
     case 0xFF820A: sync_ = v & 3; break;
     case 0xFF820D: if (ste_) baseLow_ = v; break;
     case 0xFF820F: if (ste_) lineWidth_ = v; break;
@@ -89,6 +101,7 @@ std::uint32_t AtariShifter::paletteToRgba(std::uint16_t v) const {
 
 void AtariShifter::beginFrame() {
     frameBase_ = lineAddr_ = baseAddress();
+    if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "SF %06X\n", frameBase_);
     counter_ = frameBase_;
 }
 
@@ -103,6 +116,7 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
     for (unsigned i = 0; i < 16; ++i) colors[i] = paletteToRgba(palette_[i]);
 
     const unsigned bytesPerLine = res == 2 ? 80 : 160;
+    if (std::getenv("WST_BLITSEQ") && res == 0) { std::uint32_t h = 2166136261u; for (unsigned o = 0; o < 160; ++o) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; h = (h ^ (a < ramSize ? ram[a] : 0)) * 16777619u; } std::fprintf(stderr, "RL %u %06X %08X\n", line + 63, lineAddr_, h); if (line + 63 >= 150 && line + 63 <= 175) { std::fprintf(stderr, "RX %u ", line + 63); for (unsigned o = 0; o < 160; o += 2) { const std::uint32_t a = (lineAddr_ + o) & 0xFFFFFF; std::fprintf(stderr, "%02X%02X", a < ramSize ? ram[a] : 0, a + 1 < ramSize ? ram[a + 1] : 0); } std::fprintf(stderr, "\n"); } }
     // Mono: each PAL line yields two source scanlines (71 Hz approximated on 50 Hz timing).
     for (unsigned r = 0; r < rows; ++r) {
         const unsigned outRow = line * rows + r;
