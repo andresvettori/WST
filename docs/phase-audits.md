@@ -333,3 +333,6 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
   nor access alignment explain it. ASE's blitter differs in one way worth trying: the CPU keeps executing its internal
   cycles in parallel with a blit (stalls only at its next bus access), and counts CPU *accesses* (not cycles) for the
   shared-mode 64-access hand-back (`NoteCpuBusAccess`); we charge by elapsed time. Access counts per word match ours.
+- Blitter/CPU overlap (ASE style) measured, not implemented: after the write that starts a blit, FASTER's instruction has
+  on average 6 cycles left (`move.b d6,(a6)`-like), and its next prefetch needs the bus anyway, so the overlap is worth
+  <1000 cycles/frame (~0.5 %) against the 5-10 % needed. The FASTER flicker cause is still open.
