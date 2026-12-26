@@ -455,3 +455,11 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Implemented from Hatari `video.c` (semantics only): (1) a switch to high resolution 50..10 cycles before the line end makes the NEXT line empty (no data, no video counter advance, no Timer B); (2) hi-res written while the display is on at cycle <=164 stops the display at 164 (cancelled if low res returns by 164); written after 164 it removes the right border (line fetched to cycle 508, 226 bytes) and the next line opens its left border (Hatari RIGHT_OFF_FULL + LEFT_OFF).
 - Diagnostics: `WST_EXCDBG` (stacked PC/SR of exceptions, IRQ level), `WST_TRACEAT=<hexpc>` in frame_dump (last PCs + disassembly before reaching a PC).
 - Verified: ctest 14/14, NextST Full 832x274 byte-identical to before. SPOON still unresolved.
+
+## Overscan (cont.) — Hatari pixel-shift tricks and early blank lines
+
+- Shifter: `setFrameShift/setLineShift/adjustCounter` (Hatari `DisplayPixelShift` + counter deltas). >0 skips pixels at the left, <0 adds blanks; frame shift lasts to the end of the frame.
+- GLUE: shifter stop/restart (res 3 written at >=64, restored at >=72 within 32 cycles; d=(Δ rounded up to 4) mod 16 -> shift -12/0/-4/-8, counter -6/0/-2/-4), medium written at cycle 84 and low at 100/104/92/96 -> shift +13/+9/+5/+1 with counter 0/-2/-4/-6, "stabiliser" (hi -> med -> low at 16/20/24/28/32 -> shift 0/13/9/5/1 on that line), and an early hi-res write (cycles 5..56) not cancelled in time (28 / 56) makes the line empty (no data, no counter advance).
+- Semantics from Hatari `video.c` (via a read-through); the direction of the pixel shift is my reading of the shift sign (positive = picture moves left) and is unverified against Hatari output.
+- Not implemented: 224-cycle (71 Hz) line timing on a colour monitor, byte-exact VideoOffset of LEFT_OFF_MED lines, ASE's DMA FIFO per-line refill; the display-window decision is still skipped when hi-res is active exactly at cycle 376.
+- Verified: ctest, NextST Full byte-identical; SPOON still noise (data problem, see previous note).

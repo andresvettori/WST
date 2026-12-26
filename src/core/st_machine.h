@@ -166,6 +166,9 @@ private:
     bool detectLeftOpenByRes() const;
     bool blankNextLine() const;
     bool rightOpenByHi() const;
+    int stabiliserShift() const;
+    bool blankEarlyHi() const;
+    void applyLineEndTricks();
     unsigned stopMiddleCycle() const;
     bool is60At(unsigned cycle) const;
     bool detectLeftOpen() const;

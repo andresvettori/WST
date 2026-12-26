@@ -367,16 +367,19 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         if (inDeLine && now == kDeEndCycle) {
             // The display window is decided from the sync / resolution writes up to here.
             lineDeStart_ = 56; lineDeStop_ = 376; rightOpenPending_ = false;
+            int lineShiftNow = 0;
             if (shifter_.resolution() != AtariShifter::High) {
                 lineDeStart_ = (detectLeftOpen() || detectLeftOpenByRes()) ? 4 : (is60At(52) ? 52 : 56);
                 lineDeStop_ = is60At(372) ? 372 : (is60At(376) ? 464 : 376);
                 if (wideLeftAtLineStart_ && lineDeStart_ != 4) lineDeStart_ -= shifter_.resolution() == AtariShifter::Low ? 16 : 8;
                 const unsigned stop = stopMiddleCycle();           // a switch to high resolution while the display is on stops it there
                 if (stop && stop < lineDeStop_) lineDeStop_ = stop;
+                lineShiftNow = stabiliserShift();
                 if (hiLeftOpenThis_) lineDeStart_ = 4;             // Hatari: the line after a right border opened by high resolution starts at 4
                 if (!stop && rightOpenByHi()) { lineDeStop_ = 508; hiLeftOpenNext_ = true; }   // Hatari RIGHT_OFF_FULL: high resolution after cycle 164 removes the right border (226 bytes)
             }
-            if (blankThis_) lineDeStart_ = lineDeStop_ = 56;
+            if (blankThis_ || blankEarlyHi()) { lineDeStart_ = lineDeStop_ = 56; lineShiftNow = 0; }
+            shifter_.setLineShift(lineShiftNow);
             timerBPending_ = true; timerBAt_ = lineDeStop_ + kTimerBDelay;
             if (blankThis_) timerBPending_ = false;
             if (lineDeStop_ > kDeEndCycle) rightOpenPending_ = true;   // the line keeps being fetched until its stop
@@ -394,6 +397,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             glueCycleAccumulator_ = 0;
             rightOpenPending_ = timerBPending_ = false;
             lineSync_.clear(); syncAtLineStart_ = shifter_.syncReg();
+            applyLineEndTricks();
             blankThis_ = blankNextLine();
             hiLeftOpenThis_ = hiLeftOpenNext_; hiLeftOpenNext_ = false;
             lineRes_.clear(); resAtLineStart_ = shifter_.modeReg();
@@ -446,6 +450,55 @@ bool StMachine::blankNextLine() const {
         return e.first >= lineLen_ - 50 && e.first <= lineLen_ - 10;
     }
     return false;
+}
+
+// Hatari "stabiliser": left border by high resolution, then medium and low again: the picture is shifted by 0/13/9/5/1 pixels depending on when low returns.
+int StMachine::stabiliserShift() const {
+    if (resAtLineStart_ != 2) return 0;
+    bool med = false;
+    for (const auto& e : lineRes_) {
+        if (e.second == 2) continue;
+        if (e.second == 1 && !med) { med = true; continue; }
+        if (e.second != 0 || !med) return 0;
+        switch (e.first) { case 16: return 0; case 20: return 13; case 24: return 9; case 28: return 5; case 32: return 1; default: return 0; }
+    }
+    return 0;
+}
+
+// Hatari: high resolution written early in the line (cycles 5..56) without low resolution returning in time makes the line empty
+// (no data, no counter advance): the return must come by 28 when the hi write was by 28, by 56 otherwise.
+bool StMachine::blankEarlyHi() const {
+    for (std::size_t i = 0; i < lineRes_.size(); ++i) {
+        const auto& e = lineRes_[i];
+        if (e.second != 2 || e.first <= 4 || e.first > 56) continue;
+        const unsigned limit = e.first <= 28 ? 28 : 56;
+        for (std::size_t j = i + 1; j < lineRes_.size(); ++j) if (lineRes_[j].second != 2 && lineRes_[j].first <= limit) return false;
+        return true;
+    }
+    return false;
+}
+
+// Hatari: shifter stop/restart (res 3 for 8..32 cycles after cycle 64) and the medium/low toggle at cycle 84 scroll the picture on all following lines.
+void StMachine::applyLineEndTricks() {
+    for (std::size_t i = 0; i < lineRes_.size(); ++i) {
+        const auto& e = lineRes_[i];
+        if (e.second == 3 && e.first >= 64 && i + 1 < lineRes_.size() && lineRes_[i + 1].second != 3) {
+            const unsigned c2 = lineRes_[i + 1].first;
+            if (c2 >= 72 && c2 - e.first <= 32) {
+                const unsigned d = (((c2 + 3) & ~3u) - ((e.first + 3) & ~3u)) % 16;
+                const int shift = d == 4 ? -12 : d == 8 ? -8 : d == 12 ? -4 : 0;
+                shifter_.setFrameShift(shift); shifter_.adjustCounter(d == 4 ? -6 : d == 8 ? -4 : d == 12 ? -2 : 0);
+            }
+        } else if (e.second == 1 && e.first == 84 && i + 1 < lineRes_.size() && lineRes_[i + 1].second == 0) {
+            switch (lineRes_[i + 1].first) {
+            case 100: shifter_.setFrameShift(13); break;
+            case 104: shifter_.setFrameShift(9); shifter_.adjustCounter(-2); break;
+            case 92: shifter_.setFrameShift(5); shifter_.adjustCounter(-4); break;
+            case 96: shifter_.setFrameShift(1); shifter_.adjustCounter(-6); break;
+            default: break;
+            }
+        }
+    }
 }
 
 // Hatari: the first switch to high resolution between cycle 165 and the display end removes the right border and the next line gets the left one.

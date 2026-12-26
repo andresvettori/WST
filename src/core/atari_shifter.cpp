@@ -117,6 +117,7 @@ std::uint32_t AtariShifter::paletteToRgba(std::uint16_t v) const {
 }
 
 void AtariShifter::beginFrame() {
+    frameShift_ = lineShift_ = 0;
     linesRendered_ = 0;
     wide_ = false;
     lineStart_.clear(); lineBytes_.clear();
@@ -157,6 +158,8 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
         std::uint32_t* out = &back_.pixels[outRow * Framebuffer::kMaxWidth];
         if (res != 2) for (unsigned c = 0; c < canvasW; ++c) out[c] = colors[0];   // border colour
         const std::uint32_t addr = lineAddr_;
+        const int overscanShift = frameShift_ + lineShift_;
+        lineShift_ = 0;
         const unsigned skip = ste_ && hscrollPrefetch_ ? hscroll_ : 0;   // STE pixel scroll (fetches one extra word per plane)
         const unsigned groups = bytesPerLine / (planes * 2) + (skip ? 1 : 0);
         unsigned x = 0;
@@ -171,7 +174,7 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
                 unsigned idx = 0;
                 for (unsigned p = 0; p < planes; ++p) idx |= ((w[p] >> bit) & 1u) << p;
                 if (x >= skip) {
-                    const int col = ox + static_cast<int>(x - skip);
+                    const int col = ox + static_cast<int>(x - skip) - (res == 2 ? 0 : overscanShift);
                     if (col >= 0 && col < static_cast<int>(canvasW)) out[col] = colors[idx];
                 }
             }
