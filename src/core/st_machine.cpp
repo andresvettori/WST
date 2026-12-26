@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "st_machine.h"
 
 #include <algorithm>
@@ -194,6 +195,10 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         auto elapsed = getClock() - clockBefore;
         if (elapsed < 0) elapsed = 0;
         std::uint64_t cpuCycles = static_cast<std::uint64_t>(elapsed) + pendingWait_;
+        {   // diagnostics: WST_CPU_SCALE=0.9 runs the 68000 that much faster (to test timing hypotheses)
+            static const double scale = std::getenv("WST_CPU_SCALE") ? std::atof(std::getenv("WST_CPU_SCALE")) : 1.0;
+            if (scale != 1.0) cpuCycles = static_cast<std::uint64_t>(double(cpuCycles) * scale);
+        }
         cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
         if (isSte_) {
             cpuCycles += blitDebt_; blitDebt_ = 0;

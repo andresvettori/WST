@@ -302,3 +302,10 @@ Tray hosts a loopback-only HTTP server (127.0.0.1, random port, per-session toke
 - Fix: STE `GPIP 7 = colour XOR (DMA playing)`, with a pulse back at each repeat-mode frame end (esp32ste's `st_update_gpip7`, Hatari's behaviour). FASTER now runs (1405 frames of DMA playback in 2500).
 - Open: `PAC_STE.PRG` (STE, Mega STE/Falcon probes, needs ≥2 MB) stays black: its VBL handler's frame counter advances only once per ~20 frames; cause not found yet (Timer A/B interrupt load or timing?).
 - Debug aids: `WST_FDC_TRACE`, `WST_IKBD_TRACE`, frame_dump `WST_BREAKROM/PCHIST/STACK/MFP/VID/PEEK/FIND/DASM`.
+
+## Phase V (cont.) — FASTER sprite flicker
+
+- Symptom (user): FASTER's car and moving objects flicker / vanish at times. Measured by counting the car's red pixels per frame: 3-4 glitchy frames in 50 (every ~15 frames) in the default build.
+- Not the blitter model: blits per frame are identical with `WST_BLIT_INSTANT=1` (137 HOG blits/frame, ~6400 accesses = 16% of a frame), but with instant blits the glitches vanish too, i.e. the game is simply near its frame budget.
+- CPU speed: `WST_CPU_SCALE=0.95` leaves 2 glitches in 60 frames, `0.9` none. Our 68000 rounds every instruction up to 4 cycles separately; the real ST pairs a trailing 2-cycle internal step with the next instruction's leading one (esp32ste `M68K_BUS_SLOTS` pairing, `slot_gaps()`: cmp.l+bne 16 not 20). Moira has no such per-opcode info, so we run slower than a real STE on loops.
+- Open: implement slot pairing (needs per-opcode "ends with 2-cycle internal step" / "starts with one" classification, or per-bus-access alignment through Moira's `sync()`).

@@ -1,4 +1,6 @@
 #include "atari_blitter.h"
+#include <cstdlib>
+#include <cstdio>
 
 namespace wst {
 
@@ -40,6 +42,8 @@ void AtariBlitter::finish() { left_ = 0; regs_[0x3C] &= ~kBusy; }
 
 // The blitter's turn on the bus: 64 accesses (all that are left in HOG mode), then the 68000's.
 unsigned AtariBlitter::turn(bool hog) {
+    static const bool instant = std::getenv("WST_BLIT_INSTANT") != nullptr;   // diagnostics: the old model, whole blit at once, no time charged
+    if (instant) { left_ = 0; finish(); return 0; }
     const std::uint32_t n = (hog || left_ < kTurnAccesses) ? left_ : kTurnAccesses;
     left_ -= n;
     if (!left_) finish();
@@ -148,6 +152,12 @@ unsigned AtariBlitter::blit(BlitterBus& bus) {
     setReg16(0x38, 0);
     regs_[0x3C] = static_cast<std::uint8_t>((ctrl & ~15) | kBusy | line);   // BUSY until its time has passed
     left_ = accesses;
+    {   // diagnostics (WST_BLITLOG): totals printed at exit
+        struct Stat { unsigned long long hog = 0, shared = 0, acc = 0; bool on = std::getenv("WST_BLITLOG") != nullptr;
+            ~Stat() { if (on) std::fprintf(stderr, "BLITSTAT hog=%llu shared=%llu accesses=%llu\n", hog, shared, acc); } };
+        static Stat st;
+        ((ctrl & kHog) ? st.hog : st.shared)++; st.acc += accesses;
+    }
     if (!left_) { finish(); return 0; }
     return turn(ctrl & kHog);
 }
