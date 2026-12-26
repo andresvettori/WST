@@ -374,7 +374,9 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
                 const unsigned stop = stopMiddleCycle();           // a switch to high resolution while the display is on stops it there
                 if (stop && stop < lineDeStop_) lineDeStop_ = stop;
             }
+            if (blankThis_) lineDeStart_ = lineDeStop_ = 56;
             timerBPending_ = true; timerBAt_ = lineDeStop_ + kTimerBDelay;
+            if (blankThis_) timerBPending_ = false;
             if (lineDeStop_ > kDeEndCycle) rightOpenPending_ = true;   // the line keeps being fetched until its stop
             else renderDisplayLine();
         } else if (inDeLine && rightOpenPending_ && now == lineDeStop_) {
@@ -390,6 +392,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             glueCycleAccumulator_ = 0;
             rightOpenPending_ = timerBPending_ = false;
             lineSync_.clear(); syncAtLineStart_ = shifter_.syncReg();
+            blankThis_ = blankNextLine();
             lineRes_.clear(); resAtLineStart_ = shifter_.modeReg();
             wideLeftAtLineStart_ = wideLeftNext_;
             lineLen_ = 512;
@@ -433,16 +436,31 @@ bool StMachine::detectLeftOpenByRes() const {
 }
 
 // First switch to high resolution while the display is on: the display stops there (rounded up to the 4-cycle grid), 0 = none.
-unsigned StMachine::stopMiddleCycle() const {
+// A switch to high resolution between 50 and 10 cycles before the line end (Hatari "sync high"): the NEXT line is empty - no data, no counter advance.
+bool StMachine::blankNextLine() const {
     for (const auto& e : lineRes_) {
         if (e.second != 2) continue;
-        if (e.first > lineDeStart_ && e.first < lineDeStop_) return (e.first + 3) & ~3u;
+        return e.first >= lineLen_ - 50 && e.first <= lineLen_ - 10;
+    }
+    return false;
+}
+
+// First switch to high resolution while the display is on (Hatari): up to cycle 164 it stops the display at 164 (unless low resolution
+// comes back before then); after 164 it removes the right border instead. 0 = none.
+unsigned StMachine::stopMiddleCycle() const {
+    for (std::size_t i = 0; i < lineRes_.size(); ++i) {
+        const auto& e = lineRes_[i];
+        if (e.second != 2 || e.first <= lineDeStart_ || e.first >= lineDeStop_) continue;
+        if (e.first > 164) return 0;
+        for (std::size_t j = i + 1; j < lineRes_.size(); ++j) if (lineRes_[j].second != 2 && lineRes_[j].first <= 164) return 0;
+        return 164;
     }
     return 0;
 }
 
 void StMachine::willInterrupt(moira::u8 level) {
     // IACK: GLUE latches are released by the CPU acknowledge; MFP is released in readIrqVector.
+    if (std::getenv("WST_EXCDBG")) std::printf("IRQ level %u SR=%04X pc=%06X\n", (unsigned)level, (unsigned)getSR(), (unsigned)getPC() & 0xFFFFFF);
     if (level == 4) vblPending_ = false;
     else if (level == 2) hblPending_ = false;
     setIPL(0);
@@ -455,6 +473,10 @@ void StMachine::didJumpToVector(int nr, moira::u32 addr) {
         std::printf("Exception vector %d -> $%06X PC=$%06X\n",
                     nr, static_cast<unsigned>(addr & 0xFFFFFF),
                     static_cast<unsigned>(getPC() & 0xFFFFFF));
+        if (std::getenv("WST_EXCDBG")) {
+            const unsigned sp = static_cast<unsigned>(getSP()) & 0xFFFFFF;
+            std::printf("  pc0=%06X SP=%06X SR=%02X%02X stackedPC=%02X%02X%02X%02X\n", static_cast<unsigned>(getPC0()) & 0xFFFFFF, sp, ram_[sp], ram_[sp + 1], ram_[sp + 2], ram_[sp + 3], ram_[sp + 4], ram_[sp + 5]);
+        }
     }
 }
 

@@ -31,9 +31,13 @@ int main(int argc, char** argv) {
     const std::uint64_t frames = std::strtoull(argv[2], nullptr, 10);
     unsigned kf = 0, kc = 0; if (const char* k = std::getenv("WST_KEY")) { kc = unsigned(std::strtoul(k, nullptr, 16)); kf = 1000; }
     unsigned jp = 1, jf = 0; if (const char* j = std::getenv("WST_JOY")) { jp = unsigned(std::atoi(j)); jf = std::getenv("WST_JOYF") ? unsigned(std::atoi(std::getenv("WST_JOYF"))) : 1000; }   // WST_JOY=<port>: fire held from frame 1000
+    if (const char* ta = std::getenv("WST_TRACEAT")) {   // run single steps until the PC reaches this address (hex); print the last 64 PCs
+        const std::uint32_t target = std::uint32_t(std::strtoul(ta, nullptr, 16)); std::uint32_t ring[2048] = {}; unsigned ri = 0;
+        while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 2047] = pc; if (pc == target) { std::printf("TRACEAT %06X reached at frame %llu; last PCs:", target, (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 2048; ++i) std::printf(" %06X", ring[(ri + i) & 2047]); std::printf("\n"); for (unsigned i = 2000; i < 2048; ++i) { int len = 0; std::string s = m.disassemble("%p: %i", ring[(ri + i) & 2047], &len); std::printf("%s\n", s.c_str()); } break; } m.executeInstructions(1); }
+    }
     if (const char* sp = std::getenv("WST_BREAKROM")) {   // run (single steps) from frame N until the PC enters the ROM start $E00000-$E00200; print the last PCs
-        const std::uint64_t from = std::strtoull(sp, nullptr, 10); std::uint32_t ring[64] = {}; unsigned ri = 0;
-        while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 63] = pc; if (m.vblCount() >= from && pc >= 0xE00000 && pc < 0xE00200 && pc != 0xE00074 && pc != 0xE000B2) { std::printf("ROM entry at frame %llu; last PCs:", (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 64; ++i) std::printf(" %06X", ring[(ri + i) & 63]); std::printf("\n"); break; } m.executeInstructions(1); }
+        const std::uint64_t from = std::strtoull(sp, nullptr, 10); std::uint32_t ring[2048] = {}; unsigned ri = 0;
+        while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 2047] = pc; if (m.vblCount() >= from && pc >= 0xE00000 && pc < 0xE00200 && pc != 0xE00074 && pc != 0xE000B2) { std::printf("ROM entry at frame %llu; last PCs:", (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 64; ++i) std::printf(" %06X", ring[(ri + i) & 63]); std::printf("\n"); break; } m.executeInstructions(1); }
     }
     unsigned dmaFrames = 0; std::uint64_t lastVbl = 0; std::map<std::uint32_t, unsigned> pcHist; const bool wantHist = std::getenv("WST_PCHIST") != nullptr; const std::uint64_t histFrom = wantHist ? std::strtoull(std::getenv("WST_PCHIST"), nullptr, 10) : 0;
     while (m.vblCount() < frames) { if (m.vblCount() != lastVbl) { lastVbl = m.vblCount(); if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "BF\n");

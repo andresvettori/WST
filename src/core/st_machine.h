@@ -152,6 +152,7 @@ private:
     mutable std::uint8_t syncAtLineStart_ = 2;
     mutable unsigned lineDeStart_ = 56, lineDeStop_ = 376;
     mutable bool rightOpenPending_ = false;
+    mutable bool blankThis_ = false;   // this line shows nothing and does not advance the video counter (hi-res pulse 50..10 cycles before the previous line end)
     mutable std::vector<std::pair<unsigned, std::uint8_t>> lineRes_;   // $FF8260 writes of the current line (cycle, value)
     mutable std::uint8_t resAtLineStart_ = 0;
     mutable unsigned lineLen_ = 512;                // 512 (50 Hz) or 508 (60 Hz): latched at cycle 56
@@ -162,6 +163,7 @@ private:
     mutable unsigned last8265_ = 0; mutable long long last8265Clock_ = 0;
     bool lineLatched60() const;
     bool detectLeftOpenByRes() const;
+    bool blankNextLine() const;
     unsigned stopMiddleCycle() const;
     bool is60At(unsigned cycle) const;
     bool detectLeftOpen() const;

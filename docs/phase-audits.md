@@ -447,3 +447,11 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Pruebas: phase_g `testGlueBorders` (508 ciclos, borde izq. por res.), `testWideLeftSte`; phase_b: el evento de Timer B llega 24 ciclos después del fin del DE (golden 641024/1252/FC29BE sin cambios con la ROM del test). ctest 14/14.
 - Demos de D:\ATARI\SD_BACKUP\E10\DEMOS (frame_dump 1500 frames): usan overscan SPOON (416×245, bordes laterales), PULSE1MB y VANEIJKC (274 líneas) y POV112 (245). SPOON (efecto que barre la posición de los pulsos 8 ciclos por línea, cuñas diagonales) queda con aspecto de ruido: sin referencia visual todavía (comparar con ASE).
 - No implementado: línea de 224 ciclos al pasar a alta en monocromo/color, "stabiliser" con corrimientos de 1–13 píxeles de Hatari, hscroll del STE con $FF8264 distinto de 0, líneas vacías/blank, sync-scroll con corrimiento por parada del shifter (res=3).
+
+## Overscan (cont.) — Hatari GLUE rules, SPOON investigation
+
+- Hatari ARM64 built locally (llvm-mingw, `C:\Users\a_vet\hatari-arm64\build-hatari.bat`) and used as reference: SPOON.MSA renders cleanly there (bubble background, right-hand strip); in WST it is still colour noise, also with borders closed (320x200), so the cause is not only overscan.
+- The CHK/bus-error at `$4B2`/`$4FE` that WST prints for SPOON is NOT a bug: Hatari's debugger (`--parse` + `b pc=$4AE :trace`) hits the same `$4AE` jump and the same bus error write at PC=$4B2 (the demo's own trick).
+- Implemented from Hatari `video.c` (semantics only): (1) a switch to high resolution 50..10 cycles before the line end makes the NEXT line empty (no data, no video counter advance, no Timer B); (2) hi-res written while the display is on at cycle <=164 stops the display at 164 (cancelled if low res returns by 164); written after 164 it no longer stops the line (Hatari removes the right border instead; not modelled).
+- Diagnostics: `WST_EXCDBG` (stacked PC/SR of exceptions, IRQ level), `WST_TRACEAT=<hexpc>` in frame_dump (last PCs + disassembly before reaching a PC).
+- Verified: ctest 14/14, NextST Full 832x274 byte-identical to before. SPOON still unresolved.
