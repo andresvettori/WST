@@ -489,3 +489,9 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 
 - The first SPOON frame's pulse stream (sync/res writes, line/cycle) now has the same structure as Hatari's (same order, same lines); with lag 4 every write is 2 cycles earlier than Hatari's, with lag 8 two cycles later (Hatari sits between). `WST_STAMP=<n>` (cycle offset of sync/res write stamps) has no effect on either demo.
 - Grid over `WST_CLAG` 4..8: NextST Full locks for lag <= 6 and SPOON opens its borders for lag >= 7: the same quantization boundary of the counter (2 bytes / 4 cycles) flips in opposite directions. Disabling the pairing (`WST_NOPAIR`) does not change this. Not resolved; default stays 4. Hatari measurements of NextST Full could not be taken (a key could not be injected into Hatari's window to select mode 5).
+
+### Counter-read log (WST_RDDBG) and lag grid, SPOON vs NextST
+- `WST_RDDBG` now prints after the counter is updated (value actually returned) with line, line cycle and `deStart`.
+- SPOON sync pass at line 34 (`$2A5A`): lag 4 and lag 8 return the same counter value (`D0=6`) but the exit read lands at cycle 74 vs 78, i.e. the whole program runs 4 cycles later against the beam; Hatari lies between (writes 2 cycles from each).
+- ASE reads the counter with `VideoCounterLag=8` and the same 2 bytes/4 cycles formula as WST, so the lag itself is not what differs from ASE.
+- Grid `WST_CLAG` x `WST_CLAGL` (NextST Full byte-identical to the lag-4 baseline / SPOON with border texture): NextST locks for CLAG<=6 with any CLAGL tested (0,8,12); SPOON shows the bubble texture with CLAG=8 and CLAGL 4 or 12 (images differ slightly between them); CLAG 6 + `WST_STAMP=2` gives noise for SPOON. No single setting satisfies both yet; default stays 4/4.

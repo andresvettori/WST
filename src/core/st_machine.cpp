@@ -585,9 +585,9 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         if (!aseBus_ && !(addr & 1)) pendingWait_ += 1;
         return ym2149_.read(addr);
     case AddressRegion::Shifter:
-        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 400000) std::fprintf(stderr, "RD line=%u %06X v=%02X de=%d first=%u acc=%llu off=%lld pc=%06X\n", glueLine_, (unsigned)addr, (unsigned)shifter_.read(addr), (int)lineHasDisplay(), (unsigned)firstDeLine(), (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)getPC()); }
         if (addr >= 0xFF8205 && addr <= 0xFF8209)
             shifter_.setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 400000) std::fprintf(stderr, "RD line=%u cyc=%u ds=%u %06X v=%02X de=%d acc=%llu off=%lld pc=%06X\n", glueLine_, glueLineCycle(), estDeStart(), (unsigned)addr, (unsigned)shifter_.read(addr), (int)lineHasDisplay(), (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)getPC()); }
         return shifter_.read(addr);
     case AddressRegion::Blitter:
         return blitter_.read(addr);
