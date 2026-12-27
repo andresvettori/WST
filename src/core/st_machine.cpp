@@ -271,7 +271,11 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         const auto clockBefore = getClock();
         pendingWait_ = 0; instrStart_ = clockBefore;
         const Fam curFam = opFamily(getIRD());
+        // LEA (d8,An,Xn) and (d8,PC,Xn) take 14 cycles on the ST (12 on a bare 68000: unaligned prefetch in this mode), rounded to 16 below (Hatari gencpu LEA note; measured in SPOON).
+        const unsigned leaIrd = getIRD();
+        const bool leaIndexed = (leaIrd & 0xF1C0) == 0x41C0 && (((leaIrd >> 3) & 7) == 6 || (leaIrd & 0x3F) == 0x3B);
         execute();
+        if (leaIndexed && !aseBus_) pendingWait_ += 2;
         // ST bus cycles are 4-cycle aligned: every instruction costs a multiple of 4.
         auto elapsed = getClock() - clockBefore;
         if (elapsed < 0) elapsed = 0;
