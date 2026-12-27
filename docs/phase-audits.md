@@ -600,3 +600,8 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - Double-click check with `wst_frame_dump` (TOS 1.62, clicks 4 frames apart on FLOPPY DISK): GEM opens the drive, so the IKBD/button path works.
   GEM drops a menu when the pointer passes the menu bar and the next click only closes it.
 - Pending: MiNT, MagiC (ROM/RAM in `D:\ATARI\Software\TWISTER`), EmuTOS+HDDRIVER boot image.
+
+## Audit: EmuTOS-HDDRIVER profile
+- `%APPDATA%\WST\profiles\EmuTOS-HDDRIVER`: EmuTOS 1.4 UK 192K ROM copy + `hd.img` on IDE 0 (direct mode: it is the profile's own system disk).
+  `hd.img` is the scratch image from the IDE audit (MBR + 720K FAT12 partition holding `AUTO\ETOS_FIX.PRG`, `AUTO\HDDRIVER.PRG`, `HDDRUTIL.APP`); tiny on purpose, repartition/grow it with HDDRUTIL or replace it.
+- `worker --profile-name EmuTOS-HDDRIVER` boots to the EmuTOS desktop with disk C. The HDDRIVER banner was verified in the IDE audit with the same image; not re-checked in the worker.
