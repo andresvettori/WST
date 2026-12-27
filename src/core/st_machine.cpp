@@ -586,8 +586,8 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return ym2149_.read(addr);
     case AddressRegion::Shifter:
         if (addr >= 0xFF8205 && addr <= 0xFF8209)
-            shifter_.setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
-        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 400000) std::fprintf(stderr, "RD line=%u cyc=%u ds=%u %06X v=%02X de=%d acc=%llu off=%lld pc=%06X\n", glueLine_, glueLineCycle(), estDeStart(), (unsigned)addr, (unsigned)shifter_.read(addr), (int)lineHasDisplay(), (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)getPC()); }
+            shifter_.setScanPosition(glueLine_ >= firstDeLine() ? std::min(glueLine_, lastDeLine() + 1) - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) { static int pn = 0; if (std::getenv("WST_RDDBG") && pn++ < 400000) std::fprintf(stderr, "RD line=%u cyc=%u ds=%u %06X v=%02X de=%d acc=%llu off=%lld ctr=%06X pc=%06X\n", glueLine_, glueLineCycle(), estDeStart(), (unsigned)addr, (unsigned)shifter_.read(addr), (int)lineHasDisplay(), (unsigned long long)glueCycleAccumulator_, (long long)(const_cast<StMachine*>(this)->getClock() - instrStart_), (unsigned)shifter_.videoCounter(), (unsigned)getPC()); }
         return shifter_.read(addr);
     case AddressRegion::Blitter:
         return blitter_.read(addr);
@@ -659,7 +659,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         static const unsigned kStampOfs = std::getenv("WST_STAMP") ? unsigned(std::atoi(std::getenv("WST_STAMP"))) : 0;   // cycle offset of the sync/resolution write stamps (Hatari stamps them 2 cycles later)
         if (addr >= 0xFF8201 && addr <= 0xFF820D && std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "VW %06X %02X t %lld\n", static_cast<unsigned>(addr), static_cast<unsigned>(val), static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
         shifter_.setBeamCycle(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)));
-        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
+        if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= firstDeLine() ? std::min(glueLine_, lastDeLine() + 1) - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
         { const unsigned wc = blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_) + kStampOfs);
           if (addr == 0xFF8260) lineRes_.emplace_back(wc, static_cast<std::uint8_t>(val & 3));
           // STE 16 extra pixels on the left (ASE OnHScrollWrite): $FF8264 = 0 within 40 cycles of a non-zero $FF8265
