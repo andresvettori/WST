@@ -656,16 +656,17 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         dmaFdc_.setDriveSelect(ym2149_.portA());
         return;
     case AddressRegion::Shifter:
+        static const unsigned kStampOfs = std::getenv("WST_STAMP") ? unsigned(std::atoi(std::getenv("WST_STAMP"))) : 0;   // cycle offset of the sync/resolution write stamps (Hatari stamps them 2 cycles later)
         if (addr >= 0xFF8201 && addr <= 0xFF820D && std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "VW %06X %02X t %lld\n", static_cast<unsigned>(addr), static_cast<unsigned>(val), static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
         shifter_.setBeamCycle(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)));
         if (addr >= 0xFF8205 && addr <= 0xFF8209) const_cast<AtariShifter&>(shifter_).setScanPosition(glueLine_ >= firstDeLine() ? glueLine_ - firstDeLine() : 0, glueLineCycle(), lineHasDisplay(), estDeStart());
-        { const unsigned wc = blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_));
+        { const unsigned wc = blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_) + kStampOfs);
           if (addr == 0xFF8260) lineRes_.emplace_back(wc, static_cast<std::uint8_t>(val & 3));
           // STE 16 extra pixels on the left (ASE OnHScrollWrite): $FF8264 = 0 within 40 cycles of a non-zero $FF8265
           const long long nowClk = const_cast<StMachine*>(this)->getClock();
           if (addr == 0xFF8265) { last8265_ = val & 15; last8265Clock_ = nowClk; wideLeftNext_ = false; }
           else if (addr == 0xFF8264) wideLeftNext_ = (val & 15) == 0 && last8265_ != 0 && nowClk - last8265Clock_ <= 40; }
-        if (addr == 0xFF820A) lineSync_.emplace_back(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)), static_cast<std::uint8_t>(val & 3));
+        if (addr == 0xFF820A) lineSync_.emplace_back(blitBeam_ >= 0 ? static_cast<unsigned>(blitBeam_) : static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_) + kStampOfs), static_cast<std::uint8_t>(val & 3));
         // Bottom-border overscan (ASE VideoTiming.OnSyncWrite): a 60 Hz pulse around the 50 Hz stop line (263) makes the display miss its stop.
         if ((addr == 0xFF8260 || addr == 0xFF820A) && std::getenv("WST_SYNCTRACE")) std::fprintf(stderr, "SY%s %02X line %u cyc %llu pc=%06X vbl=%llu\n", addr == 0xFF8260 ? "R" : "S", (unsigned)val, glueLine_, (unsigned long long)(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)), (unsigned)getPC(), (unsigned long long)vblCount_);
         if (addr == 0xFF820A && !(val & 2) && !topOpen_ && glueLine_ < kFirstDeLine && glueLine_ >= kFirstDeLineTopOpen - 2 && glueLine_ <= kFirstDeLineTopOpen + 1) topOpen_ = true;   // top border (ASE OnSyncWrite)
