@@ -553,3 +553,11 @@ Consulted: esp32ste `acsi.c` (HDC select through the DMA chip, first byte with A
 - Verified: new `wst_phase_r` (INQUIRY, READ(6) with DMA address/count, ICD READ CAPACITY, WRITE(6) landing in the file, out-of-range → CHECK CONDITION); ctest 16/16.
 - **Real-world check**: the user's PPERA iTOS 2.16 ROM (`26UBOM17.IMW`, 256 KB, TOS 2.16, base `$E00030`, extracted to a scratch directory) boots on an STE (4 MB) from `JUAU2.img` (7 000 000 000 bytes, read-only) as ACSI 0: PPERA's autoboot driver in sector 0 runs, the partitions mount, and `GMMJ.PRG` (the game menu, 2 900 titles) is on screen after 312 sector reads.
 - Not yet verified: launching games from that menu (needs scripted input), writes on the real image (all tests read-only), TT/Mega STE, HDDRIVER via ACSI, profile/config fields for images.
+
+### First game launches from the PPERA menu (GMMJ) — status: WST crashes, Hatari not yet comparable
+
+Tooling added to `wst_frame_dump` (diagnostic only): `WST_SCRIPT` (timed key/mouse/joystick/screenshot events), `WST_GEMTRACE` (GEMDOS/AES-shell call log, ring of last PCs at Pterm), `WST_RINGAT`, `WST_WATCHV`, `WST_SAVERAM`.
+Findings on WST (iTOS 2.16 + `JUAU2.img` as ACSI 0, STE 4 MB):
+- GMMJ boots to its list in WST and in Hatari alike (same ROM, same image; Hatari run with `--protect-hd on`).
+- Selecting a game (joystick fire, or left-shift + click) makes GMMJ end with `Pterm(-1)` from the ROM's exception handler: the program takes a bus error at `$0222C4`: `move.b (A0)+,(A1)+` with A1 = 0 in user mode (destination copied from a GMMJ variable at `$227BC`, which is never non-zero in our run; just before it a string copy reads from address 0, so the same variable is used as a pointer to the selected game's path). No GEMDOS file operation happens between the click and the crash.
+- Not yet known whether a real ST/Hatari sets that variable (unexplained difference in WST) or whether GMMJ needs another condition (e.g. its own selection step). The comparison with Hatari is pending: key injection into Hatari's window worked for the boot (no input needed) but letter keys mapped as a keyboard joystick did not move GMMJ's selection, and mouse injection into Hatari is not available; a different input route (Hatari `--parse` debugger writing memory / a real SDL event injection) is needed.
