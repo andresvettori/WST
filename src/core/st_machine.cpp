@@ -387,7 +387,10 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             }
             if (blankThis_ || blankEarlyHi()) { lineDeStart_ = lineDeStop_ = 56; lineShiftNow = 0; }
             shifter_.setLineShift(lineShiftNow);
-            timerBPending_ = true; timerBAt_ = lineDeStop_ + kTimerBDelay;
+            timerBPending_ = true;
+            // Hatari: the DE end of a right border opened by a 60 Hz write at 376 is 512 + HSync_On_Offset_Low (460 STE, 462 STF); Timer B follows that DE end,
+            // while the bytes fetched per line (renderLine, from the 464 fetch stop) are fixed (26 + 160 + 44).
+            timerBAt_ = (lineDeStop_ == 464 ? (isSte_ ? 460u : 462u) : lineDeStop_) + kTimerBDelay;
             if (blankThis_) timerBPending_ = false;
             if (lineDeStop_ > kDeEndCycle) rightOpenPending_ = true;   // the line keeps being fetched until its stop
             else renderDisplayLine();
