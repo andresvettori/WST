@@ -18,6 +18,13 @@ struct DriveMap {                  // host folder exposed as a GEMDOS drive (GEM
     DiskMode mode = DiskMode::Direct; // direct: write the folder; overlay: folder untouched, changes aside; readonly
 };
 
+struct HardDisk {                  // raw hard-disk image on the ACSI bus (unit 0-7) or the IDE port (unit 0-1)
+    std::string bus = "acsi";     // "acsi" | "ide"
+    unsigned unit = 0;
+    std::string path;
+    bool readOnly = true;          // default: the image is never written (safe for big shared images)
+};
+
 struct FloppySlot {
     std::string path;              // .st / .msa
     DiskMode mode = DiskMode::Overlay;
@@ -31,6 +38,7 @@ struct Profile {
     // storage
     std::optional<FloppySlot> floppyA, floppyB;
     std::optional<std::vector<DriveMap>> drives;   // a layer replaces the whole list
+    std::optional<std::vector<HardDisk>> hardDisks;   // a layer replaces the whole list
     std::optional<bool> autorunFloppies;           // floppy images (.st/.msa) boot at once (default true); false: desktop first, the disk inserted after it is up
     std::optional<bool> gemdos;                    // true: GEMDOS bridge (host folders as drives); unset/false: simple floppy of the program folder
     std::optional<std::string> onFolderChange;     // simple floppy mode, folder changed since the cache was made: "update" (default) | "ask" | "ignore"

@@ -1,0 +1,5 @@
+{
+  "machine": { "model": "ste", "rom": "C:\\Atari\\ROMS\\tos162uk.rom", "ramKb": 4096 },
+  "storage": { "hardDisks": [ { "bus": "acsi", "unit": 0, "path": "C:\\Atari\\JUAU2.img" } ] },
+  "input": { "joystick": true }
+}

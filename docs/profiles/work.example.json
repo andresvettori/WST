@@ -1,0 +1,4 @@
+{
+  "machine": { "model": "ste", "rom": "C:\\Atari\\ROMS\\tos206uk.img", "ramKb": 4096 },
+  "storage": { "hardDisks": [ { "bus": "ide", "unit": 0, "path": "C:\\Atari\\work.img", "mode": "direct" } ] }
+}

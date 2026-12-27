@@ -74,6 +74,16 @@ int main() {
     err.clear();
     const Profile clamp = profileFromJson(R"({"video":{"scale":99},"audio":{"volume":500},"storage":{"floppyA":"a.st"}})", err);
     REQUIRE(*clamp.scale == 8 && *clamp.volume == 100 && clamp.floppyA->mode == DiskMode::Overlay);
+    {   // hard-disk images: round trip, defaults (read-only), clamps, bad entries dropped, a layer replaces the list
+        const Profile hd = profileFromJson(R"({"storage":{"hardDisks":[{"bus":"ACSI","unit":0,"path":"a.img"},{"bus":"ide","unit":5,"path":"b.img","mode":"direct"},{"bus":"scsi","path":"c.img"},{"bus":"ide","path":""}]}})", err);
+        REQUIRE(err.empty() && hd.hardDisks && hd.hardDisks->size() == 2);
+        REQUIRE((*hd.hardDisks)[0].bus == "acsi" && (*hd.hardDisks)[0].readOnly);
+        REQUIRE((*hd.hardDisks)[1].bus == "ide" && (*hd.hardDisks)[1].unit == 1 && !(*hd.hardDisks)[1].readOnly);
+        const Profile hd2 = profileFromJson(profileToJson(hd), err);
+        REQUIRE(hd2.hardDisks && hd2.hardDisks->size() == 2 && (*hd2.hardDisks)[1].path == "b.img" && !(*hd2.hardDisks)[1].readOnly);
+        Profile over; over.hardDisks = std::vector<HardDisk>{};
+        REQUIRE(merge(hd, over).hardDisks->empty());
+    }
     fs::remove_all(dir);
     std::puts("PASS phase J");
     return 0;

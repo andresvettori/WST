@@ -574,3 +574,8 @@ Same setup (STE 4 MB, `JUAU2.img` ACSI 0 read-only, GMMJ + joystick-fire launch,
 - Hatari comparison: input into Hatari's window from outside is unreliable here. An attempt with `SendKeys` went to the user's foreground window instead of Hatari (not repeated; the screenshot taken was deleted). A comparison needs Hatari's own control socket or the user driving it by hand.
 
 Note (user): TOS 2.06 (and iTOS 2.16, which is built on it) is known to be incompatible with many ST/STE games, so the GMMJ failure under 2.x is expected and not an emulation bug to chase. Planned profiles: **games → TOS 1.62** (or 1.04/1.02 for older titles), **serious software (DTP/CAD/dev tools) → TOS 2.06 / iTOS 2.16 or EmuTOS + HDDRIVER**.
+
+## Profiles: hard-disk images in `storage.hardDisks`
+
+`Profile::hardDisks` (bus `acsi`|`ide`, unit, path, read-only by default, `"mode":"direct"` to write); JSON load/save, layer merge (a layer replaces the list), phase J test extended (round trip, defaults, unit clamp, bad entries dropped, replacement); worker applies the profile's list after the machine is built, and `--acsiN/--ideN/--hd-ro` flow through the same profile layer (command line wins). Docs: `docs/config.md` section and `docs/profiles/{games,work}.example.json`. Checked: `worker --profile games.json` (TOS 1.62 UK + `JUAU2.img` on ACSI 0, read-only) boots to the GMMJ list; ctest 16/16.
+Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big images, boot-set selection (XBOOT-like).

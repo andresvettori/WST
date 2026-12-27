@@ -64,3 +64,16 @@ As on the real IKBD (and Hatari's): while the mouse is on (the default), joystic
 ## Jagpad / STE pads on the host
 
 With `machine.model: "ste"`: gamepad 1 is pad A and gamepad 2 (if connected, hot-plug) is pad B; both: D-pad/left stick = directions, A/B/X = A/B/C, Y or Back = Option, Start = Pause, shoulders = `*` and `#`. With the keyboard joystick on (F8), the digit row or numpad gives the keypad `0`-`9`, `-` or numpad `*` = `*`, `=` or numpad `/` = `#` (pad A). Paddles are digital (centre/extremes).
+
+## Hard-disk images (`storage.hardDisks`)
+
+Raw disk images on the ACSI bus (units 0-7) or the IDE port (units 0-1, Falcon-layout registers at `$F00000`, usable on any model; HDDRIVER and EmuTOS find it). A layer replaces the whole list. **Images open read-only unless `"mode": "direct"`** (big shared images should not be written by accident). CLI: `--acsi0..7 <img>`, `--ide0/--ide1 <img>` replace the profile's list; they open writable unless `--hd-ro`.
+
+```json
+{
+  "machine": { "model": "ste", "rom": "C:\\ROMS\\tos162uk.rom", "ramKb": 4096 },
+  "storage": { "hardDisks": [ { "bus": "acsi", "unit": 0, "path": "D:\\Atari\\JUAU2.img" } ] }
+}
+```
+
+Suggested profiles (pass with `--profile`): *Games* = TOS 1.62 + the PPERA image on ACSI 0 (TOS 2.x is not game-compatible); *Work* = TOS 2.06 / iTOS 2.16, or EmuTOS + `AUTO\ETOS_FIX.PRG` + HDDRIVER, with the working disk on IDE 0.
