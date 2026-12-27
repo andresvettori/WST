@@ -35,6 +35,11 @@ int main(int argc, char** argv) {
         const std::uint32_t target = std::uint32_t(std::strtoul(ta, nullptr, 16)); std::uint32_t ring[2048] = {}; unsigned ri = 0;
         while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 2047] = pc; if (pc == target) { std::printf("TRACEAT %06X reached at frame %llu; last PCs:", target, (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 2048; ++i) std::printf(" %06X", ring[(ri + i) & 2047]); std::printf("\n"); for (unsigned i = 2000; i < 2048; ++i) { int len = 0; std::string s = m.disassemble("%p: %i", ring[(ri + i) & 2047], &len); std::printf("%s\n", s.c_str()); } break; } m.executeInstructions(1); }
     }
+    if (const char* ia = std::getenv("WST_ITERAT")) {   // run until the PC reaches this address, then print 70 instructions with their cycle cost
+        const std::uint32_t target = std::uint32_t(std::strtoul(ia, nullptr, 16)); bool hit = false;
+        while (m.vblCount() < frames) { if ((m.getPC() & 0xFFFFFF) == target && m.vblCount() > frames / 2) { hit = true; break; } m.executeInstructions(1); }
+        if (hit) { std::uint64_t t0 = m.totalCycles(), sum = 0; for (int i = 0; i < 70; ++i) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; int len = 0; std::string s = m.disassemble("%p: %i", pc, &len); const std::uint64_t b = m.totalCycles(); m.executeInstructions(1); const std::uint64_t d = m.totalCycles() - b; sum += d; std::printf("IT %-48s %llu (sum %llu)\n", s.c_str(), (unsigned long long)d, (unsigned long long)sum); } (void)t0; }
+    }
     if (const char* sp = std::getenv("WST_BREAKROM")) {   // run (single steps) from frame N until the PC enters the ROM start $E00000-$E00200; print the last PCs
         const std::uint64_t from = std::strtoull(sp, nullptr, 10); std::uint32_t ring[2048] = {}; unsigned ri = 0;
         while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 2047] = pc; if (m.vblCount() >= from && pc >= 0xE00000 && pc < 0xE00200 && pc != 0xE00074 && pc != 0xE000B2) { std::printf("ROM entry at frame %llu; last PCs:", (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 64; ++i) std::printf(" %06X", ring[(ri + i) & 63]); std::printf("\n"); break; } m.executeInstructions(1); }

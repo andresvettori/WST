@@ -471,3 +471,10 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Still different: the first sync pulses of a frame fall ~3 lines later than Hatari's (WST top pulse at line 36 vs Hatari line 33), so the demo's top border is not opened in WST and its later phases are offset by a constant (+190 cycles). The demo syncs on the video counter low byte (`$FF8209`) wrapping at 256-byte boundaries ($268C routine) and on its first non-zero value ($2A5A); the counter model (2 bytes / 4 cycles, lag) matches Hatari's rule, so the remaining suspect is the exact line/byte accounting of earlier lines (borders/blank lines) that the counter wraps depend on.
 - Diagnostics added: `WST_WATCHW=<hexaddr>` (writes with pc/line/cycle), `WST_DUMP=<addr>:<len>`, richer `WST_RDDBG`, `WST_DASM` now 80 instructions.
 - Verified: ctest 14/14, NextST Full byte-identical. SPOON still noise.
+
+## SPOON investigation (cont.) — YM word waits, counter lag
+
+- Hatari (`--trace video_border_h`) shows SPOON's frames with lines 40+ at `4<->460` (left+right open); with the YM fix WST's loop at `$D1CC` now takes 512 cycles per line (measured with `WST_ITERAT=<pc>`: per-instruction cycles), like Hatari's.
+- YM2149 wait states: byte access (movep) +1, word access +2 (indexed `move.l d(An,Xn),(A5)` lands off the 4-cycle slot), then rounded to the 4-cycle bus slot.
+- With the counter lag at 8 (Hatari's constant: `FrameCycles - 8`), 238 of 245 lines of that SPOON frame open both borders and the bubble texture appears (`WST_CLAG=8`). NextST (same `move.b (A5),D3 / beq / sub.w / lsl.l` sync loop) only locks with 4. The default stays 4; the difference between both demos' counter phase is open (suspects: counter start for 60 Hz / top-border lines, Hatari's `LEFT_OFF` counter `-2` rule, the exact access offset of the read).
+- Diagnostics: `WST_ITERAT=<hexpc>` (cycles per instruction from that PC), `WST_CLAGL` (lag for left-open lines).

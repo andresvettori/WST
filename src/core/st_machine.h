@@ -153,6 +153,7 @@ private:
     mutable unsigned lineDeStart_ = 56, lineDeStop_ = 376;
     mutable bool rightOpenPending_ = false;
     mutable bool blankThis_ = false;   // this line shows nothing and does not advance the video counter (hi-res pulse 50..10 cycles before the previous line end)
+    mutable bool wordAccess_ = false;   // inside a 16-bit write (YM wait states differ for byte accesses)
     mutable bool hiLeftOpenNext_ = false, hiLeftOpenThis_ = false;   // right border opened by high resolution -> next line opens its left border
     mutable std::vector<std::pair<unsigned, std::uint8_t>> lineRes_;   // $FF8260 writes of the current line (cycle, value)
     mutable std::uint8_t resAtLineStart_ = 0;

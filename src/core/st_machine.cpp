@@ -648,7 +648,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         steAudio_.write(addr, val);
         return;
     case AddressRegion::Ym2149:
-        if (!aseBus_ && !(addr & 1)) pendingWait_ += 1;   // YM2149 access: 1 wait state per access, the instruction then rounds to whole bus slots (esp32ste, measured from Hatari)
+        if (!aseBus_ && !(addr & 1)) pendingWait_ += wordAccess_ ? 2 : 1;   // YM2149: a byte access (movep) 1 wait state, a word access 2 (it lands off the 4-cycle slot in indexed modes); the instruction then rounds to whole bus slots (esp32ste / Hatari loops: SPOON)
         ym2149_.write(addr, val);
         dmaFdc_.setDriveSelect(ym2149_.portA());
         return;
@@ -702,8 +702,10 @@ void StMachine::write16(moira::u32 addr, moira::u16 val) const {
         return;
     }
     alignBus(addr);
+    wordAccess_ = true;
     wr8(addr, static_cast<moira::u8>(val >> 8));
     wr8(addr + 1, static_cast<moira::u8>(val));
+    wordAccess_ = false;
 }
 
 void StMachine::write32(moira::u32 addr, moira::u32 val) const {

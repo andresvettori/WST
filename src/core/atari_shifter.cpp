@@ -43,7 +43,9 @@ void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, boo
     // word per 4 cycles from the display start; after the line was fetched it stays at its end.
     // ASE / Hatari use 8 measured at the end of the bus access; our read callback fires earlier in the access, and the sync loops of
     // NextST (written against Hatari) lock onto the full four-border pattern only with 4 here (0 and 8 fall into other phases).
-    static const unsigned kCounterLag = std::getenv("WST_CLAG") ? unsigned(std::atoi(std::getenv("WST_CLAG"))) : 4;
+    static const unsigned kBaseLag = std::getenv("WST_CLAG") ? unsigned(std::atoi(std::getenv("WST_CLAG"))) : 4;
+    static const unsigned kLeftLag = std::getenv("WST_CLAGL") ? unsigned(std::atoi(std::getenv("WST_CLAGL"))) : 4;
+    const unsigned kCounterLag = deStart <= 4 ? kLeftLag : kBaseLag;   // default 4 (NextST locks); Hatari uses 8 and SPOON only locks with WST_CLAG=8 (open issue, see audit)
     unsigned done = 0;
     if (deActive && lineCycle >= deStart + kCounterLag) {
         done = (lineCycle - kCounterLag - deStart) / 2 & ~1u;   // bytes fetched so far (2 cycles/byte pair)
