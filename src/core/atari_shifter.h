@@ -46,6 +46,8 @@ public:
     // Raster palette: the line's start palette and its register writes, replayed at the pixel where each happened.
     void startLine() { lineStartPal_ = palette_; palEvents_.clear(); }
     // Overscan pixel tricks (Hatari DisplayPixelShift): picture shift in pixels (>0 skips pixels at the left, <0 adds blanks); the frame shift stays until the frame ends, the line shift only for the next rendered line.
+    // Hatari/hardware: the video counter reloads from the base registers at line 310 (50 Hz) / 260 (60 Hz), not at the vertical sync.
+    void restartCounter() { restartBase_ = baseAddress(); counterRestarted_ = restartLatched_ = true; counter_ = restartBase_; }
     void setFrameShift(int px) { frameShift_ = px; }
     void setLineShift(int px) { lineShift_ = px; }
     void adjustCounter(int bytes) { lineAddr_ = static_cast<std::uint32_t>(static_cast<int>(lineAddr_) + bytes); }
@@ -69,6 +71,7 @@ private:
     std::uint32_t frameBase_ = 0;
     std::uint32_t lineAddr_ = 0;
     int frameShift_ = 0, lineShift_ = 0;
+    bool counterRestarted_ = false, restartLatched_ = false; std::uint32_t restartBase_ = 0;
     std::uint32_t counter_ = 0;
     unsigned scanLine_ = 0, scanDone_ = 0;   // display line and bytes fetched when the counter was last sampled
     struct PalEvent { unsigned cycle; unsigned index; std::uint16_t value; };

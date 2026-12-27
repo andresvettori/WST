@@ -351,6 +351,8 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         std::uint64_t next = lineLen_;
         auto consider = [&](std::uint64_t c) { if (c > acc && c < next) next = c; };
         consider(kDeStartCycle);                                   // latch of the line length; DE start of a normal line
+        const unsigned restartLine = (shifter_.syncReg() & 2) ? 310 : 260, restartPos = isSte_ ? 60 : 56;
+        if (glueLine_ == restartLine) consider(restartPos);
         if (inDeLine) {
             consider(kDeEndCycle);
             if (rightOpenPending_) consider(lineDeStop_);
@@ -360,6 +362,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         glueCycleAccumulator_ += step;
         cycles -= step;
         const std::uint64_t now = glueCycleAccumulator_;
+        if (glueLine_ == restartLine && now == restartPos) shifter_.restartCounter();   // the video counter reloads from the base registers here (Hatari RestartVideoCounter)
         if (now == kDeStartCycle) {
             lineLen_ = lineLatched60() ? 508 : 512;                // the GLUE looks at the frequency once per line, here
             if (inDeLine) mfp_.setTimerInput(1, true);

@@ -65,6 +65,7 @@ public:
     bool lineHasDisplay() const;
     unsigned estDeStart() const;
     unsigned glueLine() const { return glueLine_; }
+    std::uint64_t glueAccumulator() const { return glueCycleAccumulator_; }
     // Beam position (cycle of the line) of the bus access being executed: the line cycle at the start of the instruction plus the clock inside it.
     unsigned glueLineCycle() const { return static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)); }
     AtariIkbd& ikbd() { return acia_.ikbd(); }

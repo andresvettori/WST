@@ -35,6 +35,10 @@ int main(int argc, char** argv) {
         const std::uint32_t target = std::uint32_t(std::strtoul(ta, nullptr, 16)); std::uint32_t ring[2048] = {}; unsigned ri = 0;
         while (m.vblCount() < frames) { const std::uint32_t pc = m.getPC() & 0xFFFFFF; ring[ri++ & 2047] = pc; if (pc == target) { std::printf("TRACEAT %06X reached at frame %llu; last PCs:", target, (unsigned long long)m.vblCount()); for (unsigned i = 0; i < 2048; ++i) std::printf(" %06X", ring[(ri + i) & 2047]); std::printf("\n"); for (unsigned i = 2000; i < 2048; ++i) { int len = 0; std::string s = m.disassemble("%p: %i", ring[(ri + i) & 2047], &len); std::printf("%s\n", s.c_str()); } break; } m.executeInstructions(1); }
     }
+    if (const char* pp = std::getenv("WST_PCPROBE")) {   // WST_PCPROBE=<hexpc>:<dreg>: each time the PC reaches it print vbl, line, line cycle and the data register (compare with Hatari's debugger)
+        const std::uint32_t target = std::uint32_t(std::strtoul(pp, nullptr, 16)); const char* c = std::strchr(pp, ':'); const int dr = c ? std::atoi(c + 1) : 0; unsigned n = 0;
+        while (m.vblCount() < frames) { if ((m.getPC() & 0xFFFFFF) == target && n++ < 4000) std::printf("PROBE vbl=%llu line=%u cyc=%llu D%d=%X\n", (unsigned long long)m.vblCount(), m.glueLine(), (unsigned long long)m.glueAccumulator(), dr, (unsigned)m.getD(dr)); m.executeInstructions(1); }
+    }
     if (const char* ia = std::getenv("WST_ITERAT")) {   // run until the PC reaches this address, then print 70 instructions with their cycle cost
         const std::uint32_t target = std::uint32_t(std::strtoul(ia, nullptr, 16)); bool hit = false;
         while (m.vblCount() < frames) { if ((m.getPC() & 0xFFFFFF) == target && m.vblCount() > frames / 2) { hit = true; break; } m.executeInstructions(1); }

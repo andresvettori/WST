@@ -30,6 +30,7 @@ std::uint32_t AtariShifter::baseAddress() const {
 std::uint32_t AtariShifter::videoCounter() const { return counter_; }
 
 void AtariShifter::setScanPosition(unsigned displayLine, unsigned lineCycle, bool deActive, unsigned deStart) {
+    if (counterRestarted_) { counter_ = restartBase_; scanRendered_ = true; scanLine_ = 0; scanDone_ = 0; return; }   // after the restart line the counter holds the frame base
     const unsigned bytesPerLine = (mode_ & 3) >= 2 ? 80 : 160;
     const unsigned stride = bytesPerLine + (ste_ ? lineWidth_ * 2u : 0u);
     const unsigned lines = (mode_ & 3) >= 2 ? 2 : 1;  // mono: 2 rows per PAL line
@@ -123,7 +124,9 @@ void AtariShifter::beginFrame() {
     linesRendered_ = 0;
     wide_ = false;
     lineStart_.clear(); lineBytes_.clear();
-    frameBase_ = lineAddr_ = baseAddress();
+    counterRestarted_ = false;
+    frameBase_ = lineAddr_ = restartLatched_ ? restartBase_ : baseAddress();
+    restartLatched_ = false;
     if (std::getenv("WST_BLITSEQ")) std::fprintf(stderr, "SF %06X\n", frameBase_);
     counter_ = frameBase_;
 }
