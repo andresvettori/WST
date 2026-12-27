@@ -118,6 +118,7 @@ int main(int argc, char** argv) {
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
     std::string extraProfile;
+    std::string acsiImage[8];
     std::string ideImage[2]; bool ideReadOnly = false;   // IDE hard-disk images ($F00000, Falcon layout); --ide-ro keeps the file untouched
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -129,7 +130,8 @@ int main(int argc, char** argv) {
         else if (a == "--disk" && i + 1 < argc) cli.floppyA = wst::FloppySlot{argv[++i], wst::DiskMode::Direct};
         else if (a == "--ide0" && i + 1 < argc) ideImage[0] = argv[++i];
         else if (a == "--ide1" && i + 1 < argc) ideImage[1] = argv[++i];
-        else if (a == "--ide-ro") ideReadOnly = true;
+        else if (a == "--ide-ro" || a == "--hd-ro") ideReadOnly = true;
+        else if (a.rfind("--acsi", 0) == 0 && a.size() == 7 && a[6] >= 0x30 && a[6] <= 0x37 && i + 1 < argc) acsiImage[a[6] - 0x30] = argv[++i];
         else if (a == "--dir" && i + 1 < argc) dirPath = argv[++i];
         else if (a == "--config-dir" && i + 1 < argc) cfgDir = argv[++i];
         else if (a == "--profile" && i + 1 < argc) extraProfile = argv[++i];
@@ -181,6 +183,7 @@ int main(int argc, char** argv) {
         }
         machine.setRamSize(ramKb * 1024);
         machine.reset();
+        for (unsigned n = 0; n < 8; n++) if (!acsiImage[n].empty() && !machine.fdc().acsi().attach(n, acsiImage[n], ideReadOnly)) { std::fprintf(stderr, "Cannot open ACSI image '%s'\n", acsiImage[n].c_str()); return 1; }
         for (unsigned n = 0; n < 2; n++) if (!ideImage[n].empty() && !machine.ide().attach(n, ideImage[n], ideReadOnly)) { std::fprintf(stderr, "Cannot open IDE image '%s'\n", ideImage[n].c_str()); return 1; }
 
         // Drive A: explicit image, host folder, or a folder built around the requested program.

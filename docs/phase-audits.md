@@ -543,3 +543,13 @@ Consulted: esp32ste `falcon_ide.c` (task-file layout, command set, bus order) an
 
 HDDRIVER's manual does not state the IDE address; tested empirically. Setup (scratch only, nothing of the user's modified): a throw-away IDE image = MBR (one FAT12 partition) + a floppy-format folder holding `AUTO\ETOS_FIX.PRG` (efix102) and `AUTO\HDDRIVER.PRG` (13.02); EmuTOS 1.4 US on an STE, 4 MB, `WST_IDE0=<image>`. At frame ~310 the screen shows "EmuTOS Hard Disk Driver Fix V1.02", then "HDDRIVER V13.02" with **"Atari IDE 0.0: WST IDE DISK IMAGE"** (our IDENTIFY string) and the other IDE/ACSI slots "[No device]": HDDRIVER finds the Falcon-layout IDE port on a plain STE and reads IDENTIFY correctly (byte order of the data register matches). ETOS_FIX reported "Partition C: is Windows compatible, ETOS_FIX not applied" (expected for that test partition; the fix is only needed for Atari-style partitions).
 Not yet verified: HDDRIVER mounting the user's 7 GB image (its sector 0 carries a PPERA autoboot driver aimed at ACSI), writes through HDDRIVER, TOS 2.06/iTOS instead of EmuTOS.
+
+## Hard-disk images: ACSI front end
+
+Consulted: esp32ste `acsi.c` (HDC select through the DMA chip, first byte with A0 low, per-byte interrupt, status byte, REQUEST SENSE/INQUIRY/MODE SENSE/READ CAPACITY/READ/WRITE, ICD `$1F` extended form) and the ASE ACSI driver as architecture reference; reimplemented.
+
+- `atari_acsi.{h,cpp}`: 8 devices on `HdImage` files; command bytes arrive through `$FF8604` when mode bit 3 (HDC) is set; every non-final byte raises the interrupt (GPIP 5) as "ready for the next byte"; the final one runs after ~1000 cycles + 2 per byte moved, then the status byte and interrupt. Data moves through the DMA chip's address/sector count (`AtariDmaFdc` implements `AcsiDma`: `toRam`/`fromRam`; the count runs down, data stops when it runs out). A target with no image does not answer. GPIP 5 now combines floppy INTRQ and ACSI.
+- Worker: `--acsi0..7 <image>`, `--hd-ro` (also `--ide-ro`); `wst_frame_dump`: `WST_ACSI0..7` (read-only).
+- Verified: new `wst_phase_r` (INQUIRY, READ(6) with DMA address/count, ICD READ CAPACITY, WRITE(6) landing in the file, out-of-range → CHECK CONDITION); ctest 16/16.
+- **Real-world check**: the user's PPERA iTOS 2.16 ROM (`26UBOM17.IMW`, 256 KB, TOS 2.16, base `$E00030`, extracted to a scratch directory) boots on an STE (4 MB) from `JUAU2.img` (7 000 000 000 bytes, read-only) as ACSI 0: PPERA's autoboot driver in sector 0 runs, the partitions mount, and `GMMJ.PRG` (the game menu, 2 900 titles) is on screen after 312 sector reads.
+- Not yet verified: launching games from that menu (needs scripted input), writes on the real image (all tests read-only), TT/Mega STE, HDDRIVER via ACSI, profile/config fields for images.

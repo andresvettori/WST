@@ -36,6 +36,8 @@ void AtariDmaFdc::reset() {
     mode_ = 0;
     hdcStatus_ = 0;
     dmaError_ = false;
+    acsi_.setDma(this);
+    acsi_.reset();
     command_ = status_ = track_ = data_ = 0;
     sector_ = 1;
     typeI_ = true;
@@ -191,7 +193,7 @@ std::uint8_t AtariDmaFdc::read(std::uint32_t a) {
     switch (a) {
     case 0xFF8605:
         if (mode_ & 0x10) return static_cast<std::uint8_t>(sectorCount_);
-        if ((mode_ & 0x18) == 0x08) return hdcStatus_;   // no ACSI device
+        if ((mode_ & 0x18) == 0x08) return acsi_.status();
         switch ((mode_ >> 1) & 3) {
         case 0: return readStatus();
         case 1: return track_;
@@ -214,7 +216,7 @@ void AtariDmaFdc::write(std::uint32_t a, std::uint8_t v) {
     switch (a) {
     case 0xFF8605:
         if (mode_ & 0x10) { sectorCount_ = v; return; }            // sector count register
-        if ((mode_ & 0x18) == 0x08) return;                        // ACSI: nothing attached
+        if ((mode_ & 0x18) == 0x08) { acsi_.commandByte(v, !(mode_ & 0x02)); return; }   // ACSI: A0 low = a command's first byte
         switch ((mode_ >> 1) & 3) {
         case 0: writeCommand(v); break;
         case 1: track_ = v; break;
@@ -382,9 +384,32 @@ void AtariDmaFdc::complete() {
 
 void AtariDmaFdc::tick(std::uint64_t cycles) {
     cycles_ += cycles;
+    acsi_.tick(cycles);
     if (op_ == Op::None) return;
     countdown_ -= static_cast<std::int64_t>(cycles);
     if (countdown_ <= 0) complete();
+}
+
+}
+
+namespace wst {
+
+// DMA transfers for ACSI devices: a block at the DMA address, the sector count counts down.
+bool AtariDmaFdc::toRam(const std::uint8_t* src, unsigned len) {
+    if (sectorCount_ == 0) return false;
+    if (ram_ && std::size_t(dmaAddress_) + len <= ramSize_) std::memcpy(ram_ + dmaAddress_, src, len);
+    dmaAddress_ += len;
+    sectorCount_ = sectorCount_ > (len + 511) / 512 ? sectorCount_ - (len + 511) / 512 : 0;
+    return true;
+}
+
+bool AtariDmaFdc::fromRam(std::uint8_t* dst, unsigned len) {
+    if (sectorCount_ == 0) return false;
+    if (ram_ && std::size_t(dmaAddress_) + len <= ramSize_) std::memcpy(dst, ram_ + dmaAddress_, len);
+    else std::memset(dst, 0, len);
+    dmaAddress_ += len;
+    sectorCount_ = sectorCount_ > (len + 511) / 512 ? sectorCount_ - (len + 511) / 512 : 0;
+    return true;
 }
 
 }

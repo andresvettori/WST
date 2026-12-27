@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
     if (argc > 4) m.setRamSize(std::strtoull(argv[4], nullptr, 10) * 1024);
     m.reset();
     if (const char* dsk = std::getenv("WST_DISK")) { if (!m.fdc().loadDisk(0, dsk)) { std::fprintf(stderr, "bad disk\n"); return 1; } }
+    for (unsigned n = 0; n < 8; n++) { char nm[16]; std::snprintf(nm, sizeof nm, "WST_ACSI%u", n); if (const char* v = std::getenv(nm)) if (!m.fdc().acsi().attach(n, v, true)) { std::fprintf(stderr, "bad acsi image %s\n", v); return 1; } }
     for (unsigned n = 0; n < 2; n++) { const char* v = std::getenv(n ? "WST_IDE1" : "WST_IDE0"); if (v && !m.ide().attach(n, v, true)) { std::fprintf(stderr, "bad ide image %s\n", v); return 1; } }   // read-only: test runs never touch the image
     if (const char* dir = std::getenv("WST_HOSTDIR")) {
         wst::HostFloppyOptions o; std::string err; std::vector<std::uint8_t> img;
@@ -68,6 +69,7 @@ int main(int argc, char** argv) {
     const auto& fb = m.framebuffer();
     std::printf("dmaplay_frames=%u\n", dmaFrames);
     std::printf("wideframes=%u maxW=%u maxH=%u\n", g_wideFrames, g_maxW, g_maxH);
+    for (unsigned n = 0; n < 8; n++) if (m.fdc().acsi().drive(n).present()) std::printf("acsi%u: %u sectors, reads=%u writes=%u\n", n, m.fdc().acsi().drive(n).sectors(), m.fdc().acsi().drive(n).reads, m.fdc().acsi().drive(n).writes);
     for (unsigned n = 0; n < 2; n++) if (m.ide().drive(n).present()) std::printf("ide%u: %u sectors, reads=%u writes=%u\n", n, m.ide().drive(n).sectors(), m.ide().drive(n).reads, m.ide().drive(n).writes);
     std::printf("frame=%llu %ux%u res=%d pc=%06X\n", (unsigned long long)fb.frameNumber, fb.width, fb.height,
                 (int)m.shifter().resolution(), (unsigned)m.getPC());

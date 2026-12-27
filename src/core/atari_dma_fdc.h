@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "atari_acsi.h"
 
 namespace wst {
 
@@ -27,7 +28,7 @@ bool msaUnpack(const std::vector<std::uint8_t>& msa, std::vector<std::uint8_t>& 
 std::vector<std::uint8_t> msaPack(const std::vector<std::uint8_t>& raw, unsigned spt, unsigned sides);
 
 // ST DMA controller (FF8604-FF860F) + WD1772 floppy controller.
-class AtariDmaFdc {
+class AtariDmaFdc : public AcsiDma {
 public:
     void reset();
     bool handles(std::uint32_t address) const;
@@ -37,7 +38,10 @@ public:
 
     void setMemory(std::uint8_t* ram, std::size_t size) { ram_ = ram; ramSize_ = size; }
     void setDriveSelect(std::uint8_t ymPortA);            // bit0 side (0=side 1), bit1/2 drive A/B active low
-    bool irq() const { return intrq_; }                   // INTRQ (GPIP5 low when asserted)
+    bool irq() const { return intrq_ || acsi_.irq(); }  // INTRQ / HDC interrupt (GPIP5 low when asserted)
+    AtariAcsi& acsi() { return acsi_; }
+    bool toRam(const std::uint8_t* src, unsigned len) override;
+    bool fromRam(std::uint8_t* dst, unsigned len) override;
 
     bool insertDisk(unsigned drive, std::vector<std::uint8_t> image, const std::string& path = {});
     bool loadDisk(unsigned drive, const std::string& path, bool writeProtect = false, const std::string& savePath = {});
@@ -68,6 +72,7 @@ private:
     std::int64_t countdown_ = 0;
     std::uint64_t cycles_ = 0;
     std::array<FloppyImage, 2> disks_{};
+    AtariAcsi acsi_;
     int drive_ = -1;                                      // selected drive (-1 none)
     unsigned side_ = 0;
 
