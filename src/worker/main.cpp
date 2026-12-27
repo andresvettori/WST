@@ -159,6 +159,7 @@ int main(int argc, char** argv) {
     if (!profileName.empty()) {
         wst::Profile p; std::string err;
         if (!wst::loadNamedProfile(cfgDir, profileName, p, err, &profileFolder)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        if (!p.drives) p.drives = std::vector<wst::DriveMap>{};   // a named profile is self-contained: the global config's drive folders must not replace its disks
         prof = wst::merge(prof, p);
     }
     const bool imageProgram = !programPath.empty() && (wst::programKind(programPath) == "game");
@@ -594,6 +595,8 @@ int main(int argc, char** argv) {
         }
         if (audio) SDL_CloseAudioDevice(audio);
         machine.fdc().flushDisk(0);
+        for (unsigned n = 0; n < 8; ++n) if (machine.fdc().acsi().drive(n).present()) std::fprintf(stderr, "acsi%u: reads=%u writes=%u\n", n, machine.fdc().acsi().drive(n).reads, machine.fdc().acsi().drive(n).writes);
+        for (unsigned n = 0; n < 2; ++n) if (machine.ide().drive(n).present()) std::fprintf(stderr, "ide%u: reads=%u writes=%u\n", n, machine.ide().drive(n).reads, machine.ide().drive(n).writes);
         SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);

@@ -12,6 +12,7 @@ add_library(wst_core STATIC
     atari_ym2149.cpp
     atari_blitter.cpp
     host_floppy.cpp
+    host_disk.cpp
     config.cpp
     gemdos_bridge.cpp
 )
@@ -52,6 +53,8 @@ if(BUILD_TESTING)
     )
 endif()
 
+add_executable(wst_mkdisk mkdisk.cpp)
+target_link_libraries(wst_mkdisk PRIVATE wst_core)
 add_executable(wst_frame_dump frame_dump.cpp)
 target_link_libraries(wst_frame_dump PRIVATE wst_core)
 

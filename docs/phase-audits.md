@@ -605,3 +605,16 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - `%APPDATA%\WST\profiles\EmuTOS-HDDRIVER`: EmuTOS 1.4 UK 192K ROM copy + `hd.img` on IDE 0 (direct mode: it is the profile's own system disk).
   `hd.img` is the scratch image from the IDE audit (MBR + 720K FAT12 partition holding `AUTO\ETOS_FIX.PRG`, `AUTO\HDDRIVER.PRG`, `HDDRUTIL.APP`); tiny on purpose, repartition/grow it with HDDRUTIL or replace it.
 - `worker --profile-name EmuTOS-HDDRIVER` boots to the EmuTOS desktop with disk C. The HDDRIVER banner was verified in the IDE audit with the same image; not re-checked in the worker.
+
+## Audit: XBoot, FAT16 disk builder, named-profile isolation
+- **Bug found:** the global `config.json` (`storage.drives` C: -> host folder) was merged into named profiles, so the GEMDOS bridge replaced the profile's own C: and
+  skipped its AUTO folder (explains why `Games` showed the desktop instead of GMMJ, and why XBoot never ran). A named profile now starts with no drive folders unless it lists some.
+  Verified: `Games` -> GMMJ list (310 ACSI reads), `EmuTOS-XBoot` -> XBoot screen.
+- **EmuTOS ROM size:** the 192 KB EmuTOS has no IDE driver; the profiles that use IDE need the 256 KB image (`etos256us.img`). `EmuTOS-HDDRIVER` and the new `EmuTOS-XBoot` use it.
+- **XBoot III** (`XBOOTPRG.zip` has only `XBOOT.PRG`; manual read from `XBoot III Manual Remaster.pdf`): runs from `\AUTO`, must be physically first there (it renames PRG<->PRX to select what loads),
+  needs >= 640x200 (EmuTOS switches to medium). Verified in the worker: lists ETOS_FIX/HDDRIVER, "No sets loaded". Profile `EmuTOS-XBoot` (IDE 0, direct mode: XBoot rewrites names on its disk).
+- **`wst_mkdisk <folder> <out.img> [sizeMb] [--first NAME] [--label L] [--ahdi]`** (`host_disk.{h,cpp}`): MBR + FAT16 image from a folder, optional first-in-directory order, tested in `phase_j`.
+- **MagiC** (`MAGIXROM.IMG` 256 KB ROM; `Magic.zip` UK folder: `magic.ram`, `AUTO\magxboot.prg`, `GEMSYS`, `BIN`, `EXTRAS`):
+  - ROM boot (as the TOS ROM) with the image on IDE or ACSI: "Offscreen driver not found / MCMD / system halted", only 1 sector read.
+  - RAM version under EmuTOS 256K + IDE (493 reads, `magxboot.prg` + `magic.ram` load from the FAT16 image): MagiC starts, English texts, then the same "Offscreen-driver not found" halt. Not solved yet.
+  - TOS 1.62 + ACSI with an AHDI root sector: nothing mounts (TOS 1.x needs a driver in the boot sector).

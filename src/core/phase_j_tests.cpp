@@ -1,6 +1,8 @@
 // Phase J: layered configuration profiles.
 #include "config.h"
 #include "host_floppy.h"
+#include "host_disk.h"
+#include <cstring>
 #include <fstream>
 
 #include <cstdio>
@@ -102,6 +104,33 @@ int main() {
         REQUIRE(!loadNamedProfile(cfg, "missing", q, e2) && !e2.empty());
         REQUIRE(!loadNamedProfile(cfg, "..", q, e2));
         REQUIRE(!loadNamedProfile(cfg, "a/b", q, e2));
+    }
+    {   // hard-disk image builder (MBR + FAT16)
+        const fs::path src = dir / "disksrc";
+        fs::create_directories(src / "AUTO");
+        { std::ofstream(src / "AUTO" / "B.PRG", std::ios::binary) << "bbbb"; }
+        { std::ofstream(src / "AUTO" / "A.PRG", std::ios::binary) << std::string(3000, 'a'); }
+        { std::ofstream(src / "top.txt", std::ios::binary) << "hello"; }
+        HostDiskOptions o; o.sizeMb = 8; o.first = {"b.prg"};
+        std::vector<std::uint8_t> img; std::string e;
+        REQUIRE(buildHostDisk(src, o, img, e) && img.size() == 8u * 1024 * 1024);
+        REQUIRE(img[0x1FE] == 0x55 && img[0x1FF] == 0xAA && img[0x1BE] == 0x80 && img[0x1BE + 4] == 0x04);
+        const std::uint8_t* p = &img[63 * 512];
+        REQUIRE(p[0x0B] == 0 && p[0x0C] == 2 && std::memcmp(p + 0x36, "FAT16   ", 8) == 0);
+        const unsigned spc = p[0x0D], rsv = p[0x0E] | (p[0x0F] << 8), fatSec = p[0x16] | (p[0x17] << 8);
+        const unsigned rootEnt = p[0x11] | (p[0x12] << 8);
+        const std::uint8_t* root = p + (rsv + 2 * fatSec) * 512;
+        const unsigned dataStart = rsv + 2 * fatSec + rootEnt * 32 / 512;
+        auto name = [](const std::uint8_t* d) { return std::string(reinterpret_cast<const char*>(d), 11); };
+        REQUIRE(name(root) == "AUTO       " && name(root + 32) == "TOP     TXT");
+        const unsigned autoCl = root[26] | (root[27] << 8);
+        const std::uint8_t* ad = p + (dataStart + (autoCl - 2) * spc) * 512;
+        REQUIRE(name(ad) == ".          " && name(ad + 32).substr(0, 2) == ".." && (ad[32 + 26] | (ad[32 + 27] << 8)) == 0);
+        REQUIRE(name(ad + 64) == "B       PRG" && name(ad + 96) == "A       PRG");   // --first order, then the rest
+        REQUIRE((ad[96 + 28] | (ad[96 + 29] << 8)) == 3000);
+        std::vector<std::uint8_t> big; HostDiskOptions o2; o2.sizeMb = 4;
+        { std::ofstream f(src / "big.bin", std::ios::binary); f << std::string(5 * 1024 * 1024, 'x'); }
+        REQUIRE(!buildHostDisk(src, o2, big, e) && !e.empty());   // does not fit
     }
     fs::remove_all(dir);
     std::puts("PASS phase J");
