@@ -5,6 +5,8 @@ add_library(wst_core STATIC
     atari_acia.cpp
     atari_ikbd.cpp
     atari_dma_fdc.cpp
+    atari_ide.cpp
+    hd_image.cpp
     atari_ste_audio.cpp
     atari_ym2149.cpp
     atari_blitter.cpp
@@ -106,4 +108,10 @@ if(BUILD_TESTING)
     add_executable(wst_phase_p_tests phase_p_tests.cpp)
     target_link_libraries(wst_phase_p_tests PRIVATE wst_core)
     add_test(NAME wst_phase_p COMMAND wst_phase_p_tests "${CMAKE_SOURCE_DIR}/roms/emutos-256k-1.4/etos256uk.img")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(wst_phase_q_tests phase_q_tests.cpp)
+    target_link_libraries(wst_phase_q_tests PRIVATE wst_core)
+    add_test(NAME wst_phase_q COMMAND wst_phase_q_tests "${CMAKE_SOURCE_DIR}/roms/emutos-256k-1.4/etos256uk.img")
 endif()

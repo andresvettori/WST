@@ -528,3 +528,13 @@ Result: the title matches ASE's screenshot (white car, orange/cyan streaks); gam
 - Hatari positions Timer B at `DE_end + TIMERB_VIDEO_CYCLE_OFFSET` (`Video_TimerB_GetPosFromDE`); for a right border opened by a 60 Hz write at 376, `DE_end = 512 + HSync_On_Offset_Low` = 460 (STE) / 462 (STF), while the bytes per line are fixed (26+160+44=230).
 - WST: `timerBAt_` now uses 460/462 instead of the 464 fetch stop for those lines; `lineDeStop_` (464) still drives the bytes fetched, `rightOpenPending_` and rendering. NextST Full byte-identical; SPOON changes slightly (raster timing), ctest 14/14.
 - The narrow strip at SPOON's right edge is unaffected by this: Hatari's starts 16 px earlier (about byte 200 of the 228-byte window, bubble data ends there) than WST's (about byte 208). Cause not found yet; the canvas window/start of the visible area vs. the per-line data origin is the next place to compare.
+
+## Hard-disk images: IDE port (Falcon layout) — first step of the capability plan
+
+Consulted: esp32ste `falcon_ide.c` (task-file layout, command set, bus order) and Hatari's IDE map (data `$F00000/2`, registers `$F00005..$F0001D` every 4 bytes, alternate status `$F00039`); reimplemented, not copied.
+
+- `hd_image.{h,cpp}`: raw image file (512-byte sectors, 64-bit seeks, read-only fallback), shared by the future ACSI front end.
+- `atari_ide.{h,cpp}`: two ATA drives, IDENTIFY, READ/WRITE SECTORS and MULTIPLE, VERIFY, SEEK, INIT PARAMS, SET MULTIPLE, SET FEATURES, power commands, CHS (geometry = largest heads×sectors ≤ 16×63 dividing the image) and LBA, soft reset, interrupt line. One scan line (512 cycles) per sector step. INTRQ is ORed into GPIP 5 with the floppy/DMA interrupt.
+- The port exists only while an image is attached (otherwise the old bus-error/open-bus behaviour is unchanged on every model). It is machine-independent: the ST/STE/Mega STE also see it, so EmuTOS (and HDDRIVER's IDE module) can use it. Worker: `--ide0/--ide1 <image> [--ide-ro]`; `wst_frame_dump`: `WST_IDE0/WST_IDE1` (always read-only).
+- Verified: new test `wst_phase_q` (IDENTIFY, LBA and CHS reads, out-of-range error, abort, write landing in the file, read-only refusal); ctest 15/15. EmuTOS 1.4 on an STE with the user's 7 GB `JUAU2.img` (read-only, 13 671 875 sectors): the desktop shows drives C–O and the driver read 71 sectors.
+- Not done yet: the data lanes' byte order against HDDRIVER (to be checked with HDDRIVER 13.02 from the user's `ATARI_DOWN`), ACSI front end, partition/boot-sector tooling, config/profile fields for images.

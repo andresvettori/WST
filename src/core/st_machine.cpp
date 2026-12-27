@@ -87,6 +87,7 @@ void StMachine::reset() {
     shifter_.setSte(isSte_);
     acia_.reset();
     dmaFdc_.reset();
+    ide_.reset();
     dmaFdc_.setMemory(ram_.data(), ram_.size());
     steAudio_.reset();
     ym2149_.reset();
@@ -130,6 +131,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     if (mfp_.handles(address)) return AddressRegion::Mfp;
     if (acia_.handles(address)) return AddressRegion::Acia;
     if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
+    if (ide_.handles(address)) return AddressRegion::Ide;
     if (isSte_ && steAudio_.handles(address)) return AddressRegion::SteAudio;
     if (isSte_ && blitter_.handles(address)) return AddressRegion::Blitter;
     if (ym2149_.handles(address)) return AddressRegion::Ym2149;
@@ -160,6 +162,7 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
         return 0;
     case AddressRegion::Mfp:
     case AddressRegion::Acia:
+    case AddressRegion::Ide:
     case AddressRegion::DmaFdc:
     case AddressRegion::SteAudio:
     case AddressRegion::Ym2149:
@@ -302,8 +305,9 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         mfp_.tick(cpuCycles);
         acia_.tick(cpuCycles);
         dmaFdc_.tick(cpuCycles);
+        ide_.tick(cpuCycles);
         ym2149_.tick(cpuCycles);
-        mfp_.setGPIPLine(5, !dmaFdc_.irq());   // FDC/HDC INTRQ is active-low on GPIP5
+        mfp_.setGPIPLine(5, !(dmaFdc_.irq() || ide_.irq()));   // FDC/HDC INTRQ is active-low on GPIP5
         const bool frameEnded = steAudio_.tick(cpuCycles, ram_.data(), ram_.size());
         if (frameEnded && isSte_) mfp_.timerEvent(0);   // DMA frame end -> Timer A input
         if (isSte_) {
@@ -584,6 +588,8 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return mfp_.read(addr);
     case AddressRegion::Acia:
         return acia_.read(addr);
+    case AddressRegion::Ide:
+        return ide_.read8(addr);
     case AddressRegion::DmaFdc:
         return dmaFdc_.read(addr);
     case AddressRegion::SteAudio:
@@ -649,6 +655,9 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::Acia:
         acia_.write(addr, val);
+        return;
+    case AddressRegion::Ide:
+        ide_.write8(addr, val);
         return;
     case AddressRegion::DmaFdc:
         dmaFdc_.write(addr, val);

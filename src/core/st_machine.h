@@ -15,6 +15,7 @@
 #include "atari_shifter.h"
 #include "atari_acia.h"
 #include "atari_dma_fdc.h"
+#include "atari_ide.h"
 #include "atari_ste_audio.h"
 #include "atari_ste_pads.h"
 #include "atari_ym2149.h"
@@ -70,6 +71,7 @@ public:
     unsigned glueLineCycle() const { return static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)); }
     AtariIkbd& ikbd() { return acia_.ikbd(); }
     AtariDmaFdc& fdc() { return dmaFdc_; }
+    AtariIde& ide() { return ide_; }
     AtariYm2149& ym() { return ym2149_; }
     AtariSteAudio& steAudio() { return steAudio_; }
     AtariStePads& stePads() { return stePads_; }
@@ -109,6 +111,7 @@ private:
         Mfp,
         Acia,
         DmaFdc,
+        Ide,
         SteAudio,
         Ym2149,
         Shifter,
@@ -142,6 +145,7 @@ private:
     mutable AtariShifter shifter_;
     mutable AtariAcia acia_;
     mutable AtariDmaFdc dmaFdc_;
+    mutable AtariIde ide_;
     mutable AtariSteAudio steAudio_;
     mutable AtariStePads stePads_;
     mutable AtariYm2149 ym2149_;
