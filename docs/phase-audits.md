@@ -593,3 +593,10 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - Test: `phase_j` covers listing, relative path resolution, invalid and missing names. ctest 16/16.
 - Created `%APPDATA%\WST\profiles\Games` (TOS 1.62 UK copy + PPERA image on ACSI 0, overlay). `worker --profile-name Games` loads it, attaches the
   disk and boots TOS 1.62 to the desktop with drive C; identical to the equivalent `--profile` file. The selector dialog itself was built but not clicked through (no input injection into the user's session).
+
+## Audit: first OS profiles
+- Profile folders `Games` (TOS 1.62 UK) and `iTOS` (PPERA iTOS 2.16 ROM copy, same image on ACSI 0, overlay) exist under `%APPDATA%\WST\profiles`.
+  `worker --profile-name iTOS` boots to the iTOS desktop with the hard disk icon. These are user data, not part of the repo.
+- Double-click check with `wst_frame_dump` (TOS 1.62, clicks 4 frames apart on FLOPPY DISK): GEM opens the drive, so the IKBD/button path works.
+  GEM drops a menu when the pointer passes the menu bar and the next click only closes it.
+- Pending: MiNT, MagiC (ROM/RAM in `D:\ATARI\Software\TWISTER`), EmuTOS+HDDRIVER boot image.
