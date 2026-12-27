@@ -583,3 +583,13 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ## Hard-disk images: overlay (copy-on-write) mode
 
 `HdImage::openOverlay`: base image opened read-only and never written; written sectors append `{lba, 512 bytes}` records to a side file (`WSTHDO1` header with the base size; records re-indexed at open, a torn last record dropped; an overlay made for a different image size is refused so two images are never mixed); reads prefer the side file; `discardOverlay()` resets. Profile `storage.hardDisks[].mode` = `overlay` (new default) | `readonly` | `direct`; worker side files under `<config>/overlays/<programKey(image)>-<bus><unit>.hdo`; CLI `--hd-ro`, `--hd-direct` (default overlay). Test: `wst_phase_q` extended (write via IDE lands in the side file, base bytes unchanged, persists across reopen, unwritten sectors from base, discard, size-mismatch refusal) and `wst_phase_j` (mode round trip); ctest 16/16.
+
+## Audit: profile folders and Windows selector
+
+- Reference: Hatari/ASE keep per-machine configuration files; neither has a per-profile folder, so the layout is WST's own.
+- `config.{h,cpp}`: `profilesDir`, `listProfiles`, `loadNamedProfile` (name validated, relative paths resolved against the folder).
+- `worker`: `--profile-name`; overlay side files go to the profile folder.
+- `stexec`: native Win32 list (no emulator UI); marker stubs `ATARI.PRG`/`DESKTOP.PRG` (<= 64 bytes) trigger it.
+- Test: `phase_j` covers listing, relative path resolution, invalid and missing names. ctest 16/16.
+- Created `%APPDATA%\WST\profiles\Games` (TOS 1.62 UK copy + PPERA image on ACSI 0, overlay). `worker --profile-name Games` loads it, attaches the
+  disk and boots TOS 1.62 to the desktop with drive C; identical to the equivalent `--profile` file. The selector dialog itself was built but not clicked through (no input injection into the user's session).

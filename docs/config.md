@@ -77,3 +77,15 @@ Raw disk images on the ACSI bus (units 0-7) or the IDE port (units 0-1, Falcon-l
 ```
 
 Suggested profiles (pass with `--profile`): *Games* = TOS 1.62 + the PPERA image on ACSI 0 (TOS 2.x is not game-compatible); *Work* = TOS 2.06 / iTOS 2.16, or EmuTOS + `AUTO\ETOS_FIX.PRG` + HDDRIVER, with the working disk on IDE 0.
+
+## Profile folders and the selector
+
+Each machine setup lives in its own folder: `%APPDATA%\WST\profiles\<Name>\profile.json` (or `$WST_CONFIG_DIR\profiles`).
+Relative paths in `machine.rom`, `storage.floppyA/B`, `storage.drives[].path` and `storage.hardDisks[].path` resolve against that
+folder, so a profile can be a self-contained directory (ROM copy, GEMDOS drive folders, disk images). Hard-disk overlay side files go
+to `<profile folder>\overlays`.
+
+- `worker --profile-name Games` loads the folder (merged after `--profile`, before command-line flags).
+- `stexec` with no arguments, with `--profiles`, or opened on an `ATARI.PRG` / `DESKTOP.PRG` stub of at most 64 bytes shows a native
+  Windows list of the profiles and starts the worker with `--profile-name <choice>` and no program.
+  What then boots (AUTO folder, XBOOT, MiNT, NVDI, ...) is decided by the profile's own disk.

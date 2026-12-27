@@ -84,6 +84,25 @@ int main() {
         Profile over; over.hardDisks = std::vector<HardDisk>{};
         REQUIRE(merge(hd, over).hardDisks->empty());
     }
+    {   // named profile folders
+        const fs::path cfg = dir / "namedcfg";
+        fs::create_directories(cfg / "profiles" / "Games");
+        fs::create_directories(cfg / "profiles" / "alpha");
+        fs::create_directories(cfg / "profiles" / "empty");
+        { std::ofstream(cfg / "profiles" / "Games" / "profile.json") << R"({"machine":{"rom":"tos.img"},"storage":{"hardDisks":[{"bus":"acsi","unit":0,"path":"disk.img"}]}})"; }
+        { std::ofstream(cfg / "profiles" / "alpha" / "profile.json") << "{}"; }
+        const auto names = listProfiles(cfg);
+        REQUIRE(names.size() == 2 && names[0] == "alpha" && names[1] == "Games");
+        Profile p; std::string e; fs::path folder;
+        REQUIRE(loadNamedProfile(cfg, "Games", p, e, &folder) && e.empty());
+        REQUIRE(fs::path(folder) == cfg / "profiles" / "Games");
+        REQUIRE(p.rom && fs::path(*p.rom).filename() == "tos.img" && fs::path(*p.rom).is_absolute() == cfg.is_absolute());
+        REQUIRE(p.hardDisks && fs::path((*p.hardDisks)[0].path).parent_path() == cfg / "profiles" / "Games");
+        Profile q; std::string e2;
+        REQUIRE(!loadNamedProfile(cfg, "missing", q, e2) && !e2.empty());
+        REQUIRE(!loadNamedProfile(cfg, "..", q, e2));
+        REQUIRE(!loadNamedProfile(cfg, "a/b", q, e2));
+    }
     fs::remove_all(dir);
     std::puts("PASS phase J");
     return 0;

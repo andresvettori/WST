@@ -203,3 +203,35 @@ Profile resolveProfile(const fs::path& dir, const fs::path& program) {
 }
 
 }
+
+namespace wst {
+fs::path profilesDir(const fs::path& cfgDir) { return cfgDir / "profiles"; }
+
+std::vector<std::string> listProfiles(const fs::path& cfgDir) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(profilesDir(cfgDir), ec))
+        if (e.is_directory(ec) && fs::exists(e.path() / "profile.json", ec)) names.push_back(e.path().filename().string());
+    std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+    return names;
+}
+
+bool loadNamedProfile(const fs::path& cfgDir, const std::string& name, Profile& out, std::string& error, fs::path* folder) {
+    // a name is a folder name only: no separators or parent references
+    if (name.empty() || name.find_first_of("\\/:") != std::string::npos || name == "." || name == "..") { error = "invalid profile name"; return false; }
+    const fs::path dir = profilesDir(cfgDir) / name;
+    std::error_code ec;
+    if (!fs::exists(dir / "profile.json", ec)) { error = "profile not found: " + name; return false; }
+    Profile p;
+    if (!loadProfileFile(dir / "profile.json", p, error)) return false;
+    auto resolve = [&](std::string& s) { if (!s.empty() && !fs::path(s).is_absolute()) s = (dir / fs::u8path(s)).lexically_normal().string(); };
+    if (p.rom) resolve(*p.rom);
+    if (p.floppyA) resolve(p.floppyA->path);
+    if (p.floppyB) resolve(p.floppyB->path);
+    if (p.drives) for (auto& d : *p.drives) resolve(d.path);
+    if (p.hardDisks) for (auto& h : *p.hardDisks) resolve(h.path);
+    out = p;
+    if (folder) *folder = dir;
+    return true;
+}
+}

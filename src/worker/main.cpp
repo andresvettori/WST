@@ -95,6 +95,7 @@ void usage() {
         "Usage: worker [options] [program.prg|.tos]\n"
         "  --model st|ste  machine model (default ROM: EmuTOS 192K for ST, 256K for STE: blitter, DMA sound, Microwire)\n"
         "  --config-dir D  --profile f.json  layered profiles (see docs/config.md)\n"
+        "  --profile-name N  load <config>/profiles/N/profile.json (relative paths inside it are relative to that folder)\n"
         "  game.st / game.msa  boot a floppy image (writes: overlay by default)\n"
         "  --rom file.img   EmuTOS ROM (default: roms/emutos-192k-1.4)\n"
         "  --disk file.st   floppy image in drive A (written back on exit)\n"
@@ -119,7 +120,8 @@ int main(int argc, char** argv) {
     std::string romPath, diskPath;
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
-    std::string extraProfile;
+    std::string extraProfile, profileName;   // --profile-name N: <config>/profiles/N/profile.json (relative paths resolve inside that folder)
+    std::filesystem::path profileFolder;
     std::vector<wst::HardDisk> cliDisks; wst::DiskMode cliDiskMode = wst::DiskMode::Overlay;   // --acsiN / --ide0/1 images: overlay (writes kept aside) unless --hd-ro / --hd-direct
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -136,6 +138,7 @@ int main(int argc, char** argv) {
         else if (a == "--dir" && i + 1 < argc) dirPath = argv[++i];
         else if (a == "--config-dir" && i + 1 < argc) cfgDir = argv[++i];
         else if (a == "--profile" && i + 1 < argc) extraProfile = argv[++i];
+        else if (a == "--profile-name" && i + 1 < argc) profileName = argv[++i];
         else if (a == "--frames" && i + 1 < argc) exitAfterFrames = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--wav" && i + 1 < argc) wavPath = argv[++i];
         else if (a == "--shot" && i + 1 < argc) shotPath = argv[++i];   // PNG of the last frame on exit (with --frames)
@@ -151,6 +154,11 @@ int main(int argc, char** argv) {
     if (!extraProfile.empty()) {
         wst::Profile p; std::string err;
         if (!wst::loadProfileFile(extraProfile, p, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        prof = wst::merge(prof, p);
+    }
+    if (!profileName.empty()) {
+        wst::Profile p; std::string err;
+        if (!wst::loadNamedProfile(cfgDir, profileName, p, err, &profileFolder)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
         prof = wst::merge(prof, p);
     }
     const bool imageProgram = !programPath.empty() && (wst::programKind(programPath) == "game");
@@ -188,8 +196,9 @@ int main(int argc, char** argv) {
         if (prof.hardDisks) for (const auto& h : *prof.hardDisks) {
             std::string ovl;
             if (h.mode == wst::DiskMode::Overlay) {          // copy-on-write side file per image and slot, under <config>/overlays
-                std::error_code ec; std::filesystem::create_directories(cfgDir / "overlays", ec);
-                ovl = (cfgDir / "overlays" / (wst::programKey(h.path) + "-" + h.bus + std::to_string(h.unit) + ".hdo")).string();
+                const std::filesystem::path ovlRoot = profileFolder.empty() ? cfgDir / "overlays" : profileFolder / "overlays";   // a named profile keeps its overlays inside its own folder
+                std::error_code ec; std::filesystem::create_directories(ovlRoot, ec);
+                ovl = (ovlRoot / (wst::programKey(h.path) + "-" + h.bus + std::to_string(h.unit) + ".hdo")).string();
             }
             const bool ro = h.mode == wst::DiskMode::ReadOnly;
             const bool ok = h.bus == "ide" ? machine.ide().attach(h.unit, h.path, ro, ovl) : machine.fdc().acsi().attach(h.unit, h.path, ro, ovl);

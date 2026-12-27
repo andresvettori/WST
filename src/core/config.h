@@ -70,3 +70,12 @@ std::vector<std::filesystem::path> overlayDirs(const std::filesystem::path& cfgD
 Profile resolveProfile(const std::filesystem::path& dir, const std::filesystem::path& program);
 
 }
+
+namespace wst {
+// Profile folders: <cfgDir>/profiles/<Name>/profile.json. Relative paths inside (rom, floppies, drives, hard disks)
+// are resolved against the profile's own folder, so a folder can be copied or backed up as one unit.
+std::filesystem::path profilesDir(const std::filesystem::path& cfgDir);
+std::vector<std::string> listProfiles(const std::filesystem::path& cfgDir);          // folder names that contain a profile.json, sorted
+bool loadNamedProfile(const std::filesystem::path& cfgDir, const std::string& name, Profile& out, std::string& error,
+                      std::filesystem::path* folder = nullptr);                      // false if missing/invalid; `out` has absolute paths
+}
