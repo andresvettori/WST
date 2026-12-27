@@ -101,8 +101,8 @@ void usage() {
         "  --no-autorun     boot the desktop first; the floppy image is inserted once it is up\n"
         "  --dir folder     (legacy) pack a folder into a 720K floppy in A:\n"
         "  A program's folder (or the profile's storage.drives) is exposed as GEMDOS drive C:..\n"
-        "  --acsi0..7 img   hard-disk image on the ACSI bus; --ide0/--ide1 img on the IDE port ($F00000); --hd-ro opens them read-only\n"
-        "                   (profile: storage.hardDisks, read-only unless mode \"direct\")\n"
+        "  --acsi0..7 img   hard-disk image on the ACSI bus; --ide0/--ide1 img on the IDE port ($F00000). Writes go to an overlay side file\n"
+        "                   (default); --hd-ro: read-only; --hd-direct: write the image itself (profile: storage.hardDisks[].mode)\n"
         "  --ram KB  --scale N  --frames N (exit after N frames, for tests)\n"
         "  F11 fullscreen, F12 release/capture mouse. --frames N exits after N frames (testing).\n");
 }
@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
     std::string extraProfile;
-    std::vector<wst::HardDisk> cliDisks; bool cliDisksRo = false;   // --acsiN / --ide0/1 images; --hd-ro (or --ide-ro) opens them read-only
+    std::vector<wst::HardDisk> cliDisks; wst::DiskMode cliDiskMode = wst::DiskMode::Overlay;   // --acsiN / --ide0/1 images: overlay (writes kept aside) unless --hd-ro / --hd-direct
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto lowerExt = [&] { std::string e = std::filesystem::path(a).extension().string(); for (auto& c : e) c = char(std::tolower((unsigned char)c)); return e; };
@@ -130,7 +130,8 @@ int main(int argc, char** argv) {
         else if (a == "--scale" && i + 1 < argc) cli.scale = std::max(1, std::atoi(argv[++i]));
         else if (a == "--disk" && i + 1 < argc) cli.floppyA = wst::FloppySlot{argv[++i], wst::DiskMode::Direct};
         else if ((a == "--ide0" || a == "--ide1") && i + 1 < argc) { wst::HardDisk h; h.bus = "ide"; h.unit = a[5] - 0x30; h.path = argv[++i]; cliDisks.push_back(h); }
-        else if (a == "--ide-ro" || a == "--hd-ro") cliDisksRo = true;
+        else if (a == "--ide-ro" || a == "--hd-ro") cliDiskMode = wst::DiskMode::ReadOnly;
+        else if (a == "--hd-direct") cliDiskMode = wst::DiskMode::Direct;
         else if (a.rfind("--acsi", 0) == 0 && a.size() == 7 && a[6] >= 0x30 && a[6] <= 0x37 && i + 1 < argc) { wst::HardDisk h; h.bus = "acsi"; h.unit = a[6] - 0x30; h.path = argv[++i]; cliDisks.push_back(h); }
         else if (a == "--dir" && i + 1 < argc) dirPath = argv[++i];
         else if (a == "--config-dir" && i + 1 < argc) cfgDir = argv[++i];
@@ -154,7 +155,7 @@ int main(int argc, char** argv) {
     }
     const bool imageProgram = !programPath.empty() && (wst::programKind(programPath) == "game");
     if (imageProgram) cli.floppyA = wst::FloppySlot{programPath, prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay};
-    if (!cliDisks.empty()) { for (auto& h : cliDisks) h.readOnly = cliDisksRo; cli.hardDisks = cliDisks; }   // --acsiN/--ideN replace the profile's list; writable unless --hd-ro
+    if (!cliDisks.empty()) { for (auto& h : cliDisks) h.mode = cliDiskMode; cli.hardDisks = cliDisks; }   // --acsiN/--ideN replace the profile's list
     prof = wst::merge(prof, cli);
     if (prof.ramKb) ramKb = *prof.ramKb;
     if (prof.scale) scale = *prof.scale;
@@ -185,9 +186,15 @@ int main(int argc, char** argv) {
         machine.setRamSize(ramKb * 1024);
         machine.reset();
         if (prof.hardDisks) for (const auto& h : *prof.hardDisks) {
-            const bool ok = h.bus == "ide" ? machine.ide().attach(h.unit, h.path, h.readOnly) : machine.fdc().acsi().attach(h.unit, h.path, h.readOnly);
+            std::string ovl;
+            if (h.mode == wst::DiskMode::Overlay) {          // copy-on-write side file per image and slot, under <config>/overlays
+                std::error_code ec; std::filesystem::create_directories(cfgDir / "overlays", ec);
+                ovl = (cfgDir / "overlays" / (wst::programKey(h.path) + "-" + h.bus + std::to_string(h.unit) + ".hdo")).string();
+            }
+            const bool ro = h.mode == wst::DiskMode::ReadOnly;
+            const bool ok = h.bus == "ide" ? machine.ide().attach(h.unit, h.path, ro, ovl) : machine.fdc().acsi().attach(h.unit, h.path, ro, ovl);
             if (!ok) { std::fprintf(stderr, "Cannot open %s image '%s'\n", h.bus.c_str(), h.path.c_str()); return 1; }
-            std::fprintf(stderr, "Hard disk: %s %u = %s%s\n", h.bus.c_str(), h.unit, h.path.c_str(), h.readOnly ? " (read-only)" : "");
+            std::fprintf(stderr, "Hard disk: %s %u = %s (%s)\n", h.bus.c_str(), h.unit, h.path.c_str(), (h.mode == wst::DiskMode::ReadOnly ? "read-only" : h.mode == wst::DiskMode::Direct ? "direct" : "overlay"));
         }
 
         // Drive A: explicit image, host folder, or a folder built around the requested program.

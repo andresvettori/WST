@@ -60,7 +60,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
                     if (h.bus != "acsi" && h.bus != "ide") continue;
                     h.unit = std::min<unsigned>(d.value("unit", 0u), h.bus == "ide" ? 1u : 7u);
                     h.path = d.value("path", "");
-                    h.readOnly = d.value("mode", "readOnly") != "direct";
+                    h.mode = modeFrom(lower(d.value("mode", "overlay")));
                     if (!h.path.empty()) v.push_back(h);
                 }
                 p.hardDisks = std::move(v);
@@ -105,7 +105,7 @@ std::string profileToJson(const Profile& p) {
     if (p.autorunFloppies) s["autorunFloppies"] = *p.autorunFloppies;
     if (p.hardDisks) {
         json arr = json::array();
-        for (const auto& h : *p.hardDisks) arr.push_back({{"bus", h.bus}, {"unit", h.unit}, {"path", h.path}, {"mode", h.readOnly ? "readOnly" : "direct"}});
+        for (const auto& h : *p.hardDisks) arr.push_back({{"bus", h.bus}, {"unit", h.unit}, {"path", h.path}, {"mode", modeName(h.mode)}});
         s["hardDisks"] = arr;
     }
     if (p.drives) {

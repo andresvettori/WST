@@ -2,6 +2,7 @@
 #include "st_machine.h"
 #include <cstdio>
 #include <cstring>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -98,6 +99,43 @@ int main(int argc, char** argv) {
     ide.write8(0xF0001D, 0x30);
     REQUIRE((ide.read8(0xF0001D) & 0x01) != 0 && (ide.read8(0xF00005) & 0x04) != 0);
     ide.detach(0);
+
+    // Overlay: the base image is never written; writes persist in the side file across reopen; discard forgets them.
+    {
+        const fs::path ovl = fs::temp_directory_path() / "wst_ide_test.hdo";
+        fs::remove(ovl);
+        std::uint8_t before[512]; { std::ifstream f(img, std::ios::binary); f.seekg(30 * 512); f.read((char*)before, 512); }
+        REQUIRE(ide.attach(0, img.string(), false, ovl.string()));
+        REQUIRE(ide.drive(0).overlay() && !ide.drive(0).writeProtected());
+        m.reset();
+        auto lbaCmd = [&](std::uint8_t cmd, std::uint32_t lba) {
+            ide.write8(0xF00019, 0xE0); ide.write8(0xF00009, 1); ide.write8(0xF0000D, lba); ide.write8(0xF00011, lba >> 8); ide.write8(0xF00015, lba >> 16);
+            ide.write8(0xF0001D, cmd);
+        };
+        lbaCmd(0x30, 30);
+        for (int i = 0; i < 256; i++) { ide.write8(0xF00000, 0xEE); ide.write8(0xF00001, 0x77); }
+        run(m);
+        lbaCmd(0x20, 30); run(m);
+        REQUIRE(ide.read8(0xF00000) == 0xEE && ide.read8(0xF00001) == 0x77);          // read back from the side file
+        REQUIRE(ide.drive(0).overlaySectors() == 1);
+        { std::ifstream f(img, std::ios::binary); f.seekg(30 * 512); std::uint8_t now[512]; f.read((char*)now, 512); REQUIRE(std::memcmp(now, before, 512) == 0); }   // base untouched
+        ide.detach(0);
+        REQUIRE(ide.attach(0, img.string(), false, ovl.string()));                    // reopened: the write is still there
+        REQUIRE(ide.drive(0).overlaySectors() == 1);
+        m.reset();
+        lbaCmd(0x20, 30); run(m);
+        REQUIRE(ide.read8(0xF00000) == 0xEE);
+        lbaCmd(0x20, 31); run(m);
+        REQUIRE(ide.read8(0xF00000) == 31);                                            // an unwritten sector comes from the base
+        REQUIRE(const_cast<wst::HdImage&>(ide.drive(0)).discardOverlay());
+        REQUIRE(ide.drive(0).overlaySectors() == 0);
+        ide.detach(0);
+        // an overlay made for another image size is refused
+        { std::ofstream f(img, std::ios::binary | std::ios::app); std::vector<char> s(512, 0); f.write(s.data(), 512); }
+        REQUIRE(!ide.attach(0, img.string(), false, ovl.string()));
+        ide.detach(0);
+        fs::remove(ovl);
+    }
     fs::remove(img);
     std::puts("phase Q ok");
     return 0;

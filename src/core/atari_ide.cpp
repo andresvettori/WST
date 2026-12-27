@@ -18,8 +18,8 @@ void putString(std::uint16_t* w, int words, const char* s) {
 }
 }
 
-bool AtariIde::attach(unsigned n, const std::string& path, bool readOnly) {
-    if (n > 1 || !drive_[n].open(path, readOnly)) return false;
+bool AtariIde::attach(unsigned n, const std::string& path, bool readOnly, const std::string& overlayPath) {
+    if (n > 1 || !(overlayPath.empty() ? drive_[n].open(path, readOnly) : drive_[n].openOverlay(path, overlayPath))) return false;
     // Geometry: largest heads x sectors (<=16 x 63) that divides the image exactly, else 16 x 63.
     const std::uint32_t blocks = drive_[n].sectors();
     std::uint32_t best = 0;

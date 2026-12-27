@@ -22,7 +22,7 @@ struct HardDisk {                  // raw hard-disk image on the ACSI bus (unit 
     std::string bus = "acsi";     // "acsi" | "ide"
     unsigned unit = 0;
     std::string path;
-    bool readOnly = true;          // default: the image is never written (safe for big shared images)
+    DiskMode mode = DiskMode::Overlay;   // overlay (default): the image is never written, changes go to a side file; readonly; direct
 };
 
 struct FloppySlot {

@@ -15,7 +15,9 @@ struct AcsiDma {                       // the DMA chip as the devices see it
 class AtariAcsi {
 public:
     static constexpr unsigned kDevices = 8;
-    bool attach(unsigned dev, const std::string& path, bool readOnly = false) { return dev < kDevices && disk_[dev].open(path, readOnly); }
+    bool attach(unsigned dev, const std::string& path, bool readOnly = false, const std::string& overlayPath = {}) {
+        return dev < kDevices && (overlayPath.empty() ? disk_[dev].open(path, readOnly) : disk_[dev].openOverlay(path, overlayPath));
+    }
     void detach(unsigned dev) { if (dev < kDevices) disk_[dev].close(); }
     bool present() const { for (const auto& d : disk_) if (d.present()) return true; return false; }
     const HdImage& drive(unsigned dev) const { return disk_[dev & 7]; }

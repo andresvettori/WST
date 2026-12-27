@@ -14,7 +14,7 @@ public:
     static constexpr std::uint32_t kBase = 0xF00000, kEnd = 0xF00040;
     bool handles(std::uint32_t a) const { return present() && a >= kBase && a < kEnd; }
     bool present() const { return drive_[0].present() || drive_[1].present(); }
-    bool attach(unsigned n, const std::string& path, bool readOnly = false);
+    bool attach(unsigned n, const std::string& path, bool readOnly = false, const std::string& overlayPath = {});   // overlayPath: copy-on-write mode
     void detach(unsigned n) { if (n < 2) drive_[n].close(); }
     const HdImage& drive(unsigned n) const { return drive_[n & 1]; }
 

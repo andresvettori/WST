@@ -67,7 +67,7 @@ With `machine.model: "ste"`: gamepad 1 is pad A and gamepad 2 (if connected, hot
 
 ## Hard-disk images (`storage.hardDisks`)
 
-Raw disk images on the ACSI bus (units 0-7) or the IDE port (units 0-1, Falcon-layout registers at `$F00000`, usable on any model; HDDRIVER and EmuTOS find it). A layer replaces the whole list. **Images open read-only unless `"mode": "direct"`** (big shared images should not be written by accident). CLI: `--acsi0..7 <img>`, `--ide0/--ide1 <img>` replace the profile's list; they open writable unless `--hd-ro`.
+Raw disk images on the ACSI bus (units 0-7) or the IDE port (units 0-1, Falcon-layout registers at `$F00000`, usable on any model; HDDRIVER and EmuTOS find it). A layer replaces the whole list. `mode`: **`overlay` (default)** keeps the image untouched and stores written sectors in `<config>/overlays/<key>-<bus><unit>.hdo` (copy-on-write, persistent between runs; delete the file to start from the original), `readonly`, or `direct` (writes the image itself). CLI: `--acsi0..7 <img>`, `--ide0/--ide1 <img>` replace the profile list and use overlay unless `--hd-ro` / `--hd-direct`.
 
 ```json
 {
