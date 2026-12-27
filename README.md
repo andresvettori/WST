@@ -10,6 +10,7 @@ the Hito 1 SDL worker skeleton and a first ARM64/MSVC integration of Moira.
 - [ROM layout and profile selection](docs/roms.md)
 - [Architecture notes](docs/architecture.md)
 - [Implementation roadmap](docs/implementation-roadmap.md)
+- [Capability survey (WST vs Hatari/ASE/esp32ste, goals and plan)](docs/capability-survey.md)
 - [Third-party dependencies](third_party/README.md)
 
 ## Current status
