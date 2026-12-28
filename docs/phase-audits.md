@@ -780,3 +780,8 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - WST: when `isTt_`, a frame is `kTtLinesPerFrame` = 261 lines x 512 cycles = 133632 cycles (59.86 Hz at 8 MHz); the 200 display lines are 34..233 (`firstDeLine()/lastDeLine()`), the video counter restarts 3 lines before the frame end. ST/STE timing is untouched (50 Hz, 313 lines).
 - Verified: TOS 3.06 (68030mmu, FPU, 4 MB TT-RAM, 32 MHz) reaches the GEM desktop in frame_dump; ctest 16/16.
 - Not done: the TT's 480/960-line shown windows with their exact line counts (521 x 257 cycles, TT high 71 Hz 1000 x 113): the cycle total matches but the per-line structure is the ST one, so raster effects in TT modes are approximate. TT high keeps 60 Hz.
+
+## Audit: TT low desktop verified, TT high not reachable
+
+- TOS 3.06 + frame_dump scripted mouse (Options > Set Preferences > TT Low > OK, with the 60 Hz timing): the desktop comes up at 320x480 in 8 bitplanes with the right palette (green background, icons, menu bar). Dialog clicks need the cursor to settle ~8 frames before the press.
+- TT high: TOS greys the "TT High" button because it is offered only with a monochrome TT monitor (it decides from the monitor-sense lines). WST has no TT mono monitor option yet, so the 1280x960 desktop is still only covered by the unit test. Next: a `video.monitor` mono sense for the TT (esp32ste/Hatari reference) and TT high at 71 Hz.
