@@ -683,3 +683,6 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ## Audit: HDDRUTIL-partitioned disk refilled with MagiC files
 - HDDRUTIL (TOS/Windows partitioning, HDDRIVER selected as `A:\AUTO\HDDRIVER.PRG`, Fast-RAM on) rewrote the profile disk `hd.img`: MBR entry type 06 at LBA 32 (FAT16, 512 B sectors, 4 sectors/cluster, 3 reserved, 2x64-sector FATs, 512 root entries) plus an AHDI `BGM` entry at LBA 33, and installed `HDDRIVER.SYS` (24,084 B) on C:. Install was only enabled after the partition was created.
 - The 226 MagiC UK files were lost; `scratchpad/tools/fat16inject.pl <img> <partition LBA> <folder>` (new, FAT16 writer with subfolders and `.`/`..`) copied them back at LBA 32. Verified: `MAGIC.RAM` and `HDDRIVER.SYS` read back byte-identical. Backup of the disk as HDDRUTIL left it: `scratchpad/hd_after_hddrutil.img`.
+
+## Audit: MagiC from IDE with HDDRIVER, 68020 and TT-RAM
+- `wst_frame_dump` with `MAG62UM_0206.IMG`, 68020, 4 MB TT-RAM and the HDDRUTIL-prepared IDE disk (HDDRIVER.SYS + MagiC files): 376 IDE reads, `$5A4=$01400000`, MAGXDESK with drives A, B, C, U (frame 2500). IDE has no DMA, so the TT-RAM buffers that broke ACSI are fine. Profile `MagiC-IDE-FastRAM` (overlay). Whether HDDRIVER/MagiC really placed code in Fast-RAM is not yet checked.
