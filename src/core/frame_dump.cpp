@@ -118,6 +118,15 @@ int main(int argc, char** argv) {
     if (std::getenv("WST_MFP")) std::printf("GPIP=%02X DDR=%02X AER=%02X IERA=%02X IERB=%02X IMRA=%02X\n", m.read8(0xFFFA01), m.read8(0xFFFA05), m.read8(0xFFFA03), m.read8(0xFFFA07), m.read8(0xFFFA09), m.read8(0xFFFA13));
     if (const char* dm = std::getenv("WST_DUMP")) { const std::uint32_t a0 = std::uint32_t(std::strtoul(dm, nullptr, 16)); const char* c = std::strchr(dm, ':'); const unsigned n = c ? unsigned(std::strtoul(c + 1, nullptr, 16)) : 64; for (unsigned i = 0; i < n; ++i) std::printf("%s%02x", i % 16 ? " " : "\nD", m.read8(a0 + i)); std::printf("\n"); }
     if (std::getenv("WST_VID")) { std::printf("pal:"); for (int i = 0; i < 16; ++i) std::printf(" %03X", m.read16(0xFF8240 + 2 * i)); std::printf("\nbase=%02X%02X%02X res=%02X\n", m.read8(0xFF8201), m.read8(0xFF8203), m.read8(0xFF820D), m.read8(0xFF8260)); std::uint32_t b = (std::uint32_t(m.read8(0xFF8201)) << 16) | (std::uint32_t(m.read8(0xFF8203)) << 8) | m.read8(0xFF820D); unsigned nz = 0; for (std::uint32_t a = b; a < b + 32000; ++a) nz += m.read8(a) != 0; { std::printf("vram@base:"); for (unsigned i = 0; i < 64; ++i) std::printf(" %02x", m.read8(b + i)); std::printf("\n"); } std::printf("screen nonzero bytes=%u  820A=%02X 820F=%02X 8265=%02X cnt=%02X%02X%02X\n", nz, m.read8(0xFF820A), m.read8(0xFF820F), m.read8(0xFF8265), m.read8(0xFF8205), m.read8(0xFF8207), m.read8(0xFF8209)); }
+    if (std::getenv("WST_RAMMAP")) {   // non-zero bytes per 256 KB block, ST-RAM then TT-RAM (a rough picture of what is in use)
+        auto map = [&](const char* name, std::uint32_t base, std::size_t size) {
+            std::printf("%s:", name);
+            for (std::size_t b = 0; b < size; b += 256 * 1024) { unsigned nz = 0; for (std::size_t o = 0; o < 256 * 1024 && b + o < size; o += 4) nz += m.read32(base + std::uint32_t(b + o)) != 0; std::printf(" %02X%%", nz * 100 / (256 * 256)); }
+            std::printf("\n");
+        };
+        map("ST-RAM  (256K blocks)", 0x2000, m.ramSize() - 0x2000 > 0 ? m.ramSize() - 0x2000 : 0);
+        if (m.ttRamSize()) map("TT-RAM  (256K blocks)", 0x01000000, m.ttRamSize());
+    }
     if (const char* pk = std::getenv("WST_PEEK")) std::printf("peek[%s]=%08X\n", pk, m.read32(std::strtoul(pk, nullptr, 16)));
     if (const char* fd = std::getenv("WST_FIND")) { const std::uint32_t v = std::uint32_t(std::strtoul(fd, nullptr, 16)); for (std::uint32_t a = 0x400; a < 0x70000; a += 2) if (m.read32(a) == v) std::printf("find %06X\n", a); }
     { std::vector<std::pair<unsigned, std::uint32_t>> v; for (auto& kv : pcHist) v.push_back({kv.second, kv.first}); std::sort(v.rbegin(), v.rend()); for (std::size_t i = 0; i < v.size() && i < 12; ++i) std::printf("pc %06X x%u\n", v[i].second, v[i].first); }

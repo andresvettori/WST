@@ -686,3 +686,6 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 
 ## Audit: MagiC from IDE with HDDRIVER, 68020 and TT-RAM
 - `wst_frame_dump` with `MAG62UM_0206.IMG`, 68020, 4 MB TT-RAM and the HDDRUTIL-prepared IDE disk (HDDRIVER.SYS + MagiC files): 376 IDE reads, `$5A4=$01400000`, MAGXDESK with drives A, B, C, U (frame 2500). IDE has no DMA, so the TT-RAM buffers that broke ACSI are fine. Profile `MagiC-IDE-FastRAM` (overlay). Whether HDDRIVER/MagiC really placed code in Fast-RAM is not yet checked.
+
+## Audit: MagiC memory use with and without TT-RAM (WST_RAMMAP)
+- `wst_frame_dump WST_RAMMAP=1` prints the share of non-zero longs per 256 KB block. MagiC-IDE-FastRAM at frame 2500: without TT-RAM the first two ST-RAM blocks are 29% and 26% full; with 4 MB TT-RAM the first ST block is 2% and the first TT-RAM block 53% (rest empty): MagiC puts its heap/kernel structures in FastRAM and leaves ST-RAM (video, DMA buffers) free. The top ST block (11%) is the screen. Worker mouse log (single clicks only) shows ~50 VBL/s and clean DOWN/UP pairs; double-click reported fine in MagiC.
