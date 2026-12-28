@@ -804,3 +804,9 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - WST `updateIpl()` on a TT: MFP/TT-MFP (level 6) needs VME mask bit 6, VBL (4) system mask bit 4, HBL (2) bit 2, software interrupt (level 1: `$FF8E05` bit 0 with mask bit 1). `$FF8E03` / `$FF8E0F` read the pending state through the masks; writes to `$FF8E00-0F` re-evaluate the IPL. ST/STE/Mega STE paths are unchanged.
 - Verified: TOS 3.06 desktop in frame_dump; ctest 16/16.
 - Not modelled: the SCC (level 5, no SCC yet), VME level 3 interrupter, SCU "accessing a mask clears the pending state" (the VBL/HBL are latched by the glue until acknowledged), VME card space `$FE000000` (bus errors elsewhere as on a TT without cards), TT-MFP GPIP wiring (SCSI/RTC lines: its inputs idle high, as esp32ste).
+
+## Audit: DMA sound on the TT
+
+- The TT has the STE's DMA sound (same registers `$FF8900-$FF8925`, Microwire, 6.25/12.5/25/50 kHz, end-of-frame through MFP1 GPIP 7 / Timer A); the Falcon's codec is different and out of scope. WST's `AtariSteAudio` is attached whenever `isSte_`, which a TT sets, and fetches from ST-RAM only (`ram_`), like the real chip: a buffer in TT-RAM plays nothing.
+- With the SCU model the end-of-frame interrupt reaches the CPU through MFP1 (level 6), gated by VME mask bit 6 (TOS sets it).
+- Not verified: no TT-specific sound program was run (only code review of the shared path); the existing STE audio tests do not run on a TT machine.
