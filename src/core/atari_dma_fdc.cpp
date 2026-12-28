@@ -397,6 +397,7 @@ namespace wst {
 // DMA transfers for ACSI devices: a block at the DMA address, the sector count counts down.
 bool AtariDmaFdc::toRam(const std::uint8_t* src, unsigned len) {
     if (sectorCount_ == 0) return false;
+    { static const bool tr = std::getenv("WST_HDTRACE"); if (tr) std::fprintf(stderr, "DMA to $%06X len=%u\n", unsigned(dmaAddress_), len); }
     if (ram_ && std::size_t(dmaAddress_) + len <= ramSize_) std::memcpy(ram_ + dmaAddress_, src, len);
     dmaAddress_ += len;
     sectorCount_ = sectorCount_ > (len + 511) / 512 ? sectorCount_ - (len + 511) / 512 : 0;
