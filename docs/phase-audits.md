@@ -624,3 +624,9 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - Verified with EmuTOS 1.4 256K: 68000 8/16 MHz, 68010 8, 68020 8/16 reach the desktop. 68030/68040 give a black screen: open item.
 - MagiC check against Hatari (same ROM + images, ACSI/IDE, DOS MBR/AHDI): MAGIXROM.IMG, and magic.ram under EmuTOS 256K, stop with the same "Offscreen driver not found / MCMD / system halted" in Hatari 2.6.1 as in WST, so it is not a WST emulation difference (the installed file set or hardware assumptions are the likely cause).
 - MagiC with `C:\MAGX.INF` (from EXTRAS, `#_DEV 3 0` and `#_DEV 2 0`: ST medium/low) on the FAT16 image under EmuTOS 256K + IDE: same "Offscreen-driver not found". MagiC asks for `C:\GEMSYS\*.NOD`, `C:\GEMSYS\*.OSD` and `C:\GEMSYS\GEMDESK\MCMD.TOS` through its own GEMDOS and no disk sector is read for them, so MagiC sees no C: drive. Cause still open.
+
+## Audit: HDDRUTIL under EmuTOS (MagiC driver attempt)
+- `wst_frame_dump` accepts `WST_HDW=1` (attach ACSI/IDE images writable; scratch images only).
+- HDDRUTIL runs in WST: needs 640x200 (EmuTOS `Options > Change resolution` = Ctrl+R then Return), shows "A faulty mass storage driver is installed" (Proceed with Return; mouse clicks on that dialog did not register but keys do), then lists drive `C: WST IDE DISK IMAGE, 32.0 MiB`.
+- `Install HDDRIVER...` stays disabled: HDDRIVER 13.02 sees the IDE device ("Atari IDE 0.0: WST IDE DISK IMAGE") but EmuTOS has already mounted the DOS-compatible partition and the drive in HDDRUTIL is EmuTOS's XHDI ("faulty"), "0 Devices" for HDDRIVER. So the driver cannot be installed from EmuTOS with a DOS MBR disk.
+- Next to try: real TOS (1.62/2.06) booted with a floppy holding `AUTO\HDDRIVER.PRG` + `HDDRUTIL.APP`, so HDDRIVER owns the IDE disk and HDDRUTIL can write its driver to the boot sector.

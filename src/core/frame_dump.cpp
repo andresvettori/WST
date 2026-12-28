@@ -22,8 +22,8 @@ int main(int argc, char** argv) {
     if (const char* c = std::getenv("WST_MHZ")) m.setCpuSpeed(std::atof(c) / 8.0);
     m.reset();
     if (const char* dsk = std::getenv("WST_DISK")) { if (!m.fdc().loadDisk(0, dsk)) { std::fprintf(stderr, "bad disk\n"); return 1; } }
-    for (unsigned n = 0; n < 8; n++) { char nm[16]; std::snprintf(nm, sizeof nm, "WST_ACSI%u", n); if (const char* v = std::getenv(nm)) if (!m.fdc().acsi().attach(n, v, true)) { std::fprintf(stderr, "bad acsi image %s\n", v); return 1; } }
-    for (unsigned n = 0; n < 2; n++) { const char* v = std::getenv(n ? "WST_IDE1" : "WST_IDE0"); if (v && !m.ide().attach(n, v, true)) { std::fprintf(stderr, "bad ide image %s\n", v); return 1; } }   // read-only: test runs never touch the image
+    for (unsigned n = 0; n < 8; n++) { char nm[16]; std::snprintf(nm, sizeof nm, "WST_ACSI%u", n); if (const char* v = std::getenv(nm)) if (!m.fdc().acsi().attach(n, v, !std::getenv("WST_HDW"))) { std::fprintf(stderr, "bad acsi image %s\n", v); return 1; } }
+    for (unsigned n = 0; n < 2; n++) { const char* v = std::getenv(n ? "WST_IDE1" : "WST_IDE0"); if (v && !m.ide().attach(n, v, !std::getenv("WST_HDW"))) { std::fprintf(stderr, "bad ide image %s\n", v); return 1; } }   // read-only: test runs never touch the image
     if (const char* dir = std::getenv("WST_HOSTDIR")) {
         wst::HostFloppyOptions o; std::string err; std::vector<std::uint8_t> img;
         if (const char* ar = std::getenv("WST_AUTORUN")) o.autorun = std::filesystem::path(dir) / ar;
