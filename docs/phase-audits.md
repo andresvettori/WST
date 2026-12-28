@@ -650,3 +650,8 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ## Audit: MagiC boot files and memory (frame_dump WST_MEMINFO)
 - `mag62wd.img` C: holds MAGIC.RAM (246,232 B, a PRG-format kernel), MAGXBOOT.PRG, MAGX.INF (`log=C:\BOOT.LOG`), BOOT.LOG (0 bytes). WST run with a writable copy: 0 writes, BOOT.LOG stays empty (MagiC logs nothing here).
 - Memory (4 MB): phystop=$400000, memtop=$3F8000, membot=$1C16E (~3.86 MiB free ST-RAM by the TOS variables). `ramtop` ($5A4)=0: no FastRam/TT-RAM. WST has no TT-RAM at all (capability-plan item).
+
+## Audit: TT-RAM (machine.ttRamKb)
+- `StMachine::setTtRam`, new `TtRam` address region at `$01000000`, 32-bit address mask only with a 68020+ and TT-RAM fitted; `$FFxxxxxx` folds to the 24-bit I/O page (a first run hung at `move.w #$100,$8606` sign-extended to `$FFFF8606`). Profile field `machine.ttRamKb`, worker message, `WST_TTRAM` in frame_dump; unit test in phase_j.
+- The MagiC ROM (PPERA 0206) probes TT-RAM itself (writes at `$41FFFE`, `$141FFFC`...) and sets `$5A4=$01400000`, `$5A8=$1357BD13` with a 68030 (with the 68020 model its probe ends with ramtop 0); an emulator-side injection of those variables was therefore removed.
+- With 68030 + TT-RAM MagiC's stack lives in TT-RAM (SP=$0100xxxx) but boot ends in "SYSTEM DESTROYED" (bus error bombs, no disk read). The same happens with a 68030 and no TT-RAM, so it is the 030 itself (probably the missing PMMU: line-F at $E04B36/$E0C886, then an illegal instruction at $E0CBDE), not TT-RAM. MagiC on 68000 and 68020 still boots (MAGXDESK).

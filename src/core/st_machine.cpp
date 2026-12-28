@@ -15,7 +15,7 @@ constexpr moira::u32 kRomBase = 0xFC0000;
 constexpr moira::u32 kSteRomBase = 0xE00000;
 constexpr moira::u32 kPortsBase = 0xFF8000;
 constexpr moira::u32 kPortsEnd = 0xFFFEFF;
-constexpr moira::u32 kAddressSpaceMask = 0xFFFFFF;
+constexpr moira::u32 kTtRamBase = 0x01000000;
 constexpr unsigned kMaxMmioLogEntries = 32;
 
 } // namespace
@@ -30,7 +30,12 @@ void StMachine::setMachine(std::uint32_t romSize) {
     romBase_ = isSte_ ? kSteRomBase : kRomBase;
 }
 
-void StMachine::setCpu(moira::CPUModel model) { setModel(model); }
+void StMachine::setCpu(moira::CPUModel model) { setModel(model); cpu32_ = !(model == moira::CPUModel::M68000 || model == moira::CPUModel::M68010); updateAddressMask(); }
+
+void StMachine::setTtRam(std::size_t bytes) { ttRam_.assign(bytes, 0); updateAddressMask(); }
+
+// 32-bit bus only with a 68020+ and TT-RAM fitted; otherwise the ST 24-bit decoding (high byte ignored) stays.
+void StMachine::updateAddressMask() { addrMask_ = (cpu32_ && !ttRam_.empty()) ? 0xFFFFFFFFu : 0xFFFFFFu; }
 
 void StMachine::setCpuSpeed(double m) { cpuSpeed_ = m < 1.0 ? 1.0 : (m > 16.0 ? 16.0 : m); cpuSpeedFrac_ = 0.0; }
 
@@ -127,7 +132,8 @@ void StMachine::reset() {
 }
 
 StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
-    address &= kAddressSpaceMask;
+    address = maskAddr(address);
+    if (address >= kTtRamBase && address - kTtRamBase < ttRam_.size()) return AddressRegion::TtRam;
     if (address < 8) return AddressRegion::VectorMirror;
     if (address < 0x400000) return AddressRegion::Ram;
     if (address >= romBase_ && address - romBase_ < rom_.size()) return AddressRegion::Rom;
@@ -157,11 +163,13 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
 }
 
 int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
-    address &= kAddressSpaceMask;
+    address = maskAddr(address);
     if (address >= 0xFF8000 && address <= 0xFF800F) return size <= 2 ? 4 : 8;   // MMU block
     switch (classifyAddress(address)) {
     case AddressRegion::Ram:
         return address < ram_.size() ? 0 : 0;
+    case AddressRegion::TtRam:
+        return 0;
     case AddressRegion::Rom:
         return 0;
     case AddressRegion::Mfp:
@@ -577,7 +585,7 @@ moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) cons
 }
 
 moira::u8 StMachine::rd8(moira::u32 addr) const {
-    addr &= kAddressSpaceMask;
+    addr = maskAddr(addr);
     if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
         throw moira::BusError(addr);
     }
@@ -590,6 +598,8 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
     case AddressRegion::Ram:
         if (addr >= ram_.size()) return 0xFF;
         return ram_[addr];
+    case AddressRegion::TtRam:
+        return ttRam_[addr - kTtRamBase];
     case AddressRegion::Rom:
         return rom_[addr - romBase_];
     case AddressRegion::Mfp:
@@ -644,7 +654,7 @@ moira::u32 StMachine::read32(moira::u32 addr) const {
 }
 
 void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
-    addr &= kAddressSpaceMask;
+    addr = maskAddr(addr);
     { static const char* w = std::getenv("WST_WATCHW"); static const unsigned long wa = w ? std::strtoul(w, nullptr, 16) : 0; static unsigned n = 0; if (w && addr == wa && n < 400) { ++n; std::printf("WATCHW %06X <= %02X pc0=%06X vbl=%llu line=%u cyc=%llu\n", addr, val, static_cast<unsigned>(getPC0()) & 0xFFFFFF, (unsigned long long)vblCount_, glueLine_, (unsigned long long)glueLineCycle()); } }
     if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
         throw moira::BusError(addr);
@@ -657,6 +667,9 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     case AddressRegion::Ram:
         if (addr >= ram_.size()) return;
         const_cast<std::vector<std::uint8_t>&>(ram_)[addr] = val;
+        return;
+    case AddressRegion::TtRam:
+        const_cast<std::vector<std::uint8_t>&>(ttRam_)[addr - kTtRamBase] = val;
         return;
     case AddressRegion::Mfp:
         if (!aseBus_) pendingWait_ += 2;
@@ -724,10 +737,10 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
 }
 
 void StMachine::write16(moira::u32 addr, moira::u16 val) const {
-    if (isSte_ && blitter_.handles(addr & kAddressSpaceMask) && !(addr & 1)) {   // whole-word writes: control+skew land together
+    if (isSte_ && blitter_.handles(maskAddr(addr)) && !(addr & 1)) {   // whole-word writes: control+skew land together
         BlitBus bus{const_cast<StMachine*>(this)};
         g_wstBlitT = static_cast<long long>(glueLine_) * kCyclesPerLine + glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_);
-        pendingWait_ += blitter_.write16(addr & kAddressSpaceMask, val, bus);
+        pendingWait_ += blitter_.write16(maskAddr(addr), val, bus);
         return;
     }
     alignBus(addr);
@@ -764,7 +777,7 @@ void StMachine::logUnmapped(moira::u32 addr, bool write) const {
     if (count++ < kMaxMmioLogEntries) {
         std::printf("Unmapped %s $%06X PC=$%06X A0=%08X A1=%08X D0=%08X SP=%08X [%08X %08X %08X]\n",
                     write ? "write" : "read",
-                    static_cast<unsigned>(addr & kAddressSpaceMask),
+                    static_cast<unsigned>(maskAddr(addr)),
                     static_cast<unsigned>(getPC()), (unsigned)getA(0), (unsigned)getA(1), (unsigned)getD(0), (unsigned)getSP(),
                     (unsigned)(getSP() < ram_.size() - 12 ? (ram_[getSP()] << 24 | ram_[getSP()+1] << 16 | ram_[getSP()+2] << 8 | ram_[getSP()+3]) : 0),
                     (unsigned)(getSP() < ram_.size() - 12 ? (ram_[getSP()+4] << 24 | ram_[getSP()+5] << 16 | ram_[getSP()+6] << 8 | ram_[getSP()+7]) : 0),
@@ -829,7 +842,7 @@ void StMachine::write8(moira::u32 addr, moira::u8 val) const { alignBus(addr); w
 // grid (a misaligned access waits 2 cycles), ROM is exempt, the MFP adds 4 and the ACIA syncs to the E clock (CPU/10) + 6.
 void StMachine::alignBus(moira::u32 addr) const {
     if (!aseBus_) return;
-    addr &= kAddressSpaceMask;
+    addr = maskAddr(addr);
     auto* self = const_cast<StMachine*>(this);
     const moira::i64 clock = self->getClock();
     if (addr >= romBase_ && addr < romBase_ + rom_.size()) return;

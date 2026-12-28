@@ -1,5 +1,6 @@
 // Phase J: layered configuration profiles.
 #include "config.h"
+#include "st_machine.h"
 #include "host_floppy.h"
 #include "host_disk.h"
 #include <cstring>
@@ -139,6 +140,17 @@ int main() {
         REQUIRE(*profileFromJson(profileToJson(c), err).monitor == "mono");
         profileFromJson(R"({"video":{"monitor":"green"}})", err);
         REQUIRE(!err.empty());
+    }
+    {   // TT-RAM: config + 32-bit bus only with a 68020+
+        std::string err;
+        const Profile c = profileFromJson(R"({"machine":{"cpu":"68030","ttRamKb":4096}})", err);
+        REQUIRE(err.empty() && c.ttRamKb && *c.ttRamKb == 4096);
+        StMachine m; m.setRamSize(1024 * 1024); m.setCpu(moira::CPUModel::M68EC030); m.setTtRam(4096 * 1024);
+        m.write32(0x01000010, 0xCAFEBABE);
+        REQUIRE(m.read32(0x01000010) == 0xCAFEBABE && m.read32(0x1010) != 0xCAFEBABE);
+        StMachine s; s.setRamSize(1024 * 1024); s.setTtRam(1024 * 1024);   // 68000: 24-bit decoding, no TT-RAM visible
+        s.write32(0x01001010, 0x11223344);
+        REQUIRE(s.read32(0x1010) == 0x11223344);
     }
     {   // machine.cpu / machine.cpuMHz
         std::string err;

@@ -28,6 +28,8 @@ public:
     StMachine();
     void setMachine(std::uint32_t romSize);
     void setRamSize(std::size_t ramSize);
+    void setTtRam(std::size_t bytes);   // TT-RAM (FastRAM) at $01000000; needs a 68020+ (32-bit bus)
+    std::size_t ttRamSize() const { return ttRam_.size(); }
     // CPU model (Moira: 68000/68010 are cycle-exact, 68020+ approximate) and clock. The rest of the machine stays at 8 MHz:
     // a faster clock runs that many times more CPU cycles per video line (an approximation of the Mega STE's 16 MHz).
     void setCpu(moira::CPUModel model);
@@ -111,6 +113,7 @@ private:
     enum class AddressRegion {
         VectorMirror,
         Ram,
+        TtRam,
         Rom,
         Cartridge,
         OpenBus,
@@ -139,6 +142,11 @@ private:
     };
 
     std::vector<std::uint8_t> ram_;
+    std::vector<std::uint8_t> ttRam_;
+    std::uint32_t addrMask_ = 0xFFFFFF;
+    bool cpu32_ = false;
+    void updateAddressMask();
+    moira::u32 maskAddr(moira::u32 a) const { return a >= 0xFF000000u ? (a & 0xFFFFFFu) : (a & addrMask_); }   // $FFFFxxxx = I/O, as on the TT/Falcon
     std::vector<std::uint8_t> cart_;
     PcHook pcHook_;
     moira::u32 hookLo_ = 0, hookLen_ = 0;

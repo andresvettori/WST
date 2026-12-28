@@ -100,3 +100,6 @@ cycles per line (about what a Mega STE does at 16 MHz, but with no cache model).
 
 ## Monitor (`video.monitor`)
 `"color"` (default) or `"mono"`. Selects the monitor-detect pin the OS reads (GPIP7; on the STE it is XORed with "DMA sound playing"). With `"mono"` TOS/EmuTOS/MagiC boot in ST high (640x400, black and white; pixel XOR palette-0 bit 0). With `"color"` the OS chooses low or medium itself (MagiC with the PPERA image: medium 640x200), so the resolution is a property of the OS setup, not of the profile. Example profiles: `MagiC` (`color`), `MagiC-Mono` (`mono`).
+
+## TT-RAM (`machine.ttRamKb`)
+FastRAM at `$01000000`, 0..1048576 KB. It needs `machine.cpu` 68020 or later: with a 68000/68010 the ST 24-bit address decoding stays (the option is ignored with a message). With a 32-bit CPU and TT-RAM fitted the bus decodes 32 bits, and `$FFFFxxxx` still maps to the I/O page. No TT TOS variables are set by the emulator: a ROM that probes for FastRAM (MagiC's does, in 128 KB steps) finds it and sets `$5A4`/`$5A8` itself. TT-RAM is not reachable by the ST DMA (ACSI/FDC), as on real hardware. Test with `WST_TTRAM=<KB>` in `wst_frame_dump`.

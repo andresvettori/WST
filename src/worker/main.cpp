@@ -199,7 +199,11 @@ int main(int argc, char** argv) {
         {   // CPU model and clock (profile machine.cpu / machine.cpuMHz, or --cpu / --mhz)
             const std::string c = prof.cpu ? *prof.cpu : "68000";
             machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68EC020 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
-            machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : 1.0);
+            if (prof.ttRamKb && *prof.ttRamKb) {
+            if (c == "68000" || c == "68010") std::fprintf(stderr, "machine.ttRamKb ignored: TT-RAM needs machine.cpu 68020 or later\n");
+            else { machine.setTtRam(std::size_t(*prof.ttRamKb) * 1024); std::fprintf(stderr, "TT-RAM: %u KB at $01000000\n", *prof.ttRamKb); }
+        }
+        machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : 1.0);
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
         }
         machine.setMonochrome(prof.monitor && *prof.monitor == "mono");
