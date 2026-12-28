@@ -630,3 +630,8 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - HDDRUTIL runs in WST: needs 640x200 (EmuTOS `Options > Change resolution` = Ctrl+R then Return), shows "A faulty mass storage driver is installed" (Proceed with Return; mouse clicks on that dialog did not register but keys do), then lists drive `C: WST IDE DISK IMAGE, 32.0 MiB`.
 - `Install HDDRIVER...` stays disabled: HDDRIVER 13.02 sees the IDE device ("Atari IDE 0.0: WST IDE DISK IMAGE") but EmuTOS has already mounted the DOS-compatible partition and the drive in HDDRUTIL is EmuTOS's XHDI ("faulty"), "0 Devices" for HDDRIVER. So the driver cannot be installed from EmuTOS with a DOS MBR disk.
 - Next to try: real TOS (1.62/2.06) booted with a floppy holding `AUTO\HDDRIVER.PRG` + `HDDRUTIL.APP`, so HDDRIVER owns the IDE disk and HDDRUTIL can write its driver to the boot sector.
+
+## Audit: TOS 2.06 + HDDRIVER floppy setup profile
+- TOS 2.06 UK needs ~4000 frames to finish its memory test at 4 MB (not a hang). With floppy A (`AUTO\HDDRIVER.PRG`, `HDDRUTIL.APP`) and the 32 MB FAT16 MagiC disk on IDE 0, HDDRIVER loads from the floppy and the desktop shows A: and a hard disk.
+- TOS 2.06 `Options > Set Preferences > ST Medium` gives 640x200 (needed by HDDRUTIL).
+- Driving this GUI with scripted clicks is unreliable (icon hit areas are a few pixels; button/icon clicks sometimes ignored), so the profile `TOS206-HDDRIVER-Setup` (user data) is left for a manual HDDRUTIL run: Install HDDRIVER on C:, then MagiC can be retried.
