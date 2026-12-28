@@ -496,6 +496,7 @@ int main(int argc, char** argv) {
 
                     if (e.button.button == SDL_BUTTON_LEFT) left = down;
                     if (e.button.button == SDL_BUTTON_RIGHT) right = down;
+                    { static std::FILE* ml = std::getenv("WST_MOUSELOG") ? std::fopen((std::string(std::getenv("TEMP") ? std::getenv("TEMP") : ".") + "\\wst_mouse.log").c_str(), "w") : nullptr; if (ml) { std::fprintf(ml, "t=%u vbl=%llu %s button=%d clicks=%d x=%d y=%d\n", SDL_GetTicks(), (unsigned long long)machine.vblCount(), down ? "DOWN" : "UP", e.button.button, e.button.clicks, e.button.x, e.button.y); std::fflush(ml); } }
                     machine.ikbd().mouseButtons(left, right);
                     break;
                 }

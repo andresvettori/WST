@@ -672,3 +672,7 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ## Audit: FastRAM variables for ST TOS + profile TOS206-HDDRIVER-FastRAM
 - TOS 2.06 clears `$5A4` during its init (last write at VBL 94), so HDDRUTIL/HDDRIVER could not see TT-RAM. With a 32-bit CPU and TT-RAM fitted, the machine now publishes `$5A4 = $01000000 + size` and `$5A8 = $1357BD13` once, at VBL 150 (what an accelerator's boot code does). Verified with TOS 2.06 + 68020 + 4 MB TT-RAM: `ramtop(5A4)=01400000`. Not run through ctest after this change.
 - Profile `TOS206-HDDRIVER-FastRAM`: TOS 2.06, 4 MB ST-RAM, 68020, 4 MB TT-RAM, floppy A `hddriver.st` (overlay), IDE0 32 MB FAT16 `hd.img` (MagiC UK files; direct).
+
+## Audit: worker double-click report
+- User confirms double-click does not work in the real worker window (File > Open works). The core path was verified earlier with frame_dump (clicks 4 frames apart), so the SDL/worker side is the suspect. Added `WST_MOUSELOG=1` to the worker: every mouse button event is logged to `%TEMP%\wst_mouse.log` (SDL ticks, emulated VBL, DOWN/UP, SDL click count, position) to see the real timing of a double-click. Not yet analysed.
+- TOS206-HDDRIVER-FastRAM / -Setup with `--cpu 68020`: TOS 2.06 boots (HDDRIVER.PRG runs from AUTO in both 68000 and 68020, same GEMDOS trace up to the desktop), but the desktop then shows "This system can not create or access a folder this far down the directory tree" with A: selected, which the 68000 run did not (it autostarted HDDRUTIL). Open.
