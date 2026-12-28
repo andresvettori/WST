@@ -104,7 +104,7 @@ void usage() {
         "  A program's folder (or the profile's storage.drives) is exposed as GEMDOS drive C:..\n"
         "  --acsi0..7 img   hard-disk image on the ACSI bus; --ide0/--ide1 img on the IDE port ($F00000). Writes go to an overlay side file\n"
         "                   (default); --hd-ro: read-only; --hd-direct: write the image itself (profile: storage.hardDisks[].mode)\n"
-        "  --cpu 68000|68010|68020|68030|68040  --mhz N  (CPU model and clock; the video/IO clock stays 8 MHz)\n"
+        "  --cpu 68000|68010|68020|68030|68030mmu|68040  --mhz N  (CPU model and clock; the video/IO clock stays 8 MHz)\n"
         "  --ram KB  --scale N  --frames N (exit after N frames, for tests)\n"
         "  F11 fullscreen, F12 release/capture mouse. --frames N exits after N frames (testing).\n");
 }
@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
         machine.setRamSize(ramKb * 1024);
         {   // CPU model and clock (profile machine.cpu / machine.cpuMHz, or --cpu / --mhz)
             const std::string c = prof.cpu ? *prof.cpu : "68000";
-            machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68020 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
+            machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68020 : c == "68030mmu" ? moira::CPUModel::M68030 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
             if (prof.ttRamKb && *prof.ttRamKb) {
             if (c == "68000" || c == "68010") std::fprintf(stderr, "machine.ttRamKb ignored: TT-RAM needs machine.cpu 68020 or later\n");
             else { machine.setTtRam(std::size_t(*prof.ttRamKb) * 1024); std::fprintf(stderr, "TT-RAM: %u KB at $01000000\n", *prof.ttRamKb); }

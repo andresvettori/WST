@@ -45,7 +45,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
             if (m->contains("model")) p.model = lower((*m)["model"].get<std::string>());
             if (m->contains("rom")) p.rom = (*m)["rom"].get<std::string>();
             if (m->contains("ramKb")) p.ramKb = (*m)["ramKb"].get<std::uint32_t>();
-            if (m->contains("cpu")) { const std::string c = lower((*m)["cpu"].is_string() ? (*m)["cpu"].get<std::string>() : std::to_string((*m)["cpu"].get<int>())); if (c == "68000" || c == "68010" || c == "68020" || c == "68030" || c == "68040") p.cpu = c; else error = "machine.cpu must be 68000, 68010, 68020, 68030 or 68040"; }
+            if (m->contains("cpu")) { const std::string c = lower((*m)["cpu"].is_string() ? (*m)["cpu"].get<std::string>() : std::to_string((*m)["cpu"].get<int>())); if (c == "68000" || c == "68010" || c == "68020" || c == "68030" || c == "68030mmu" || c == "68040") p.cpu = c; else error = "machine.cpu must be 68000, 68010, 68020, 68030, 68030mmu or 68040"; }
             if (m->contains("ttRamKb")) p.ttRamKb = std::min<std::uint32_t>((*m)["ttRamKb"].get<std::uint32_t>(), 1048576u);
             if (m->contains("cpuMHz")) { const double v = (*m)["cpuMHz"].get<double>(); p.cpuMhz = static_cast<std::uint32_t>(v < 8 ? 8 : (v > 128 ? 128 : v)); }
         }

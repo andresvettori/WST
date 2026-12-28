@@ -92,7 +92,7 @@ to `<profile folder>\overlays`.
 
 ## CPU model and clock
 
-`machine.cpu`: `"68000"` (default), `"68010"`, `"68020"`, `"68030"`, `"68040"`; `machine.cpuMHz`: 8 (default) to 128. CLI: `--cpu`, `--mhz`.
+`machine.cpu`: `"68000"` (default), `"68010"`, `"68020"`, `"68030"` (EC030, no MMU), `"68030mmu"` (full 68030 with PMMU), `"68040"`; `machine.cpuMHz`: 8 (default) to 128. CLI: `--cpu`, `--mhz`.
 Moira models used: 68000, 68010, 68EC020, 68EC030, 68EC040 (no MMU/FPU exposed; the address bus stays 24-bit). Only 68000/68010 are cycle-exact.
 The clock is an approximation: video, MFP, DMA, IKBD and sound stay on the 8 MHz clock and the CPU simply gets `cpuMHz/8` times more
 cycles per line (about what a Mega STE does at 16 MHz, but with no cache model). Status with EmuTOS 1.4 256K: 68000/68010/68020 reach the desktop at 8..32 MHz;

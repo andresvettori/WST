@@ -719,3 +719,7 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ### Correction (PMMU audit)
 
 Re-running `WST_CPU=68030mmu` with MagiC-IDE-FastRAM (2500 frames, TT-RAM 0 and 4096 KB) reaches MAGXDESK and idles with TC=0: MagiC never enables the PMMU on this STE-class machine, exactly as in Hatari. The earlier "bus error at E1112E / TC=80F04445" reading came from a stale run and from printing the 68020 format-A frame layout on a 68030 format-B frame (the `WST_BUSERR` fault-address field is only valid for the 68020 frame). Nothing in the Moira table walk differs from Hatari for this boot. Protected-mode use (MiNT, MagiC on TT/Falcon) is untested.
+
+## Audit: `machine.cpu: "68030mmu"`
+
+Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the EC030. Profile `MagiC-030MMU-IDE-FastRAM` added (32 MHz, 4 MB TT-RAM). MagiC boots with it and leaves the PMMU off (see the correction above).
