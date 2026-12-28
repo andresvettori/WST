@@ -37,7 +37,7 @@ void StMachine::setMachine(std::uint32_t romSize) {
     romBase_ = isSte_ ? kSteRomBase : kRomBase;
 }
 
-void StMachine::setCpu(moira::CPUModel model) { setModel(model); cpu32_ = !(model == moira::CPUModel::M68000 || model == moira::CPUModel::M68010); updateAddressMask(); }
+void StMachine::setCpu(moira::CPUModel model) { setModel(model); iCache.timingOnly = dCache.timingOnly = true;   /* caches model the timing only (esp32ste): hits return memory's current content, no stale code */ cpu32_ = !(model == moira::CPUModel::M68000 || model == moira::CPUModel::M68010); updateAddressMask(); }
 
 void StMachine::setTtRam(std::size_t bytes) { ttRam_.assign(bytes, 0); updateAddressMask(); }
 

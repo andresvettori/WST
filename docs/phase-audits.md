@@ -761,3 +761,8 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 
 - TOS 3.06 + HDDRIVER 13.02 (floppy `hddriver.st`) + IDE disk: HDDRIVER finds `IDE 0.0` then scans the SCSI bus; with the NCR 5380 as plain storage it waited for arbitration (ICR bit 6, AIP) for a long time per ID. `AtariNcr5380` (`atari_ncr5380.h`, registers as esp32ste's `tt_scsi.c`): odd bytes only (even read $FF), bus status shows the initiator's own RST/BSY/SEL, bus-and-status has phase match, AIP follows the mode's arbitrate bit; no targets, so every selection times out at once.
 - Result: `_drvbits` = $07, drive C: on the desktop (4 IDE reads), at 32 MHz with the CPU caches on and off; same in the worker with profile `TOS306-TT-IDE` (TOS 3.06, 68030mmu, 32 MHz, 4 MB TT-RAM, HDDRIVER floppy and `hd.img` of `TOS206-HDDRIVER-FastRAM` as overlays). ctest 16/16. `WST_TTTRACE=1` traces NCR accesses.
+
+## Audit: CPU caches as timing only
+
+- `Cache::timingOnly` (Moira, set by `StMachine::setCpu`): tags and hit/miss behaviour (the cycle discounts) stay, but a hit returns the longword currently in memory (`Cache::fresh`: physical address by `mmu.peek` when the PMMU is on; falls back to the cached copy on a fault). Same idea as esp32ste's tags-only caches ("data always from memory, so DMA can't leave them stale"); the real 68030 does serve stale lines after DMA or stores to cached code, TOS flushes where it must.
+- Result: `mag62wd.img` on ACSI boots to the desktop on TOS 3.06 at 24 and 32 MHz with the CPU caches **on** (they crashed with 4 bombs before); MagiC on the 68030 + IDE profile unchanged (376 reads, MAGXDESK); ctest 16/16. `machine.cpuCaches: false` stays as an off switch; profile `TOS306-TT-ACSI` no longer needs it.
