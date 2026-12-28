@@ -689,3 +689,6 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 
 ## Audit: MagiC memory use with and without TT-RAM (WST_RAMMAP)
 - `wst_frame_dump WST_RAMMAP=1` prints the share of non-zero longs per 256 KB block. MagiC-IDE-FastRAM at frame 2500: without TT-RAM the first two ST-RAM blocks are 29% and 26% full; with 4 MB TT-RAM the first ST block is 2% and the first TT-RAM block 53% (rest empty): MagiC puts its heap/kernel structures in FastRAM and leaves ST-RAM (video, DMA buffers) free. The top ST block (11%) is the screen. Worker mouse log (single clicks only) shows ~50 VBL/s and clean DOWN/UP pairs; double-click reported fine in MagiC.
+
+## Audit: profile MagiC-Mono-IDE-FastRAM
+- Same as MagiC-IDE-FastRAM (MagiC ROM 0206, 68020, 4 MB TT-RAM, IDE0 `hd.img` overlay) with `video.monitor: mono`. frame_dump (`WST_MONO=1`): 640x400 res=2, MAGXDESK, `$5A4=$01400000`, 346 IDE reads, first TT-RAM block 48% full, first ST-RAM block 2%.
