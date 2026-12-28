@@ -679,3 +679,7 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 
 ## Audit: 32-bit bus must not decode the upper half of the address space
 - With 68020 + TT-RAM, TOS 2.06 with HDDRIVER (worker profile TOS206-HDDRIVER-FastRAM) stalled on "Memory Test Aborted": a pointer `$80000472` (high-bit flag on an ST address) hit the 32-bit decoder as unmapped, ended in a jump to `$02E010E0` and a bus-error loop. `maskAddr` now folds every address >= `$80000000` onto the 24-bit space (TT-RAM keeps `$01000000..$7FFFFFFF` as a window sized by `ttRamKb`; other addresses below `$80000000` still bus-error, which MagiC's TT-RAM probe needs). Result: the profile boots to the TOS 2.06 desktop with HARD DISK (C) in the worker.
+
+## Audit: HDDRUTIL-partitioned disk refilled with MagiC files
+- HDDRUTIL (TOS/Windows partitioning, HDDRIVER selected as `A:\AUTO\HDDRIVER.PRG`, Fast-RAM on) rewrote the profile disk `hd.img`: MBR entry type 06 at LBA 32 (FAT16, 512 B sectors, 4 sectors/cluster, 3 reserved, 2x64-sector FATs, 512 root entries) plus an AHDI `BGM` entry at LBA 33, and installed `HDDRIVER.SYS` (24,084 B) on C:. Install was only enabled after the partition was created.
+- The 226 MagiC UK files were lost; `scratchpad/tools/fat16inject.pl <img> <partition LBA> <folder>` (new, FAT16 writer with subfolders and `.`/`..`) copied them back at LBA 32. Verified: `MAGIC.RAM` and `HDDRIVER.SYS` read back byte-identical. Backup of the disk as HDDRUTIL left it: `scratchpad/hd_after_hddrutil.img`.
