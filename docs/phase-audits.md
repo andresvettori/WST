@@ -817,3 +817,14 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - Result: boots through the TOS/MiNT log (FAT32 driver, keyboard table, XaAES) to the TeraDesk desktop in about 6000 frames (~28 s in turbo); worker and `wst_frame_dump` (`WST_ACSI0`, `WST_HDW` on the scratch copy) agree (reads 3805, writes 96). `Unmapped` / bus error messages in the log are MiNT probing TT/Falcon hardware, as on a real ST.
 - One early run stopped at an empty XaAES (black desktop, scheduler loop at `$4E50x`, reads 2517, writes 120); a stale overlay then kept it there. Four later runs with a fresh overlay all reached the desktop (reads 3797-3805). Not reproduced, cause unknown (candidate: host-clock dependence); if it recurs, delete the profile's overlay first and log the host time.
 - **Cause of the real-time hang found**: the IKBD clock (`0x1C`) answered with the host clock. Run in real time (non-turbo) FreeMiNT/XaAES stopped at an empty XaAES (reads 2501); with a fixed clock (`WST_CLOCK`) or in turbo it did not (reads 3805). The clock now runs on emulated time (50 frames = 1 s, `AtariIkbd::tickFrame()` from the VBL) starting at the host time (or `WST_CLOCK="YYYY-MM-DD hh:mm:ss"` for diagnostics), and `0x1B` (set clock) is honoured. Verified: worker in real time and frame_dump both reach TeraDesk (reads 3805, writes 96); the exact reason why a host-driven clock confuses MiNT was not traced. ctest 16/16.
+
+## IKBD mouse motion coalescing (clicks lost behind a packet backlog)
+
+Report: under FreeMiNT/XaAES clicks were sometimes hard to register and double clicks needed several tries.
+Cause found by reading the path: every host motion event became a 3-byte relative packet in an unbounded queue
+that drains at the real serial rate (7812 baud, ~260 packets/s). A fast host mouse (or the pointer-tracking
+corrections) builds a backlog, and the button packet waits behind it; a press+release arriving close together
+then reaches the ST late and squeezed. The real IKBD sums motion between serial packets.
+Fix (`AtariIkbd`): while the output queue is busy, relative motion is accumulated (`pendDx_/pendDy_`) and sent as
+one packet when the queue drains (`pop()`); a button change flushes the pending motion first, so ordering is kept.
+Not verified by the user yet; ST/STE keyboard and joystick paths are unchanged.

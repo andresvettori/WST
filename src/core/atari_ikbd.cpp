@@ -19,12 +19,21 @@ void AtariIkbd::reset() {
     buttons_ = 0;
     joy_[0] = joy_[1] = 0; joyRaw_[0] = joyRaw_[1] = 0; hostL_ = hostR_ = false;
     yInverted_ = false;
+    pendDx_ = pendDy_ = 0;
 }
 
 std::uint8_t AtariIkbd::pop() {
     const std::uint8_t b = out_.front();
     out_.pop_front();
+    if (out_.empty()) flushMotion();
     return b;
+}
+
+void AtariIkbd::flushMotion() {
+    if (!pendDx_ && !pendDy_) return;
+    const int dx = pendDx_, dy = pendDy_;
+    pendDx_ = pendDy_ = 0;
+    sendMouse(dx, dy);
 }
 
 unsigned AtariIkbd::paramCount(std::uint8_t c) {
@@ -144,7 +153,11 @@ void AtariIkbd::sendAbsolute() {
 
 void AtariIkbd::mouseMove(int dx, int dy) {
     if (paused_ || (!dx && !dy)) return;
-    if (mouseMode_ == MouseMode::Relative) { sendMouse(dx, dy); return; }
+    if (mouseMode_ == MouseMode::Relative) {
+        // The real IKBD sums motion between serial packets: while bytes are still queued, accumulate instead of piling up packets (a deep backlog delays button events).
+        if (!out_.empty()) { pendDx_ += dx; pendDy_ += dy; } else sendMouse(dx, dy);
+        return;
+    }
     if (mouseMode_ == MouseMode::Absolute) {
         absX_ = std::clamp(absX_ + dx, 0, absMaxX_);
         absY_ = std::clamp(absY_ + dy, 0, absMaxY_);
@@ -169,7 +182,7 @@ void AtariIkbd::applyButtons() {
     const std::uint8_t changed = b ^ buttons_;
     buttons_ = b;
     if (paused_) return;
-    if (mouseMode_ == MouseMode::Relative) { push(0xF8 | buttons_); push(0); push(0); return; }
+    if (mouseMode_ == MouseMode::Relative) { flushMotion(); push(0xF8 | buttons_); push(0); push(0); return; }
     if (mouseMode_ != MouseMode::Absolute) return;
     bool report = false;
     if (changed & 1) { const bool down = b & 1; absButtons_ |= down ? 1 : 2; report |= down ? (buttonAction_ & 1) : (buttonAction_ & 2); }

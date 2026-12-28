@@ -51,6 +51,8 @@ private:
     bool hostL_ = false, hostR_ = false;
     void applyButtons();
     bool yInverted_ = false;
+    int pendDx_ = 0, pendDy_ = 0;          // relative motion accumulated while the serial queue is busy (sent as one packet when it drains)
+    void flushMotion();
 
     void dispatch();
     void push(std::uint8_t b) { out_.push_back(b); }
