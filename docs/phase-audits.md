@@ -692,3 +692,6 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 
 ## Audit: profile MagiC-Mono-IDE-FastRAM
 - Same as MagiC-IDE-FastRAM (MagiC ROM 0206, 68020, 4 MB TT-RAM, IDE0 `hd.img` overlay) with `video.monitor: mono`. frame_dump (`WST_MONO=1`): 640x400 res=2, MAGXDESK, `$5A4=$01400000`, 346 IDE reads, first TT-RAM block 48% full, first ST-RAM block 2%.
+
+## Audit: original MAG62UM.IMG (header 0620) for the IDE profiles
+- `C:\Users\a_vet\Downloads\MAG62UM\MAG62UM.IMG` (page atari.8bitchip.info/magic62.html, MagiC 6.2 with Mega STE support) is byte-identical to the PPERA ROM used so far (md5 4a9fa9f3...); only the header patch (`0620` -> `0206`, needed for a 68000 on Hatari/ACSI) differed. With a 68020 the unpatched ROM boots from IDE+HDDRIVER exactly like the patched one (376 reads, MAGXDESK, `$5A4=$01400000`), so profiles MagiC-IDE-FastRAM and MagiC-Mono-IDE-FastRAM now carry the original file (no patch). The ACSI profiles (MagiC, MagiC-Mono, 68000) keep the 0206 copy.
