@@ -710,3 +710,8 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - Result: `MAG62UM.IMG` + HDDRIVER IDE disk + 68030 (EC030 model, no MMU) boots to MAGXDESK with and without 4 MB TT-RAM (376 IDE reads at frame 2500, `$5A4=$01400000`, MagiC data in TT-RAM as with the 68020). The full 68030 with MMU (MagiC builds page tables that leave the ROM unmapped for user fetches) is still not used.
 - Caveat: DMA (ACSI/FDC) writes RAM behind the cache; MagiC/TOS flush the caches around their own drivers, as on real accelerators.
 - Profile `MagiC-030-IDE-FastRAM`: 68030 at 32 MHz, 4 MB TT-RAM, IDE `hd.img` (overlay), original `MAG62UM.IMG`.
+
+## Audit: 68030 with PMMU (frame_dump only)
+
+- `WST_CPU=68030mmu` in `wst_frame_dump` selects the full Moira `M68030` (PMMU on). Profiles keep `68030` = EC030 (no MMU), like Hatari's default.
+- Hatari (STE, `--cpulevel 3 --mmu on`, 4 MB) boots MAG62UM to MAGXDESK. WST with Moira M68030 does not: MagiC enables the PMMU (TC=80F04445) and then takes a bus error at PC=E1112E (fault $35CA4 without TT-RAM, $E2349C with it); the level-C page descriptor is zero. Open: why Moira's walk differs from Hatari's (24-bit folding of logical addresses, TT0/TT1 matching).
