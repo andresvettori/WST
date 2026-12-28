@@ -154,6 +154,7 @@ int main() {
     }
     {   // machine.cpu / machine.cpuMHz
         std::string err;
+        { std::string e2; const Profile k = profileFromJson(R"({"machine":{"cpuCaches":false}})", e2); REQUIRE(e2.empty() && k.cpuCaches && !*k.cpuCaches); }
         const Profile c = profileFromJson(R"({"machine":{"cpu":"68030","cpuMHz":16}})", err);
         REQUIRE(err.empty() && c.cpu && *c.cpu == "68030" && c.cpuMhz && *c.cpuMhz == 16);
         const Profile c2 = profileFromJson(profileToJson(c), err);

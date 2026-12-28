@@ -111,6 +111,10 @@ void StMachine::reset() {
     dmaFdc_.reset();
     ide_.reset();
     dmaFdc_.setMemory(ram_.data(), ram_.size());
+    dmaFdc_.setDmaWriteHook([this](std::uint32_t a, std::uint32_t n) {   // the 68030 does not snoop DMA: stale ST-RAM lines would run old code (HDDRIVER loader at 32 MHz)
+        if (!cpu32_) return;
+        for (std::uint32_t o = 0; o < n; o += 4) { iCache.invalidate(a + o); dCache.invalidate(a + o); }
+    });
     steAudio_.reset();
     ym2149_.reset();
     blitter_.reset();

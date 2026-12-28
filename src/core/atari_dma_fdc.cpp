@@ -324,6 +324,7 @@ void AtariDmaFdc::finishRead() {
         if (!src) { status_ |= kRnf; break; }
         if (sectorCount_ == 0 || !ram_ || dmaAddress_ + 512 > ramSize_) { dmaError_ = sectorCount_ != 0; break; }
         std::memcpy(ram_ + dmaAddress_, src, 512);
+        if (dmaWriteHook_) dmaWriteHook_(dmaAddress_, 512);
         dmaAddress_ += 512;
         --sectorCount_;
         any = true;
@@ -398,7 +399,7 @@ namespace wst {
 bool AtariDmaFdc::toRam(const std::uint8_t* src, unsigned len) {
     if (sectorCount_ == 0) return false;
     { static const bool tr = std::getenv("WST_HDTRACE"); if (tr) std::fprintf(stderr, "DMA to $%06X len=%u\n", unsigned(dmaAddress_), len); }
-    if (ram_ && std::size_t(dmaAddress_) + len <= ramSize_) std::memcpy(ram_ + dmaAddress_, src, len);
+    if (ram_ && std::size_t(dmaAddress_) + len <= ramSize_) { std::memcpy(ram_ + dmaAddress_, src, len); if (dmaWriteHook_) dmaWriteHook_(dmaAddress_, len); }
     dmaAddress_ += len;
     sectorCount_ = sectorCount_ > (len + 511) / 512 ? sectorCount_ - (len + 511) / 512 : 0;
     return true;

@@ -103,3 +103,5 @@ cycles per line (about what a Mega STE does at 16 MHz, but with no cache model).
 
 ## TT-RAM (`machine.ttRamKb`)
 FastRAM at `$01000000`, 0..1048576 KB. It needs `machine.cpu` 68020 or later: with a 68000/68010 the ST 24-bit address decoding stays (the option is ignored with a message). With a 32-bit CPU and TT-RAM fitted the bus decodes 32 bits, and `$FFFFxxxx` still maps to the I/O page. No TT TOS variables are set by the emulator: a ROM that probes for FastRAM (MagiC's does, in 128 KB steps) finds it and sets `$5A4`/`$5A8` itself. TT-RAM is not reachable by the ST DMA (ACSI/FDC), as on real hardware. Test with `WST_TTRAM=<KB>` in `wst_frame_dump`.
+
+`machine.cpuCaches` (bool, default true): emulate the 68020/68030 instruction and data caches. Set it to `false` for ST software that is not cache-aware: on the TT (TOS 3.06 + 68030 at 24/32 MHz) the PPERA/MagiC hard-disk loader of `mag62wd.img` ran stale cached code after clearing its BSS and crashed with illegal-instruction bombs; with the caches off it boots (timing differs only in cache hit discounts).

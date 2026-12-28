@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
     if (const char* c = std::getenv("WST_CPU")) { const std::string s = c; m.setCpu(s == "68010" ? moira::CPUModel::M68010 : s == "68020" ? moira::CPUModel::M68020 : s == "68030mmu" ? moira::CPUModel::M68030 : s == "68030" ? moira::CPUModel::M68EC030 : s == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000); }
     if (const char* c = std::getenv("WST_TTRAM")) m.setTtRam(std::strtoull(c, nullptr, 10) * 1024);
     if (const char* c = std::getenv("WST_MHZ")) m.setCpuSpeed(std::atof(c) / 8.0);
+    if (std::getenv("WST_NOCACHE")) { m.iCache.setEmulated(false); m.dCache.setEmulated(false); }
     if (std::getenv("WST_FPU")) m.setCPModel(moira::CPModel::M68882);   // 68882 coprocessor (TT)
     m.reset();
     if (const char* dsk = std::getenv("WST_DISK")) { if (!m.fdc().loadDisk(0, dsk)) { std::fprintf(stderr, "bad disk\n"); return 1; } }

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 #include "atari_acsi.h"
@@ -37,6 +38,7 @@ public:
     void tick(std::uint64_t cpuCycles);
 
     void setMemory(std::uint8_t* ram, std::size_t size) { ram_ = ram; ramSize_ = size; }
+    void setDmaWriteHook(std::function<void(std::uint32_t, std::uint32_t)> h) { dmaWriteHook_ = std::move(h); }   // DMA wrote RAM (address, length): the host drops stale CPU cache lines
     void setDriveSelect(std::uint8_t ymPortA);            // bit0 side (0=side 1), bit1/2 drive A/B active low
     bool irq() const { return intrq_ || acsi_.irq(); }  // INTRQ / HDC interrupt (GPIP5 low when asserted)
     AtariAcsi& acsi() { return acsi_; }
@@ -57,6 +59,7 @@ private:
 
     std::uint8_t* ram_ = nullptr;
     std::size_t ramSize_ = 0;
+    std::function<void(std::uint32_t, std::uint32_t)> dmaWriteHook_;
     std::uint32_t dmaAddress_ = 0;
     unsigned sectorCount_ = 0;
     std::uint16_t mode_ = 0;

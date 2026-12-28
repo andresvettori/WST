@@ -37,6 +37,7 @@ struct Profile {
     std::optional<std::uint32_t> ramKb;
     std::optional<std::string> cpu;            // "68000" (default) | "68010" | "68020" | "68030" | "68040": Moira CPU model; only 68000/68010 are cycle-exact
     std::optional<std::uint32_t> ttRamKb;      // TT-RAM (FastRAM) at $01000000, 0..1048576 KB; needs machine.cpu 68020 or later
+    std::optional<bool> cpuCaches;             // emulate the 68020/68030 instruction and data caches (default on); off avoids stale-code crashes of ST software that is not cache-aware
     std::optional<std::uint32_t> cpuMhz;       // 8 (default) .. 128: CPU clock; the video/IO clock stays 8 MHz (see docs/config.md)
     // storage
     std::optional<FloppySlot> floppyA, floppyB;
