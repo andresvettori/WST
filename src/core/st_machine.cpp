@@ -406,7 +406,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         std::uint64_t next = lineLen_;
         auto consider = [&](std::uint64_t c) { if (c > acc && c < next) next = c; };
         consider(kDeStartCycle);                                   // latch of the line length; DE start of a normal line
-        const unsigned restartLine = isTt_ ? kTtLinesPerFrame - 3 : (shifter_.syncReg() & 2) ? 310 : 260, restartPos = isSte_ ? 60 : 56;
+        const unsigned restartLine = isTt_ ? linesPerFrame() - 3 : (shifter_.syncReg() & 2) ? 310 : 260, restartPos = isSte_ ? 60 : 56;
         if (glueLine_ == restartLine) consider(restartPos);
         if (inDeLine) {
             consider(kDeEndCycle);
@@ -947,6 +947,11 @@ namespace wst {
 
 // TT shifter pictures (esp32ste tt.c, Hatari ioMemTabTT.c): $FF8262 bits 10-8 select the mode, bits 3-0 the palette bank; the 256-entry
 // palette at $FF8400 is $0RGB. Modes 0-2 keep the ST/STE path; 4 (TT medium 640x480x4), 6 (TT high 1280x960x1) and 7 (TT low 320x480x8) are drawn here.
+unsigned StMachine::linesPerFrame() const {
+    if (!isTt_) return kLinesPerFrame;
+    return (ports_[0xFF8262 - kPortsBase] & 7) == 6 ? 221u : kTtLinesPerFrame;
+}
+
 void StMachine::renderTtFrame() {
     const auto port = [this](moira::u32 a) { return ports_[a - kPortsBase]; };
     const unsigned mode = port(0xFF8262) & 7, bank = port(0xFF8263) & 15;

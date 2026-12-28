@@ -68,7 +68,7 @@ public:
     static constexpr unsigned kLinesPerFrame = 313;
     // TT colour monitor: ~59.9 Hz (esp32ste: 521 lines x 257 bus cycles); here 261 lines x 512 cycles = 133632 cycles (59.86 Hz at 8 MHz), 200 doubled lines shown.
     static constexpr unsigned kTtLinesPerFrame = 261, kTtFirstDeLine = 34;
-    unsigned linesPerFrame() const { return isTt_ ? kTtLinesPerFrame : kLinesPerFrame; }
+    unsigned linesPerFrame() const;   // TT: 261 lines (59.9 Hz), TT high 221 lines (70.7 Hz, esp32ste: 1000 lines x 113 cycles)
     static constexpr unsigned kFirstDeLine = 63;
     static constexpr unsigned kFirstDeLineTopOpen = 34;      // ASE V_START_60: the display starts 29 lines earlier when the top border is opened
     unsigned firstDeLine() const { if (isTt_) return kTtFirstDeLine; return topOpen_ ? kFirstDeLineTopOpen : kFirstDeLine; }

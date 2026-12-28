@@ -792,3 +792,8 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - Worker: 1280-wide frames use linear filtering (nearest at the usual non-integer window scale made the 1-pixel dither and the 8x16 font illegible, user report); other modes stay nearest.
 - Not done: TT high at 71 Hz (it runs at the 60 Hz TT timing), switching between mono and colour modes at runtime.
 - Worker display (TT high on a 2880x1800 / 200% laptop, user check): the process is now per-monitor DPI aware (`SDL_HINT_WINDOWS_DPI_AWARENESS=permonitorv2`), so window sizes are physical pixels and 1280x960 shows 1:1 without Windows bitmap scaling; the initial window size is multiplied by the display DPI factor so other modes keep their size. A 1280-wide frame resizes a smaller window to 1280x960 capped to the usable desktop (4:3) and centres it. User: "se ve perfecto".
+
+## Audit: TT high at 71 Hz
+
+- esp32ste: TT high is 1000 lines x 113 bus cycles (70.8 Hz). WST renders the TT pictures at frame end, so only the frame length matters: `StMachine::linesPerFrame()` returns 221 lines x 512 cycles (113152 cycles, 70.7 Hz) when `$FF8262` selects TT high, 261 for the other TT modes, 313 on ST/STE. The per-line structure (HBL/Timer B) stays the ST one.
+- Verified: TOS 3.06 mono desktop unchanged in frame_dump; ctest 16/16.
