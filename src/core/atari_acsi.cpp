@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "atari_acsi.h"
 #include <algorithm>
 #include <cstring>
@@ -29,6 +31,8 @@ std::uint32_t AtariAcsi::transferBytes() const {
 
 void AtariAcsi::commandByte(std::uint8_t byte, bool first) {
     irq_ = false;
+    // Some loaders (PPERA) rewrite the A0-low mode for the second byte: mid-command, that is a continuation.
+    if (first && dev_ >= 0 && !busy_ && count_ > 0 && length_ && count_ < length_) first = false;
     if (first) {
         const int dev = byte >> 5;
         dev_ = -1; busy_ = 0;
@@ -73,6 +77,8 @@ std::uint8_t AtariAcsi::execute() {
     HdImage& d = disk_[dev_];
     std::uint8_t op; const std::uint8_t* c = scsi(op);
     const int lun = c[1] >> 5;
+    { static const bool trace = std::getenv("WST_HDTRACE") != nullptr;   // diagnostics
+      if (trace) std::fprintf(stderr, "ACSI dev=%d cmd %02X %02X %02X %02X %02X %02X\n", dev_, op, c[1], c[2], c[3], c[4], c[5]); }
     if (op == 0x03) {                                       // REQUEST SENSE
         std::uint8_t s[18] = {};
         const unsigned len = c[4] ? c[4] : 4;
