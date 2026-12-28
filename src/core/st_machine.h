@@ -44,6 +44,7 @@ public:
     void advanceGlueCycles(std::uint64_t cycles);
     void mfpTick(std::uint64_t cpuCycles) { mfp_.tick(cpuCycles); }
     bool mfpInterruptPending() const { return mfp_.interruptPending(); }
+    void setMonochrome(bool m) { mono_ = m; mfp_.setMonochrome(m); }
     void setMfpGPIP(unsigned line, bool level) { mfp_.setGPIPLine(line, level); }
     std::uint64_t hblCount() const { return hblCount_; }
     std::uint64_t vblCount() const { return vblCount_; }
@@ -147,6 +148,7 @@ private:
     mutable std::uint8_t mmuLatch_ = 0;
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;
+    bool mono_ = false;
     mutable AtariShifter shifter_;
     mutable AtariAcia acia_;
     mutable AtariDmaFdc dmaFdc_;

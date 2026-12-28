@@ -97,3 +97,6 @@ Moira models used: 68000, 68010, 68EC020, 68EC030, 68EC040 (no MMU/FPU exposed; 
 The clock is an approximation: video, MFP, DMA, IKBD and sound stay on the 8 MHz clock and the CPU simply gets `cpuMHz/8` times more
 cycles per line (about what a Mega STE does at 16 MHz, but with no cache model). Status with EmuTOS 1.4 256K: 68000/68010/68020 reach the desktop at 8..32 MHz;
 **68030/68040 start but the screen stays black (not investigated yet)**.
+
+## Monitor (`video.monitor`)
+`"color"` (default) or `"mono"`. Selects the monitor-detect pin the OS reads (GPIP7; on the STE it is XORed with "DMA sound playing"). With `"mono"` TOS/EmuTOS/MagiC boot in ST high (640x400, black and white; pixel XOR palette-0 bit 0). With `"color"` the OS chooses low or medium itself (MagiC with the PPERA image: medium 640x200), so the resolution is a property of the OS setup, not of the profile. Example profiles: `MagiC` (`color`), `MagiC-Mono` (`mono`).

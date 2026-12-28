@@ -641,3 +641,8 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - Cause: the loader writes its second command byte with the DMA mode still `$88` (A0 low). `AtariAcsi::commandByte` treated every A0-low byte as a new command start, restarting the packet.
 - Fix: an A0-low byte arriving mid-command (device selected, not busy, count < length) is a continuation. Added `WST_HDTRACE` ACSI command trace.
 - Result: `MAG62UM_0206.IMG` (ROM header 0206) + `mag62wd.img` on ACSI0 reaches MAGXDESK (drives A, B, C, D, U) in frame_dump. Reference: Hatari behaviour (same image boots there); semantics only.
+
+## Audit: monochrome monitor profile (`video.monitor`)
+- Added `Profile::monitor`, `AtariMfp::setMonochrome` (GPIP7 low at reset) and `StMachine::setMonochrome`; the STE GPIP7 = mono XOR DMA-sound logic in `st_machine.cpp` now honours it (first attempt had no effect because that code overwrote the line). frame_dump: `WST_MONO=1`.
+- Shifter high res output is now black/white only (pixel XOR palette-0 bit 0) instead of palette colours 0/1 (MagiC's palette showed red).
+- Verified: TOS 1.62 mono -> 640x400 res=2; MagiC (PPERA 0206 + mag62wd.img) mono -> MAGXDESK 640x400. Profiles `MagiC` (color, medium observed) and `MagiC-Mono`.

@@ -45,6 +45,7 @@ struct Profile {
     std::optional<bool> gemdos;                    // true: GEMDOS bridge (host folders as drives); unset/false: simple floppy of the program folder
     std::optional<std::string> onFolderChange;     // simple floppy mode, folder changed since the cache was made: "update" (default) | "ask" | "ignore"
     // video / audio / input
+    std::optional<std::string> monitor;       // "color" (default) | "mono": ST monitor type; the OS picks its resolution (mono = 640x400)
     std::optional<int> scale;
     std::optional<bool> fullscreen;
     std::optional<int> volume;                 // 0..100

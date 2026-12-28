@@ -32,7 +32,7 @@ Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
-    over(r.scale, o.scale); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.autorunFloppies, o.autorunFloppies);
+    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.autorunFloppies, o.autorunFloppies);
     return r;
 }
 
@@ -82,6 +82,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
             }
         }
         if (auto v = j.find("video"); v != j.end() && v->is_object()) {
+            if (v->contains("monitor")) { const std::string mo = lower((*v)["monitor"].get<std::string>()); if (mo == "color" || mo == "colour" || mo == "mono") p.monitor = mo == "colour" ? "color" : mo; else error = "video.monitor must be color or mono"; }
             if (v->contains("scale")) p.scale = std::clamp((*v)["scale"].get<int>(), 1, 8);
             if (v->contains("fullscreen")) p.fullscreen = (*v)["fullscreen"].get<bool>();
         }
@@ -117,6 +118,7 @@ std::string profileToJson(const Profile& p) {
         for (const auto& d : *p.drives) arr.push_back({{"letter", std::string(1, d.letter)}, {"path", d.path}, {"mode", modeName(d.mode)}});
         s["drives"] = arr;
     }
+    if (p.monitor) v["monitor"] = *p.monitor;
     if (p.scale) v["scale"] = *p.scale;
     if (p.fullscreen) v["fullscreen"] = *p.fullscreen;
     if (p.volume) a["volume"] = *p.volume;

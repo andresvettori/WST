@@ -11,6 +11,7 @@ namespace wst {
 class AtariMfp {
 public:
     void reset();
+    void setMonochrome(bool m) { mono_ = m; }   // monitor-detect pin (GPIP7): low = monochrome monitor; survives reset()
     bool handles(std::uint32_t address) const;
     std::uint8_t read(std::uint32_t address) const;
     void write(std::uint32_t address, std::uint8_t value);
@@ -34,6 +35,7 @@ private:
     std::array<std::uint8_t, 4> timerMode_{};
     std::array<bool, 4> timerInput_{};
     std::uint64_t mfpClockRemainder_ = 0;
+    bool mono_ = false;
     std::uint8_t gpipIn_ = 0xFE;
     std::uint8_t gpipOut_ = 0;
     static constexpr std::uint32_t kBase = 0xFFFA01;

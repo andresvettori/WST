@@ -10,7 +10,7 @@ void AtariMfp::reset() {
     timerMode_.fill(0);
     timerInput_.fill(false);
     mfpClockRemainder_ = 0;
-    gpipIn_ = 0xFE;  // idle ST lines: mono-detect=1 (colour), FDC/ACIA inactive (high)
+    gpipIn_ = mono_ ? 0x7E : 0xFE;  // idle ST lines: mono-detect=1 (colour), FDC/ACIA inactive (high)
     gpipOut_ = 0;
 }
 

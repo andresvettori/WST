@@ -323,8 +323,8 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
             // STE: GPIP 7 = monochrome-detect (1 = colour) XOR "DMA sound playing"; EmuTOS/TOS undo the XOR when they
             // read the monitor. In repeat mode the line pulses back at each frame's end (as Timer A's input does).
             const bool play = steAudio_.playing();
-            if (frameEnded && play) mfp_.setGPIPLine(7, true);
-            mfp_.setGPIPLine(7, !play);
+            if (frameEnded && play) mfp_.setGPIPLine(7, !mono_);
+            mfp_.setGPIPLine(7, mono_ ? play : !play);
         }
         mfp_.setGPIPLine(4, !acia_.irq());   // ACIA /IRQ is active-low on GPIP4
         advanceGlueCycles(cpuCycles);

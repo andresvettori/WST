@@ -148,6 +148,7 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
     backHeight_ = res == 2 ? 400 : (linesRendered_ > 200 ? linesRendered_ : 200);
     std::uint32_t colors[16];
     for (unsigned i = 0; i < 16; ++i) colors[i] = paletteToRgba(lineStartPal_[i]);
+    std::uint16_t pal0 = lineStartPal_[0];   // mono monitor: output = pixel XOR palette-0 bit 0, black/white only
     std::size_t evIdx = 0;
     if (std::getenv("WST_PALDBG")) { std::fprintf(stderr, "PE %u n=%zu start0=%03X", line + 63, palEvents_.size(), lineStartPal_[0]); for (auto& e : palEvents_) std::fprintf(stderr, " [%u:%u=%03X]", e.cycle, e.index, e.value); std::fprintf(stderr, "\n"); }
     constexpr unsigned kPaletteWriteLead = 27;   // ASE/Hatari: a write shows 27 pixels later (shifter pipeline)
@@ -175,12 +176,12 @@ void AtariShifter::renderLine(const std::uint8_t* ram, std::size_t ramSize, unsi
                 w[p] = a + 1 < ramSize ? static_cast<std::uint16_t>(ram[a] << 8 | ram[a + 1]) : 0;
             }
             for (int bit = 15; bit >= 0; --bit, ++x) {
-                while (evIdx < palEvents_.size() && palEvents_[evIdx].cycle <= drawStart + (res == 0 ? x : x / 2) + kPaletteWriteLead) { colors[palEvents_[evIdx].index] = paletteToRgba(palEvents_[evIdx].value); ++evIdx; }
+                while (evIdx < palEvents_.size() && palEvents_[evIdx].cycle <= drawStart + (res == 0 ? x : x / 2) + kPaletteWriteLead) { if (palEvents_[evIdx].index == 0) pal0 = palEvents_[evIdx].value; colors[palEvents_[evIdx].index] = paletteToRgba(palEvents_[evIdx].value); ++evIdx; }
                 unsigned idx = 0;
                 for (unsigned p = 0; p < planes; ++p) idx |= ((w[p] >> bit) & 1u) << p;
                 if (x >= skip) {
                     const int col = ox + static_cast<int>(x - skip) - (res == 2 ? 0 : overscanShift);
-                    if (col >= 0 && col < static_cast<int>(canvasW)) out[col] = colors[idx];
+                    if (col >= 0 && col < static_cast<int>(canvasW)) out[col] = res == 2 ? (((idx ^ pal0) & 1u) ? 0xFFFFFFFFu : 0xFF000000u) : colors[idx];
                 }
             }
         }

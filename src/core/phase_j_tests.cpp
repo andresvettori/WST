@@ -132,6 +132,14 @@ int main() {
         { std::ofstream f(src / "big.bin", std::ios::binary); f << std::string(5 * 1024 * 1024, 'x'); }
         REQUIRE(!buildHostDisk(src, o2, big, e) && !e.empty());   // does not fit
     }
+    {   // video.monitor
+        std::string err;
+        const Profile c = profileFromJson(R"({"video":{"monitor":"Mono"}})", err);
+        REQUIRE(err.empty() && c.monitor && *c.monitor == "mono");
+        REQUIRE(*profileFromJson(profileToJson(c), err).monitor == "mono");
+        profileFromJson(R"({"video":{"monitor":"green"}})", err);
+        REQUIRE(!err.empty());
+    }
     {   // machine.cpu / machine.cpuMHz
         std::string err;
         const Profile c = profileFromJson(R"({"machine":{"cpu":"68030","cpuMHz":16}})", err);

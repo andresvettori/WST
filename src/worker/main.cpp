@@ -202,6 +202,7 @@ int main(int argc, char** argv) {
             machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : 1.0);
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
         }
+        machine.setMonochrome(prof.monitor && *prof.monitor == "mono");
         machine.reset();
         if (prof.hardDisks) for (const auto& h : *prof.hardDisks) {
             std::string ovl;

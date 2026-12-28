@@ -18,6 +18,7 @@ int main(int argc, char** argv) {
     wst::StMachine m;
     if (!m.loadRom(argv[1])) { std::fprintf(stderr, "bad rom\n"); return 1; }
     if (argc > 4) m.setRamSize(std::strtoull(argv[4], nullptr, 10) * 1024);
+    if (std::getenv("WST_MONO")) m.setMonochrome(true);
     if (const char* c = std::getenv("WST_CPU")) { const std::string s = c; m.setCpu(s == "68010" ? moira::CPUModel::M68010 : s == "68020" ? moira::CPUModel::M68EC020 : s == "68030" ? moira::CPUModel::M68EC030 : s == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000); }
     if (const char* c = std::getenv("WST_MHZ")) m.setCpuSpeed(std::atof(c) / 8.0);
     m.reset();

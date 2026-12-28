@@ -86,8 +86,11 @@ static int testRender() {
     m.write16(0x10000, 0x8000);
     m.advanceGlueCycles(512 * 313 * 2);
     REQUIRE(m.framebuffer().width == 640 && m.framebuffer().height == 400);
-    REQUIRE(m.framebuffer().pixels[0] == m.shifter().paletteToRgba(m.shifter().palette(1)));
-    REQUIRE(m.framebuffer().pixels[1] == m.shifter().paletteToRgba(m.shifter().palette(0)));
+    {   // mono monitor: black/white only, pixel XOR palette-0 bit 0
+        const bool inv = m.shifter().palette(0) & 1;
+        REQUIRE(m.framebuffer().pixels[0] == (inv ? 0xFF000000u : 0xFFFFFFFFu));
+        REQUIRE(m.framebuffer().pixels[1] == (inv ? 0xFFFFFFFFu : 0xFF000000u));
+    }
     return 0;
 }
 
