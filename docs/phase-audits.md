@@ -699,3 +699,7 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ## Audit: CPU clocks with MagiC (68020 + TT-RAM, IDE profile)
 - `WST_MHZ` 8/16/24/32/64/128 with `MAG62UM.IMG` + HDDRIVER IDE disk: all reach MAGXDESK with the same 376 IDE reads at frame 2500. Host cost for 2500 frames of the idle desktop (ARM64): 8 MHz 6.7 s (372 fps), 16 MHz 10.3 s (244), 32 MHz 16.8 s (149), 64 MHz 29.4 s (85), 128 MHz 53.9 s (46). Real time is 50 fps, so ~100 MHz is the practical ceiling for light desktop work and heavy code will hit it earlier; `machine.cpuMHz` accepts any integer 8..128 (e.g. 16 Mega STE, 25/33 TT-class 030 boards, 50). Only the CPU is scaled; video and I/O timing stay at 8 MHz.
 - Profile `MagiC-IDE-FastRAM` now has `cpuMHz: 16` (Mega STE clock).
+
+## Audit: 24 MHz in the real worker; 68020 desktop dialog not reproducible
+- `worker --profile-name MagiC-IDE-FastRAM --frames 1500` takes 30.5 s at 16 MHz and 30.4 s at 24 MHz (real time is 30.0 s): both hold 50 fps.
+- The desktop dialog "This system can not create or access a folder this far down the directory tree" (TOS 2.06 + 68020, seen before commit 715803c) did not appear again with the current build: Setup profile with `--cpu 68010`, `--cpu 68000 --mhz 16`, `--cpu 68020`, and the FastRAM profile twice (HDDRIVER banner: IDE 0.0 WST IDE DISK IMAGE, Drives: C, used memory 39 KiB) all reach a clean desktop/banner. Most likely fixed by the I/O-page byte-access change (be2f642) or the high-address fold (715803c); not bisected.
