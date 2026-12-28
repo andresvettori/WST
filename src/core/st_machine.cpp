@@ -445,6 +445,11 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
                 shifter_.beginFrame();
                 vblPending_ = true;
                 ++vblCount_;
+                if (vblCount_ == 150 && !ttRam_.empty() && addrMask_ == 0xFFFFFFFFu && ram_.size() > 0x5AC && ram_[0x5A4] == 0 && ram_[0x5A5] == 0 && ram_[0x5A6] == 0 && ram_[0x5A7] == 0) {
+                    // Accelerator boot code does this for a ST TOS (which clears $5A4 in its init): publish the FastRAM (ramtop + ramvalid) for HDDRIVER, MagiC, MiNT
+                    const moira::u32 top = kTtRamBase + static_cast<moira::u32>(ttRam_.size());
+                    for (int i = 0; i < 4; ++i) { ram_[0x5A4 + i] = static_cast<std::uint8_t>(top >> (24 - 8 * i)); ram_[0x5A8 + i] = static_cast<std::uint8_t>(0x1357BD13u >> (24 - 8 * i)); }
+                }
             }
         }
     }
