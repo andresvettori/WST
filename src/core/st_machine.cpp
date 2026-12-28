@@ -406,7 +406,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
         std::uint64_t next = lineLen_;
         auto consider = [&](std::uint64_t c) { if (c > acc && c < next) next = c; };
         consider(kDeStartCycle);                                   // latch of the line length; DE start of a normal line
-        const unsigned restartLine = (shifter_.syncReg() & 2) ? 310 : 260, restartPos = isSte_ ? 60 : 56;
+        const unsigned restartLine = isTt_ ? kTtLinesPerFrame - 3 : (shifter_.syncReg() & 2) ? 310 : 260, restartPos = isSte_ ? 60 : 56;
         if (glueLine_ == restartLine) consider(restartPos);
         if (inDeLine) {
             consider(kDeEndCycle);
@@ -468,7 +468,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
             hblPending_ = true;
             if (isSte_) blitDebt_ += blitter_.lineEnd();
             ++hblCount_;
-            if (++glueLine_ >= kLinesPerFrame) {
+            if (++glueLine_ >= linesPerFrame()) {
                 glueLine_ = 0;
                 bottomOpen_ = topOpen_ = false;
                 shifter_.endFrame();

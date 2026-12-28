@@ -773,3 +773,10 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - **Model MFP2 and the SCU fully**: MFP2 is a plain second AtariMfp (no TT-specific GPIP wiring: SCSI/DMA/RTC lines), and the SCU (`$FF8E00-0F`) is storage only, with no interrupt gating or VME/SCU masks and no VME bus interrupt routing.
 - DMA sound on the TT (same STE hardware): check the end-of-buffer interrupt path through MFP1/MFP2/SCU and TT-specific sound programs; buffers must be in ST-RAM.
 - SCSI targets + DMA on the NCR5380, SCC, RTC alarm/periodic IRQ, MiNT profile.
+
+## Audit: TT 60 Hz video timing
+
+- Reference: esp32ste CLAUDE.md "The TT": colour monitor modes run at ~59.9 Hz (521 lines x 257 bus cycles); ST low/medium show 200 lines doubled.
+- WST: when `isTt_`, a frame is `kTtLinesPerFrame` = 261 lines x 512 cycles = 133632 cycles (59.86 Hz at 8 MHz); the 200 display lines are 34..233 (`firstDeLine()/lastDeLine()`), the video counter restarts 3 lines before the frame end. ST/STE timing is untouched (50 Hz, 313 lines).
+- Verified: TOS 3.06 (68030mmu, FPU, 4 MB TT-RAM, 32 MHz) reaches the GEM desktop in frame_dump; ctest 16/16.
+- Not done: the TT's 480/960-line shown windows with their exact line counts (521 x 257 cycles, TT high 71 Hz 1000 x 113): the cycle total matches but the per-line structure is the ST one, so raster effects in TT modes are approximate. TT high keeps 60 Hz.

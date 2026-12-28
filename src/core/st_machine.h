@@ -66,12 +66,15 @@ public:
     // GLUE state (PAL: 313 lines x 512 cycles, DE on lines 63..262, cycles 56..375).
     static constexpr unsigned kCyclesPerLine = 512;
     static constexpr unsigned kLinesPerFrame = 313;
+    // TT colour monitor: ~59.9 Hz (esp32ste: 521 lines x 257 bus cycles); here 261 lines x 512 cycles = 133632 cycles (59.86 Hz at 8 MHz), 200 doubled lines shown.
+    static constexpr unsigned kTtLinesPerFrame = 261, kTtFirstDeLine = 34;
+    unsigned linesPerFrame() const { return isTt_ ? kTtLinesPerFrame : kLinesPerFrame; }
     static constexpr unsigned kFirstDeLine = 63;
     static constexpr unsigned kFirstDeLineTopOpen = 34;      // ASE V_START_60: the display starts 29 lines earlier when the top border is opened
-    unsigned firstDeLine() const { return topOpen_ ? kFirstDeLineTopOpen : kFirstDeLine; }
+    unsigned firstDeLine() const { if (isTt_) return kTtFirstDeLine; return topOpen_ ? kFirstDeLineTopOpen : kFirstDeLine; }
     static constexpr unsigned kLastDeLine = 262;
     static constexpr unsigned kLastDeLineBottomOpen = 307;   // ASE V_STOP_BOTTOM_OPEN (308) - 1: safety limit of an opened bottom border
-    unsigned lastDeLine() const { return bottomOpen_ ? kLastDeLineBottomOpen : kLastDeLine; }
+    unsigned lastDeLine() const { if (isTt_) return kTtFirstDeLine + 199; return bottomOpen_ ? kLastDeLineBottomOpen : kLastDeLine; }
     static constexpr unsigned kDeStartCycle = 56;
     static constexpr unsigned kDeEndCycle = 376;
     bool deActive() const;
