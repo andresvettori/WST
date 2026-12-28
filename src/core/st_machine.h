@@ -146,7 +146,7 @@ private:
     std::uint32_t addrMask_ = 0xFFFFFF;
     bool cpu32_ = false;
     void updateAddressMask();
-    moira::u32 maskAddr(moira::u32 a) const { return a >= 0xFF000000u ? (a & 0xFFFFFFu) : (a & addrMask_); }   // $FFFFxxxx = I/O, as on the TT/Falcon
+    moira::u32 maskAddr(moira::u32 a) const { return a >= 0x80000000u ? (a & 0xFFFFFFu) : (a & addrMask_); }   // $FFFFxxxx = I/O as on the TT/Falcon; upper half of the space is not decoded (TOS 2.06 and ST software use high-byte flags in addresses)
     std::vector<std::uint8_t> cart_;
     PcHook pcHook_;
     moira::u32 hookLo_ = 0, hookLen_ = 0;
