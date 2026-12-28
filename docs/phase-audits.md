@@ -703,3 +703,10 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 ## Audit: 24 MHz in the real worker; 68020 desktop dialog not reproducible
 - `worker --profile-name MagiC-IDE-FastRAM --frames 1500` takes 30.5 s at 16 MHz and 30.4 s at 24 MHz (real time is 30.0 s): both hold 50 fps.
 - The desktop dialog "This system can not create or access a folder this far down the directory tree" (TOS 2.06 + 68020, seen before commit 715803c) did not appear again with the current build: Setup profile with `--cpu 68010`, `--cpu 68000 --mhz 16`, `--cpu 68020`, and the FastRAM profile twice (HDDRIVER banner: IDE 0.0 WST IDE DISK IMAGE, Drives: C, used memory 39 KiB) all reach a clean desktop/banner. Most likely fixed by the I/O-page byte-access change (be2f642) or the high-address fold (715803c); not bisected.
+
+## Audit: MagiC on the 68030 (data cache vs I/O registers)
+- Root cause of the 68030 hang: Moira emulates the 68030 data cache, which cached the MFP registers. TOS's floppy code waits for `TCDR` ($FFFA23) to change; the cached byte never did (the log showed longword-aligned reads `$FFFA20`/`$FFFA22` = cache line fills), so MagiC spun at `$E065C0` before any disk read. Hatari's STE 030 runs the same ROM because WinUAE's cache model keeps I/O uncacheable.
+- Fix: `StMachine::ciin()` (Moira's CIIN input) inhibits caching for physical addresses >= `$F00000` (IDE `$F00000`, cartridge, I/O page). ROM and RAM stay cacheable.
+- Result: `MAG62UM.IMG` + HDDRIVER IDE disk + 68030 (EC030 model, no MMU) boots to MAGXDESK with and without 4 MB TT-RAM (376 IDE reads at frame 2500, `$5A4=$01400000`, MagiC data in TT-RAM as with the 68020). The full 68030 with MMU (MagiC builds page tables that leave the ROM unmapped for user fetches) is still not used.
+- Caveat: DMA (ACSI/FDC) writes RAM behind the cache; MagiC/TOS flush the caches around their own drivers, as on real accelerators.
+- Profile `MagiC-030-IDE-FastRAM`: 68030 at 32 MHz, 4 MB TT-RAM, IDE `hd.img` (overlay), original `MAG62UM.IMG`.

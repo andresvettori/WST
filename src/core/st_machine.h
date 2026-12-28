@@ -105,6 +105,7 @@ public:
     void write8(moira::u32 addr, moira::u8 val) const override;
     void write16(moira::u32 addr, moira::u16 val) const override;
     void write32(moira::u32 addr, moira::u32 val) const override;
+    bool ciin(moira::u32 addr) const override { return maskAddr(addr) >= 0xF00000u; }   // 68030 data/instruction cache must not hold I/O registers (IDE $F00000, MFP, shifter...)
     void willInterrupt(moira::u8 level) override;
     void didJumpToVector(int nr, moira::u32 addr) override;
     moira::IrqMode readIrqVector(moira::u8 level, moira::u8 *vector) const override;
