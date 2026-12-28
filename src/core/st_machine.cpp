@@ -235,9 +235,15 @@ unsigned StMachine::estDeStart() const {
 }
 
 void StMachine::updateIpl() {
-    if (mfp_.interruptPending() || (isTt_ && mfp2_.interruptPending())) setIPL(6);   // the TT-MFP shares level 6 (esp32ste st.c)
-    else if (vblPending_) setIPL(4);
-    else if (hblPending_) setIPL(2);
+    // TT / Mega STE: the SCU masks the motherboard interrupts (Hatari scu_vme.c): system mask $FF8E01 (bit 4 VBL, bit 2 HBL, bit 1 software
+    // interrupt from $FF8E05) and VME mask $FF8E0D (bit 6 MFP / TT-MFP, bit 5 SCC). Both reset to 0; TOS sets $14 and $60.
+    const bool scu = isTt_;
+    const std::uint8_t sysMask = scu ? ports_[0xFF8E01 - kPortsBase] : 0xFF, vmeMask = scu ? ports_[0xFF8E0D - kPortsBase] : 0xFF;
+    const bool soft = scu && (ports_[0xFF8E05 - kPortsBase] & 1) && (sysMask & 2);
+    if ((mfp_.interruptPending() || (isTt_ && mfp2_.interruptPending())) && (vmeMask & 0x40)) setIPL(6);   // the TT-MFP shares level 6 (esp32ste st.c)
+    else if (vblPending_ && (sysMask & 0x10)) setIPL(4);
+    else if (hblPending_ && (sysMask & 0x04)) setIPL(2);
+    else if (soft) setIPL(1);
     else setIPL(0);
 }
 
@@ -679,6 +685,12 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return stePads_.read(addr);
     case AddressRegion::GenericPorts:
         logMmioRead(addr);
+        if (isTt_ && (addr == 0xFF8E03 || addr == 0xFF8E0F)) {   // SCU interrupt state (read only)
+            const bool mfpP = mfp_.interruptPending() || mfp2_.interruptPending();
+            if (addr == 0xFF8E0F) return std::uint8_t(((mfpP ? 0x40 : 0) & ports_[0xFF8E0D - kPortsBase]));
+            const std::uint8_t sm = ports_[0xFF8E01 - kPortsBase];
+            return std::uint8_t(((vblPending_ ? 0x10 : 0) | (hblPending_ ? 0x04 : 0) | ((ports_[0xFF8E05 - kPortsBase] & 1) ? 2 : 0)) & sm);
+        }
         return ports_[addr - kPortsBase];
     case AddressRegion::Cartridge: {
         const moira::u32 off = addr - 0xFA0000;
@@ -803,6 +815,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         logMmioWrite(addr, val);
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt && ((addr >= 0xFF8260 && addr <= 0xFF8265) || (addr >= 0xFF8E00 && addr < 0xFF8E10))) std::printf("TTW %06X=%02X pc=%06X vbl=%llu\n", (unsigned)addr, (unsigned)val, (unsigned)getPC(), (unsigned long long)vblCount_); }
         const_cast<std::vector<std::uint8_t>&>(ports_)[addr - kPortsBase] = val;
+        if (isTt_ && addr >= 0xFF8E00 && addr <= 0xFF8E0F) const_cast<StMachine*>(this)->updateIpl();   // SCU mask / interrupter writes change the IPL
         return;
     case AddressRegion::VectorMirror:
     case AddressRegion::Rom:

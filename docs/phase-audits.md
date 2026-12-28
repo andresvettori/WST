@@ -797,3 +797,10 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 
 - esp32ste: TT high is 1000 lines x 113 bus cycles (70.8 Hz). WST renders the TT pictures at frame end, so only the frame length matters: `StMachine::linesPerFrame()` returns 221 lines x 512 cycles (113152 cycles, 70.7 Hz) when `$FF8262` selects TT high, 261 for the other TT modes, 313 on ST/STE. The per-line structure (HBL/Timer B) stays the ST one.
 - Verified: TOS 3.06 mono desktop unchanged in frame_dump; ctest 16/16.
+
+## Audit: TT SCU interrupt masking, MFP2
+
+- References: Hatari `scu_vme.c` (SCU system mask `$FF8E01`, state `$FF8E03`, interrupter `$FF8E05`, VME mask `$FF8E0D`, state `$FF8E0F`; reset values 0, TOS sets `$14` and `$60`), esp32ste `tt_mfp.c` (the TT-MFP is the ST MFP's code again, GPIP inputs idle high, shares level 6) and `tt_vme.c` (only the VME mask is used, for the LANCE card).
+- WST `updateIpl()` on a TT: MFP/TT-MFP (level 6) needs VME mask bit 6, VBL (4) system mask bit 4, HBL (2) bit 2, software interrupt (level 1: `$FF8E05` bit 0 with mask bit 1). `$FF8E03` / `$FF8E0F` read the pending state through the masks; writes to `$FF8E00-0F` re-evaluate the IPL. ST/STE/Mega STE paths are unchanged.
+- Verified: TOS 3.06 desktop in frame_dump; ctest 16/16.
+- Not modelled: the SCC (level 5, no SCC yet), VME level 3 interrupter, SCU "accessing a mask clears the pending state" (the VBL/HBL are latched by the glue until acknowledged), VME card space `$FE000000` (bus errors elsewhere as on a TT without cards), TT-MFP GPIP wiring (SCSI/RTC lines: its inputs idle high, as esp32ste).
