@@ -13,6 +13,7 @@
 #include "Moira.h"
 #include "atari_mfp.h"
 #include "atari_nvram.h"
+#include "atari_ncr5380.h"
 #include "atari_shifter.h"
 #include "atari_acia.h"
 #include "atari_dma_fdc.h"
@@ -124,6 +125,7 @@ private:
         Mfp,
         Mfp2,
         Nvram,
+        Ncr,
         Acia,
         DmaFdc,
         Ide,
@@ -168,6 +170,7 @@ private:
     mutable AtariMfp mfp_;
     mutable AtariMfp mfp2_;   // TT second MFP ($FFFA81): serial/SCC baud timers
     mutable AtariNvram nvram_;   // TT NVRAM/RTC (MC146818)
+    mutable AtariNcr5380 ncr_;   // TT SCSI initiator, no targets
     bool mono_ = false;
     mutable AtariShifter shifter_;
     mutable AtariAcia acia_;

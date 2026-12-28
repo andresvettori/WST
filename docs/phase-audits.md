@@ -756,3 +756,8 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 
 - With `frame_dump` scripted clicks (press 4 frames, release, press): a release-to-press gap of up to 6 frames (120 ms; ~200 ms press to press) opens the drive window, 7 or more does not, on TOS 2.06 at 8 MHz and TOS 3.06 at 32 MHz alike: the AES default double-click speed, not an emulation fault (MagiC's own window is wider, which is why it worked there).
 - `input.doubleClickAssist` (default on): on SDL `clicks == 2` with the first press older than 150 ms, the worker queues press, release (2 frames apart) before the real press. Not tested with a real mouse in this session (no way to inject host input): needs the user's check.
+
+## Audit: IDE on the TT (NCR 5380 without targets)
+
+- TOS 3.06 + HDDRIVER 13.02 (floppy `hddriver.st`) + IDE disk: HDDRIVER finds `IDE 0.0` then scans the SCSI bus; with the NCR 5380 as plain storage it waited for arbitration (ICR bit 6, AIP) for a long time per ID. `AtariNcr5380` (`atari_ncr5380.h`, registers as esp32ste's `tt_scsi.c`): odd bytes only (even read $FF), bus status shows the initiator's own RST/BSY/SEL, bus-and-status has phase match, AIP follows the mode's arbitrate bit; no targets, so every selection times out at once.
+- Result: `_drvbits` = $07, drive C: on the desktop (4 IDE reads), at 32 MHz with the CPU caches on and off; same in the worker with profile `TOS306-TT-IDE` (TOS 3.06, 68030mmu, 32 MHz, 4 MB TT-RAM, HDDRIVER floppy and `hd.img` of `TOS206-HDDRIVER-FastRAM` as overlays). ctest 16/16. `WST_TTTRACE=1` traces NCR accesses.

@@ -21,7 +21,7 @@ constexpr unsigned kMaxMmioLogEntries = 32;
 // TT030 register windows that are plain storage until each gets a model (Hatari ioMemTabTT.c)
 bool isTtPort(moira::u32 a) {
     return (a >= 0xFF8262 && a <= 0xFF8263) || (a >= 0xFF8400 && a <= 0xFF85FF) || (a >= 0xFF8700 && a <= 0xFF871F) ||
-           (a >= 0xFF8780 && a <= 0xFF878F) || (a >= 0xFF8C00 && a <= 0xFF8C8F) ||
+           (a >= 0xFF8C00 && a <= 0xFF8C8F) ||
            (a >= 0xFF8E00 && a <= 0xFF8E0F) || (a >= 0xFFFA80 && a <= 0xFFFAAF);
 }
 
@@ -105,6 +105,7 @@ void StMachine::reset() {
     mfp2_.reset();
     for (unsigned l = 0; l < 8; ++l) mfp2_.setGPIPLine(l, true);   // TT-MFP inputs idle high (esp32ste tt_mfp.c)
     nvram_.reset();
+    ncr_.reset();
     shifter_.reset();
     shifter_.setSte(isSte_);
     acia_.reset();
@@ -161,6 +162,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     if (mfp_.handles(address)) return AddressRegion::Mfp;
     if (isTt_ && mfp2_.handles(address)) return AddressRegion::Mfp2;
     if (isTt_ && nvram_.handles(address)) return AddressRegion::Nvram;
+    if (isTt_ && ncr_.handles(address)) return AddressRegion::Ncr;
     if (acia_.handles(address)) return AddressRegion::Acia;
     if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
     if (ide_.handles(address)) return AddressRegion::Ide;
@@ -199,6 +201,7 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
     case AddressRegion::Mfp:
     case AddressRegion::Mfp2:
     case AddressRegion::Nvram:
+    case AddressRegion::Ncr:
     case AddressRegion::Acia:
     case AddressRegion::Ide:
     case AddressRegion::DmaFdc:
@@ -644,6 +647,11 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return mfp_.read(addr);
     case AddressRegion::Mfp2:
         return mfp2_.read(addr);
+    case AddressRegion::Ncr: {
+        const auto v = ncr_.read(addr);
+        { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; static int n = 0; static std::set<std::uint64_t> seen; if (tt && seen.insert((std::uint64_t(addr) << 40) ^ (std::uint64_t(v) << 32) ^ getPC()).second && n++ < 400) std::printf("NCR %06X -> %02X pc=%06X\n", (unsigned)addr, (unsigned)v, (unsigned)getPC()); }
+        return v;
+    }
     case AddressRegion::Nvram: {
         const auto v = nvram_.read(addr);
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt) std::printf("NVR %06X -> %02X pc=%06X\n", (unsigned)addr, (unsigned)v, (unsigned)getPC()); }
@@ -726,6 +734,10 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::Mfp2:
         mfp2_.write(addr, val);
+        return;
+    case AddressRegion::Ncr:
+        { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; static int n = 0; if (tt && n++ < 400) std::printf("NCW %06X=%02X pc=%06X\n", (unsigned)addr, (unsigned)val, (unsigned)getPC()); }
+        ncr_.write(addr, val);
         return;
     case AddressRegion::Nvram:
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt) std::printf("NVW %06X=%02X pc=%06X\n", (unsigned)addr, (unsigned)val, (unsigned)getPC()); }
