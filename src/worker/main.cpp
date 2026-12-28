@@ -611,6 +611,8 @@ int main(int argc, char** argv) {
             dst.x = (ww - dst.w) / 2; dst.y = (wh - dst.h) / 2;
             vpX = double(dst.x) / ww; vpY = double(dst.y) / wh; vpW = double(dst.w) / ww; vpH = double(dst.h) / wh;
             lastFb = {fb.width, fb.height};
+            // 1280x960 (TT high) is shown at a non-integer scale on most windows: nearest-neighbour turns the 1-pixel dither and the 8x16 font into mush, so filter it.
+            SDL_SetTextureScaleMode(texture, fb.width >= 1280 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
             SDL_RenderCopy(renderer, texture, &src, &dst);
             SDL_RenderPresent(renderer);
             SDL_Delay(1);

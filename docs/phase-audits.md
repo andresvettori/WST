@@ -785,3 +785,9 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 
 - TOS 3.06 + frame_dump scripted mouse (Options > Set Preferences > TT Low > OK, with the 60 Hz timing): the desktop comes up at 320x480 in 8 bitplanes with the right palette (green background, icons, menu bar). Dialog clicks need the cursor to settle ~8 frames before the press.
 - TT high: TOS greys the "TT High" button because it is offered only with a monochrome TT monitor (it decides from the monitor-sense lines). WST has no TT mono monitor option yet, so the 1280x960 desktop is still only covered by the unit test. Next: a `video.monitor` mono sense for the TT (esp32ste/Hatari reference) and TT high at 71 Hz.
+
+## Audit: TT mono monitor (TT high desktop)
+
+- Reference: esp32ste `tt.c` (`monitor_follows`: the MFP1 GPIP 7 mono-detect line low = TT High) and TOS 3.06 offering "TT High" only with it. WST reuses `video.monitor: "mono"` (`setMonochrome`): with TOS 3.06 the machine boots straight into TT high, 1280x960 desktop (frame_dump `WST_MONO=1`). Profile `TOS306-TT-Mono` added.
+- Worker: 1280-wide frames use linear filtering (nearest at the usual non-integer window scale made the 1-pixel dither and the 8x16 font illegible, user report); other modes stay nearest.
+- Not done: TT high at 71 Hz (it runs at the 60 Hz TT timing), switching between mono and colour modes at runtime.
