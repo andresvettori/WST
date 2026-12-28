@@ -695,3 +695,7 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 
 ## Audit: original MAG62UM.IMG (header 0620) for the IDE profiles
 - `C:\Users\a_vet\Downloads\MAG62UM\MAG62UM.IMG` (page atari.8bitchip.info/magic62.html, MagiC 6.2 with Mega STE support) is byte-identical to the PPERA ROM used so far (md5 4a9fa9f3...); only the header patch (`0620` -> `0206`, needed for a 68000 on Hatari/ACSI) differed. With a 68020 the unpatched ROM boots from IDE+HDDRIVER exactly like the patched one (376 reads, MAGXDESK, `$5A4=$01400000`), so profiles MagiC-IDE-FastRAM and MagiC-Mono-IDE-FastRAM now carry the original file (no patch). The ACSI profiles (MagiC, MagiC-Mono, 68000) keep the 0206 copy.
+
+## Audit: CPU clocks with MagiC (68020 + TT-RAM, IDE profile)
+- `WST_MHZ` 8/16/24/32/64/128 with `MAG62UM.IMG` + HDDRIVER IDE disk: all reach MAGXDESK with the same 376 IDE reads at frame 2500. Host cost for 2500 frames of the idle desktop (ARM64): 8 MHz 6.7 s (372 fps), 16 MHz 10.3 s (244), 32 MHz 16.8 s (149), 64 MHz 29.4 s (85), 128 MHz 53.9 s (46). Real time is 50 fps, so ~100 MHz is the practical ceiling for light desktop work and heavy code will hit it earlier; `machine.cpuMHz` accepts any integer 8..128 (e.g. 16 Mega STE, 25/33 TT-class 030 boards, 50). Only the CPU is scaled; video and I/O timing stay at 8 MHz.
+- Profile `MagiC-IDE-FastRAM` now has `cpuMHz: 16` (Mega STE clock).
