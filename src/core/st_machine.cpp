@@ -21,7 +21,7 @@ constexpr unsigned kMaxMmioLogEntries = 32;
 // TT030 register windows that are plain storage until each gets a model (Hatari ioMemTabTT.c)
 bool isTtPort(moira::u32 a) {
     return (a >= 0xFF8262 && a <= 0xFF8263) || (a >= 0xFF8400 && a <= 0xFF85FF) || (a >= 0xFF8700 && a <= 0xFF871F) ||
-           (a >= 0xFF8780 && a <= 0xFF878F) || (a >= 0xFF8960 && a <= 0xFF8963) || (a >= 0xFF8C00 && a <= 0xFF8C8F) ||
+           (a >= 0xFF8780 && a <= 0xFF878F) || (a >= 0xFF8C00 && a <= 0xFF8C8F) ||
            (a >= 0xFF8E00 && a <= 0xFF8E0F) || (a >= 0xFFFA80 && a <= 0xFFFAAF);
 }
 
@@ -103,6 +103,8 @@ void StMachine::reset() {
     mfp_.reset();
     mfp2_.setBase(0xFFFA81);
     mfp2_.reset();
+    for (unsigned l = 0; l < 8; ++l) mfp2_.setGPIPLine(l, true);   // TT-MFP inputs idle high (esp32ste tt_mfp.c)
+    nvram_.reset();
     shifter_.reset();
     shifter_.setSte(isSte_);
     acia_.reset();
@@ -153,6 +155,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
 
     if (mfp_.handles(address)) return AddressRegion::Mfp;
     if (isTt_ && mfp2_.handles(address)) return AddressRegion::Mfp2;
+    if (isTt_ && nvram_.handles(address)) return AddressRegion::Nvram;
     if (acia_.handles(address)) return AddressRegion::Acia;
     if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
     if (ide_.handles(address)) return AddressRegion::Ide;
@@ -189,6 +192,7 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
         return 0;
     case AddressRegion::Mfp:
     case AddressRegion::Mfp2:
+    case AddressRegion::Nvram:
     case AddressRegion::Acia:
     case AddressRegion::Ide:
     case AddressRegion::DmaFdc:
@@ -222,7 +226,7 @@ unsigned StMachine::estDeStart() const {
 }
 
 void StMachine::updateIpl() {
-    if (mfp_.interruptPending()) setIPL(6);
+    if (mfp_.interruptPending() || (isTt_ && mfp2_.interruptPending())) setIPL(6);   // the TT-MFP shares level 6 (esp32ste st.c)
     else if (vblPending_) setIPL(4);
     else if (hblPending_) setIPL(2);
     else setIPL(0);
@@ -603,7 +607,7 @@ void StMachine::didJumpToVector(int nr, moira::u32 addr) {
 moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) const {
     if (level == 6) {
         pendingWait_ += 8;   // the MFP puts its vector on the bus later than Moira's 4 IACK cycles: an MFP interrupt costs 56 cycles, not 44 (ASE, Hatari CPU_IACK_CYCLES_MFP)
-        *vector = const_cast<AtariMfp&>(mfp_).acknowledgeVector();
+        *vector = (isTt_ && !mfp_.interruptPending() && mfp2_.interruptPending()) ? const_cast<AtariMfp&>(mfp2_).acknowledgeVector() : const_cast<AtariMfp&>(mfp_).acknowledgeVector();
         if (*vector == 24) return moira::IrqMode::SPURIOUS;
         return moira::IrqMode::USER;
     }
@@ -612,7 +616,7 @@ moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) cons
 
 moira::u8 StMachine::rd8(moira::u32 addr) const {
     addr = maskAddr(addr);
-    if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
+    if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0 && !mmu.mmu030.walking) {
         throw moira::BusError(addr);
     }
     if (addr == 0xFF8001) {
@@ -633,6 +637,8 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return mfp_.read(addr);
     case AddressRegion::Mfp2:
         return mfp2_.read(addr);
+    case AddressRegion::Nvram:
+        return nvram_.read(addr);
     case AddressRegion::Acia:
         return acia_.read(addr);
     case AddressRegion::Ide:
@@ -689,7 +695,7 @@ moira::u32 StMachine::read32(moira::u32 addr) const {
 void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     addr = maskAddr(addr);
     { static const char* w = std::getenv("WST_WATCHW"); static const unsigned long wa = w ? std::strtoul(w, nullptr, 16) : 0; static unsigned n = 0; if (w && addr == wa && n < 400) { ++n; std::printf("WATCHW %06X <= %02X pc0=%06X vbl=%llu line=%u cyc=%llu\n", addr, val, static_cast<unsigned>(getPC0()) & 0xFFFFFF, (unsigned long long)vblCount_, glueLine_, (unsigned long long)glueLineCycle()); } }
-    if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0) {
+    if (addr >= 8 && addr < 0x800 && (getSR() & 0x2000) == 0 && !mmu.mmu030.walking) {
         throw moira::BusError(addr);
     }
     if (addr == 0xFF8001) {
@@ -710,6 +716,9 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::Mfp2:
         mfp2_.write(addr, val);
+        return;
+    case AddressRegion::Nvram:
+        nvram_.write(addr, val);
         return;
     case AddressRegion::Acia:
         acia_.write(addr, val);

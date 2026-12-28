@@ -730,3 +730,11 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - TOS 3.06 needs a full 68030 (`68030mmu`: it executes PMMU `f039` ops) and an FPU (`FRESTORE` at `$E00080`): `WST_FPU=1` in `wst_frame_dump` attaches a 68882 (`setCPModel`).
 - Result: the ROM gets past hardware probing and the TT-RAM test, timer C ticks, and the Atari logo is drawn; then it keeps spinning in BIOS console calls, and the display stays the ST low-res logo because the TT shifter (`$FF8262`, 256-colour palette, TT video modes) has no model. Next: TT shifter, SCU interrupt gating, NVRAM/RTC, then see where the BIOS loop waits.
 - ctest 16/16 passed. Hatari in `--machine tt` with this ROM showed only a black window in my 30 s test (not investigated).
+
+## Audit: TOS 3.06 reaches GEM (NVRAM, TT-MFP interrupts, table walk as supervisor)
+
+- Reference: esp32ste's TT (`tt.c`, `tt_mfp.c`, `tt_rtc.c`, CLAUDE.md "The TT"). ASE does not emulate the TT (not found in our references); Hatari does (`ioMemTabTT.c`, `scu_vme.c`, `falcon/nvram.c`).
+- `AtariNvram` (`atari_nvram.h`): MC146818 at `$FF8961/63`, Hatari's default image with checksum, binary 24 h mode, VRT set, host clock; no alarm/periodic interrupts yet.
+- The TT-MFP shares IPL 6 with the ST MFP (IPL calc and vector acknowledge), its GPIP inputs idle high (esp32ste).
+- Root cause of the hang after the TT-RAM test (frame ~4366): TOS 3.06 builds its PMMU tables at `$700`; a table walk started by a user-mode access read them through the bus while `rd8` treated `$8-$7FF` as supervisor-only, so the descriptor read bus-faulted and the RTE to user code double-faulted (the same thing esp32ste documents: "a 68030 walks its tables as supervisor data"). Fix: `MMU030::walking` (set by Moira's `translate()` around the walk) lifts the check.
+- Result: TOS 3.06 runs on into GEM (traps 1/2/13, AES) but the display is still the ST low-res frame: the TT shifter (`$FF8262`, 256-colour palette, TT modes) is next. ctest 16/16.
