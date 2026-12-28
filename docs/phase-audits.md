@@ -810,3 +810,9 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 - The TT has the STE's DMA sound (same registers `$FF8900-$FF8925`, Microwire, 6.25/12.5/25/50 kHz, end-of-frame through MFP1 GPIP 7 / Timer A); the Falcon's codec is different and out of scope. WST's `AtariSteAudio` is attached whenever `isSte_`, which a TT sets, and fetches from ST-RAM only (`ram_`), like the real chip: a buffer in TT-RAM plays nothing.
 - With the SCU model the end-of-frame interrupt reaches the CPU through MFP1 (level 6), gated by VME mask bit 6 (TOS sets it).
 - Not verified: no TT-specific sound program was run (only code review of the shared path); the existing STE audio tests do not run on a TT machine.
+
+## Audit: st_mint-1.5 (FreeMiNT 1.19 + XaAES + TeraDesk) on an emulated ST
+
+- Image: `st_mint-1.5.img` (subsole.org, 512 MB ACSI disk, AHDI 5 driver, 4 MB RAM minimum, ST high). Profile `StMint-Mono`: TOS 2.06 UK, STE, 4 MB, mono monitor, the image as ACSI unit 0 in overlay mode (the extracted copy lives in the scratchpad, the downloaded zip is never touched).
+- Result: boots through the TOS/MiNT log (FAT32 driver, keyboard table, XaAES) to the TeraDesk desktop in about 6000 frames (~28 s in turbo); worker and `wst_frame_dump` (`WST_ACSI0`, `WST_HDW` on the scratch copy) agree (reads 3805, writes 96). `Unmapped` / bus error messages in the log are MiNT probing TT/Falcon hardware, as on a real ST.
+- One early run stopped at an empty XaAES (black desktop, scheduler loop at `$4E50x`, reads 2517, writes 120); a stale overlay then kept it there. Four later runs with a fresh overlay all reached the desktop (reads 3797-3805). Not reproduced, cause unknown (candidate: host-clock dependence); if it recurs, delete the profile's overlay first and log the host time.
