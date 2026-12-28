@@ -766,3 +766,10 @@ Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the 
 
 - `Cache::timingOnly` (Moira, set by `StMachine::setCpu`): tags and hit/miss behaviour (the cycle discounts) stay, but a hit returns the longword currently in memory (`Cache::fresh`: physical address by `mmu.peek` when the PMMU is on; falls back to the cached copy on a fault). Same idea as esp32ste's tags-only caches ("data always from memory, so DMA can't leave them stale"); the real 68030 does serve stale lines after DMA or stores to cached code, TOS flushes where it must.
 - Result: `mag62wd.img` on ACSI boots to the desktop on TOS 3.06 at 24 and 32 MHz with the CPU caches **on** (they crashed with 4 bombs before); MagiC on the 68030 + IDE profile unchanged (376 reads, MAGXDESK); ctest 16/16. `machine.cpuCaches: false` stays as an off switch; profile `TOS306-TT-ACSI` no longer needs it.
+
+### TT backlog (open items)
+- 60 Hz TT video timing (in progress).
+- Verify TT low and TT high desktops (only unit-tested so far).
+- **Model MFP2 and the SCU fully**: MFP2 is a plain second AtariMfp (no TT-specific GPIP wiring: SCSI/DMA/RTC lines), and the SCU (`$FF8E00-0F`) is storage only, with no interrupt gating or VME/SCU masks and no VME bus interrupt routing.
+- DMA sound on the TT (same STE hardware): check the end-of-buffer interrupt path through MFP1/MFP2/SCU and TT-specific sound programs; buffers must be in ST-RAM.
+- SCSI targets + DMA on the NCR5380, SCC, RTC alarm/periodic IRQ, MiNT profile.
