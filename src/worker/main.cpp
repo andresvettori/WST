@@ -335,13 +335,15 @@ int main(int argc, char** argv) {
             }
         }
 
+        SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");   // native pixels: no Windows bitmap scaling (blurry at 200%)
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
             std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
             return 1;
         }
+        float dpiK = 1.0f; { float ddpi = 96.f, hd = 96.f, vd = 96.f; if (SDL_GetDisplayDPI(0, &ddpi, &hd, &vd) == 0 && hd > 96.f) dpiK = hd / 96.f; }   // keep the usual window size in logical units
         const std::string baseTitle = lockTitle.empty() ? "WST" : "WST - " + lockTitle;
         SDL_Window* window = SDL_CreateWindow(baseTitle.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                              320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE);
+                                              int(320 * scale * dpiK), int(240 * scale * dpiK), SDL_WINDOW_RESIZABLE);
         if (window) {   // Atari Fuji as the window / taskbar icon
             static std::vector<std::uint8_t> icon = wst::fujiRgba(64);
             if (SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(icon.data(), 64, 64, 32, 64 * 4, SDL_PIXELFORMAT_RGBA32)) { SDL_SetWindowIcon(window, s); SDL_FreeSurface(s); }
@@ -598,6 +600,15 @@ int main(int argc, char** argv) {
                     if (!shotPath.empty()) wst::writePng(shotPath.c_str(), fb.pixels.data(), fb.width, fb.height, fb.stride);
                 }
             }
+            if (fb.width >= 1280 && lastFb.width < 1280) { int cw = 0, ch = 0; SDL_GetWindowSize(window, &cw, &ch); if (cw < 1280 || ch < 960) {
+                    SDL_Rect ub{}; int bt = 0, bl = 0, bb = 0, br = 0; const int di = SDL_GetWindowDisplayIndex(window);
+                    if (di < 0 || SDL_GetDisplayUsableBounds(di, &ub) != 0) ub = {0, 0, 1280, 960};
+                    SDL_GetWindowBordersSize(window, &bt, &bl, &bb, &br);
+                    int w = 1280, h = 960; const int maxW = ub.w - bl - br, maxH = ub.h - bt - bb;   // never larger than the usable desktop (DPI-scaled laptops)
+                    if (h > maxH) { h = maxH; w = h * 4 / 3; }
+                    if (w > maxW) { w = maxW; h = w * 3 / 4; }
+                    SDL_SetWindowSize(window, w, h); SDL_SetWindowPosition(window, ub.x + (ub.w - w - bl - br) / 2 + bl, ub.y + bt + (ub.h - h - bt - bb) / 2);
+                } }   // TT high: open at 1:1 (crisp 8x16 font)
             SDL_RenderClear(renderer);
             int ww = 0, wh = 0;
             SDL_GetRendererOutputSize(renderer, &ww, &wh);
