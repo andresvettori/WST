@@ -46,6 +46,40 @@ static int testRegisters() {
     return 0;
 }
 
+// TT shifter modes ($FF8262): TT medium 640x480x4, TT low 320x480x8, TT high 1280x960x1 (palette $0RGB at $FF8400).
+static int testTtVideo() {
+    wst::StMachine m;
+    m.setRamSize(4 * 1024 * 1024);
+    m.setTt(true);
+    m.write8(0xFF8201, 0x01); m.write8(0xFF8203, 0x00);
+    // TT medium: pixel 0 = colour 1 (plane 0 set), palette[1] = red
+    m.write16(0xFF8262, 0x0400);
+    m.write16(0xFF8402, 0x0F00);
+    m.write16(0x10000, 0x8000);
+    m.advanceGlueCycles(512 * 313 * 2);
+    REQUIRE(m.framebuffer().width == 640 && m.framebuffer().height == 480);
+    REQUIRE(m.framebuffer().pixels[0] == 0xFFFF0000u);
+    REQUIRE(m.framebuffer().pixels[1] == 0xFF000000u);   // colour 0 = palette[0] = black
+    // TT low: all 8 planes set on pixel 0 = colour 255 = green
+    m.write16(0xFF8262, 0x0700);
+    m.write16(0xFF85FE, 0x00F0);
+    for (unsigned p = 0; p < 8; ++p) m.write16(0x10000 + 2 * p, 0x8000);
+    m.advanceGlueCycles(512 * 313 * 2);
+    REQUIRE(m.framebuffer().width == 320 && m.framebuffer().height == 480);
+    REQUIRE(m.framebuffer().pixels[0] == 0xFF00FF00u);
+    // TT high: bit set = white with palette 0 bit 0 clear (as the ST's high res)
+    m.write16(0xFF8262, 0x0600);
+    m.write16(0x10000, 0x8000);
+    m.advanceGlueCycles(512 * 313 * 2);
+    REQUIRE(m.framebuffer().width == 1280 && m.framebuffer().height == 960);
+    REQUIRE(m.framebuffer().pixels[0] == 0xFFFFFFFFu && m.framebuffer().pixels[1] == 0xFF000000u);
+    // back to ST low: the ST path again
+    m.write16(0xFF8262, 0x0000);
+    m.advanceGlueCycles(512 * 313 * 2);
+    REQUIRE(m.framebuffer().width == 320 && m.framebuffer().height == 200);
+    return 0;
+}
+
 // Draw a synthetic screen into RAM, run one PAL frame of GLUE, check the emitted frame.
 static int testRender() {
     wst::StMachine m;
@@ -139,6 +173,7 @@ static int testBootFrame(const char* rom) {
 int main(int argc, char** argv) {
     if (int rc = testRegisters()) return rc;
     if (int rc = testRender()) return rc;
+    if (int rc = testTtVideo()) return rc;
     if (int rc = testRaster()) return rc;
     if (argc > 1) if (int rc = testBootFrame(argv[1])) return rc;
     std::puts("PASS phase D");

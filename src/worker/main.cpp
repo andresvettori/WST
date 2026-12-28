@@ -197,13 +197,13 @@ int main(int argc, char** argv) {
         }
         machine.setRamSize(ramKb * 1024);
         {   // CPU model and clock (profile machine.cpu / machine.cpuMHz, or --cpu / --mhz)
-            const std::string c = prof.cpu ? *prof.cpu : "68000";
+            const std::string c = prof.cpu ? *prof.cpu : (machine.isTt() ? "68030mmu" : "68000");   // TOS 3 (TT) needs the full 68030
             machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68020 : c == "68030mmu" ? moira::CPUModel::M68030 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
             if (prof.ttRamKb && *prof.ttRamKb) {
             if (c == "68000" || c == "68010") std::fprintf(stderr, "machine.ttRamKb ignored: TT-RAM needs machine.cpu 68020 or later\n");
             else { machine.setTtRam(std::size_t(*prof.ttRamKb) * 1024); std::fprintf(stderr, "TT-RAM: %u KB at $01000000\n", *prof.ttRamKb); }
         }
-        machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : 1.0);
+        machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : (machine.isTt() ? 4.0 : 1.0));   // the TT runs at 32 MHz
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
         }
         machine.setMonochrome(prof.monitor && *prof.monitor == "mono");
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
         { SDL_RendererInfo ri{}; if (SDL_GetRendererInfo(renderer, &ri) == 0) std::fprintf(stderr, "Video: SDL renderer '%s' (%s)\n", ri.name, (ri.flags & SDL_RENDERER_ACCELERATED) ? "GPU accelerated" : "software"); }
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
         SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                                 wst::Framebuffer::kMaxWidth, wst::Framebuffer::kMaxHeight);
+                                                 1280, 960);   // big enough for TT high
         if (!texture) { std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError()); return 1; }
 
         SDL_AudioSpec want{}, have{};
@@ -574,10 +574,10 @@ int main(int argc, char** argv) {
             const auto& fb = machine.framebuffer();
             if (fb.frameNumber != lastFrame) {
                 lastFrame = fb.frameNumber;
-                SDL_UpdateTexture(texture, nullptr, fb.pixels.data(), wst::Framebuffer::kMaxWidth * 4);
+                { const SDL_Rect up{0, 0, static_cast<int>(fb.width), static_cast<int>(fb.height)}; SDL_UpdateTexture(texture, &up, fb.pixels.data(), static_cast<int>(fb.stride) * 4); }
                 if (exitAfterFrames && ++shown >= exitAfterFrames) {
                     running = false;
-                    if (!shotPath.empty()) wst::writePng(shotPath.c_str(), fb.pixels.data(), fb.width, fb.height, wst::Framebuffer::kMaxWidth);
+                    if (!shotPath.empty()) wst::writePng(shotPath.c_str(), fb.pixels.data(), fb.width, fb.height, fb.stride);
                 }
             }
             SDL_RenderClear(renderer);

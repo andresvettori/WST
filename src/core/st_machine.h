@@ -33,6 +33,8 @@ public:
     std::size_t ttRamSize() const { return ttRam_.size(); }
     // CPU model (Moira: 68000/68010 are cycle-exact, 68020+ approximate) and clock. The rest of the machine stays at 8 MHz:
     // a faster clock runs that many times more CPU cycles per video line (an approximation of the Mega STE's 16 MHz).
+    bool isTt() const { return isTt_; }
+    void setTt(bool tt) { isTt_ = tt; if (tt) isSte_ = true; }   // TT030 I/O map (also set by loadRom for TOS 3.x)
     void setCpu(moira::CPUModel model);
     void setCpuSpeed(double multiplier);   // 1.0 = 8 MHz
     double cpuSpeed() const { return cpuSpeed_; }
@@ -87,7 +89,7 @@ public:
     // Mixed stereo output (YM2149 + STE DMA sound) at 48 kHz.
     std::size_t drainAudio(std::int16_t* stereo, std::size_t maxFrames);
     bool aciaIrq() const { return acia_.irq(); }
-    const Framebuffer& framebuffer() const { return shifter_.framebuffer(); }
+    const Framebuffer& framebuffer() const { return ttShown_ ? ttFrame_ : shifter_.framebuffer(); }
     const AtariShifter& shifter() const { return shifter_; }
     bool hblLatched() const { return hblPending_; }
     bool vblLatched() const { return vblPending_; }
@@ -158,6 +160,9 @@ private:
     moira::u32 romBase_ = 0xFC0000;
     bool isSte_ = false;
     bool isTt_ = false;   // Atari TT030 I/O map (TOS 3.xx ROM): SCU, SCSI, SCC, NVRAM, TT palette/mode, MFP2 as plain registers for now
+    mutable Framebuffer ttFrame_;   // TT medium/low/high picture (own size and stride)
+    bool ttShown_ = false;
+    void renderTtFrame();
     mutable std::uint8_t mmuLatch_ = 0;
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;

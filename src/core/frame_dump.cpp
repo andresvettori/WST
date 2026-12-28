@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
             if (e.cmd == "key") m.ikbd().keyEvent(std::uint8_t(e.a), e.b != 0);
             else if (e.cmd == "mouse") { m.ikbd().mouseMove(int(e.a), int(e.b)); m.ikbd().mouseButtons((e.c & 1) != 0, (e.c & 2) != 0); }
             else if (e.cmd == "joy") m.ikbd().joystick(unsigned(e.a), std::uint8_t(e.b));
-            else if (e.cmd == "shot") { const auto& sfb = m.framebuffer(); wst::writePng(e.file.c_str(), sfb.pixels.data(), sfb.width, sfb.height, wst::Framebuffer::kMaxWidth); }
+            else if (e.cmd == "shot") { const auto& sfb = m.framebuffer(); wst::writePng(e.file.c_str(), sfb.pixels.data(), sfb.width, sfb.height, sfb.stride); }
         }
     };
     std::uint64_t lastVbl2 = 0;
@@ -144,5 +144,5 @@ int main(int argc, char** argv) {
     if (std::getenv("WST_MEMINFO")) std::printf("phystop=%08X memtop=%08X membot=%08X _end_os=%08X ramtop(5A4)=%08X ramvalid(5A8)=%08X _hz_200=%u\n", m.read32(0x42E), m.read32(0x436), m.read32(0x432), m.read32(0x4FA), m.read32(0x5A4), m.read32(0x5A8), m.read32(0x4BA));
     std::printf("frame=%llu %ux%u res=%d pc=%06X\n", (unsigned long long)fb.frameNumber, fb.width, fb.height,
                 (int)m.shifter().resolution(), (unsigned)m.getPC());
-    return wst::writePng(argv[3], fb.pixels.data(), fb.width, fb.height, wst::Framebuffer::kMaxWidth) ? 0 : 1;
+    return wst::writePng(argv[3], fb.pixels.data(), fb.width, fb.height, fb.stride) ? 0 : 1;
 }

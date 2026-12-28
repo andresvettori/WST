@@ -17,6 +17,7 @@ struct Framebuffer {
     unsigned width = 320;
     unsigned height = 200;
     std::uint64_t frameNumber = 0;
+    unsigned stride = kMaxWidth;   // pixels per row of `pixels` (TT modes: the picture width)
     std::vector<std::uint32_t> pixels = std::vector<std::uint32_t>(kMaxWidth * kMaxHeight, 0xFF000000u);
 };
 

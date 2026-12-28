@@ -91,7 +91,7 @@ bool StMachine::loadRom(const std::string& path) {
 
     setMachine(static_cast<std::uint32_t>(rom_.size()));
     isTt_ = rom_.size() >= 512 * 1024 && rom_[2] == 3;   // TOS 3.xx header version
-    if (isTt_) isSte_ = true;
+    if (isTt_) { isSte_ = true; setCPModel(moira::CPModel::M68882); }   // the TT has a 68882 (TOS 3 executes FRESTORE at $E00080)
     return true;
 }
 
@@ -129,6 +129,7 @@ void StMachine::reset() {
                  ram_.size() == 4 * 1024 * 1024 ? 0x0A : 0;
     std::fill(ram_.begin(), ram_.end(), 0);
     std::fill(ports_.begin(), ports_.end(), 0);
+    ttShown_ = false;
     if (isTt_) ports_[0xFF8E09 - kPortsBase] = 0x01;   // SCU general register 1: TOS 3 expects 1 (Hatari scu_vme.c)
     if (ram_.size() > 0x430) {
         const auto put32 = [this](std::size_t address, moira::u32 value) {
@@ -162,6 +163,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     if (isSte_ && steAudio_.handles(address)) return AddressRegion::SteAudio;
     if (isSte_ && blitter_.handles(address)) return AddressRegion::Blitter;
     if (ym2149_.handles(address)) return AddressRegion::Ym2149;
+    if (isTt_ && (address == 0xFF8262 || address == 0xFF8263)) return AddressRegion::GenericPorts;   // TT shift mode (the ST shifter window ends at $FF8265)
     if (shifter_.handlesRead(address)) return AddressRegion::Shifter;
 
     // I/O map per machine model, as Hatari and esp32ste have it: absent hardware raises a bus error
@@ -463,6 +465,7 @@ void StMachine::advanceGlueCycles(std::uint64_t cycles) {
                 glueLine_ = 0;
                 bottomOpen_ = topOpen_ = false;
                 shifter_.endFrame();
+                if (isTt_) renderTtFrame();
                 shifter_.beginFrame();
                 vblPending_ = true;
                 ++vblCount_;
@@ -637,8 +640,11 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         return mfp_.read(addr);
     case AddressRegion::Mfp2:
         return mfp2_.read(addr);
-    case AddressRegion::Nvram:
-        return nvram_.read(addr);
+    case AddressRegion::Nvram: {
+        const auto v = nvram_.read(addr);
+        { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt) std::printf("NVR %06X -> %02X pc=%06X\n", (unsigned)addr, (unsigned)v, (unsigned)getPC()); }
+        return v;
+    }
     case AddressRegion::Acia:
         return acia_.read(addr);
     case AddressRegion::Ide:
@@ -718,6 +724,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         mfp2_.write(addr, val);
         return;
     case AddressRegion::Nvram:
+        { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt) std::printf("NVW %06X=%02X pc=%06X\n", (unsigned)addr, (unsigned)val, (unsigned)getPC()); }
         nvram_.write(addr, val);
         return;
     case AddressRegion::Acia:
@@ -755,6 +762,14 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         if (addr == 0xFF820A && !(val & 2) && !topOpen_ && glueLine_ < kFirstDeLine && glueLine_ >= kFirstDeLineTopOpen - 2 && glueLine_ <= kFirstDeLineTopOpen + 1) topOpen_ = true;   // top border (ASE OnSyncWrite)
         if (addr == 0xFF820A && !(val & 2) && glueLine_ >= kLastDeLine - 1 && glueLine_ <= kLastDeLine + 1) bottomOpen_ = true;
         shifter_.write(addr, val);
+        if (isTt_ && addr >= 0xFF8240 && addr <= 0xFF825F) {   // the ST palette is a window on the TT palette bank (STE bit order -> TT $0RGB)
+            const unsigned i = (addr - 0xFF8240) >> 1, bank = ports_[0xFF8263 - kPortsBase] & 15;
+            unsigned v = shifter_.palette(i), t = 0;
+            for (int s = 0; s < 12; s += 4) { const unsigned g = (v >> s) & 15; t |= ((((g & 7) << 1) | (g >> 3))) << s; }
+            auto& pp = const_cast<std::vector<std::uint8_t>&>(ports_);
+            pp[0xFF8400 + 2 * (bank * 16 + i) - kPortsBase] = static_cast<std::uint8_t>(t >> 8);
+            pp[0xFF8401 + 2 * (bank * 16 + i) - kPortsBase] = static_cast<std::uint8_t>(t);
+        }
         return;
     case AddressRegion::Blitter: {
         BlitBus bus{const_cast<StMachine*>(this)};
@@ -770,6 +785,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         return;
     case AddressRegion::GenericPorts:
         logMmioWrite(addr, val);
+        { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt && ((addr >= 0xFF8260 && addr <= 0xFF8265) || (addr >= 0xFF8E00 && addr < 0xFF8E10))) std::printf("TTW %06X=%02X pc=%06X vbl=%llu\n", (unsigned)addr, (unsigned)val, (unsigned)getPC(), (unsigned long long)vblCount_); }
         const_cast<std::vector<std::uint8_t>&>(ports_)[addr - kPortsBase] = val;
         return;
     case AddressRegion::VectorMirror:
@@ -910,3 +926,53 @@ void StMachine::alignBus(moira::u32 addr) const {
 }
 
 }  // namespace wst
+
+namespace wst {
+
+// TT shifter pictures (esp32ste tt.c, Hatari ioMemTabTT.c): $FF8262 bits 10-8 select the mode, bits 3-0 the palette bank; the 256-entry
+// palette at $FF8400 is $0RGB. Modes 0-2 keep the ST/STE path; 4 (TT medium 640x480x4), 6 (TT high 1280x960x1) and 7 (TT low 320x480x8) are drawn here.
+void StMachine::renderTtFrame() {
+    const auto port = [this](moira::u32 a) { return ports_[a - kPortsBase]; };
+    const unsigned mode = port(0xFF8262) & 7, bank = port(0xFF8263) & 15;
+    unsigned w = 0, h = 0, planes = 0;
+    switch (mode) {
+    case 4: w = 640; h = 480; planes = 4; break;
+    case 6: w = 1280; h = 960; planes = 1; break;
+    case 7: w = 320; h = 480; planes = 8; break;
+    default: ttShown_ = false; return;
+    }
+    const auto pal = [&](unsigned i) -> std::uint32_t {
+        const unsigned a = 0xFF8400 + 2 * i;
+        const unsigned v = (port(a) << 8) | port(a + 1);
+        const unsigned r = (v >> 8) & 15, g = (v >> 4) & 15, b = v & 15;
+        return 0xFF000000u | (r * 17u << 16) | (g * 17u << 8) | (b * 17u);
+    };
+    std::uint32_t colors[256];
+    for (unsigned i = 0; i < 256; ++i) colors[i] = pal(i);
+    ttFrame_.width = w; ttFrame_.height = h; ttFrame_.stride = w;
+    ttFrame_.pixels.resize(static_cast<std::size_t>(w) * h);
+    const std::uint32_t base = shifter_.baseAddress();
+    const std::uint32_t lineBytes = w * planes / 8;
+    const bool invert = planes == 1 && (port(0xFF8401 + bank * 32) & 1) != 0;   // mono: palette 0 bit 0 swaps ink and paper (as on the ST)
+    for (unsigned y = 0; y < h; ++y) {
+        std::uint32_t* out = &ttFrame_.pixels[static_cast<std::size_t>(y) * w];
+        const std::uint32_t addr = base + y * lineBytes;
+        if (addr + lineBytes > ram_.size()) { for (unsigned x = 0; x < w; ++x) out[x] = 0xFF000000u; continue; }
+        for (unsigned x = 0; x < w; x += 16) {
+            const std::uint8_t* grp = &ram_[addr + (x / 16) * planes * 2];
+            unsigned words[8];
+            for (unsigned p = 0; p < planes; ++p) words[p] = (grp[p * 2] << 8) | grp[p * 2 + 1];
+            for (unsigned b = 0; b < 16; ++b) {
+                const unsigned bit = 0x8000u >> b;
+                if (planes == 1) { out[x + b] = ((words[0] & bit) != 0) != invert ? 0xFFFFFFFFu : 0xFF000000u; continue; }
+                unsigned idx = 0;
+                for (unsigned p = 0; p < planes; ++p) if (words[p] & bit) idx |= 1u << p;
+                out[x + b] = colors[planes == 8 ? idx : bank * 16 + idx];
+            }
+        }
+    }
+    ttFrame_.frameNumber = shifter_.framebuffer().frameNumber;
+    ttShown_ = true;
+}
+
+} // namespace wst
