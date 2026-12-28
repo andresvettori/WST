@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
     std::printf("wideframes=%u maxW=%u maxH=%u\n", g_wideFrames, g_maxW, g_maxH);
     for (unsigned n = 0; n < 8; n++) if (m.fdc().acsi().drive(n).present()) std::printf("acsi%u: %u sectors, reads=%u writes=%u\n", n, m.fdc().acsi().drive(n).sectors(), m.fdc().acsi().drive(n).reads, m.fdc().acsi().drive(n).writes);
     for (unsigned n = 0; n < 2; n++) if (m.ide().drive(n).present()) std::printf("ide%u: %u sectors, reads=%u writes=%u\n", n, m.ide().drive(n).sectors(), m.ide().drive(n).reads, m.ide().drive(n).writes);
+    if (std::getenv("WST_MEMINFO")) std::printf("phystop=%08X memtop=%08X membot=%08X _end_os=%08X ramtop(5A4)=%08X ramvalid(5A8)=%08X _hz_200=%u\n", m.read32(0x42E), m.read32(0x436), m.read32(0x432), m.read32(0x4FA), m.read32(0x5A4), m.read32(0x5A8), m.read32(0x4BA));
     std::printf("frame=%llu %ux%u res=%d pc=%06X\n", (unsigned long long)fb.frameNumber, fb.width, fb.height,
                 (int)m.shifter().resolution(), (unsigned)m.getPC());
     return wst::writePng(argv[3], fb.pixels.data(), fb.width, fb.height, wst::Framebuffer::kMaxWidth) ? 0 : 1;

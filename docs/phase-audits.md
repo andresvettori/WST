@@ -646,3 +646,7 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
 - Added `Profile::monitor`, `AtariMfp::setMonochrome` (GPIP7 low at reset) and `StMachine::setMonochrome`; the STE GPIP7 = mono XOR DMA-sound logic in `st_machine.cpp` now honours it (first attempt had no effect because that code overwrote the line). frame_dump: `WST_MONO=1`.
 - Shifter high res output is now black/white only (pixel XOR palette-0 bit 0) instead of palette colours 0/1 (MagiC's palette showed red).
 - Verified: TOS 1.62 mono -> 640x400 res=2; MagiC (PPERA 0206 + mag62wd.img) mono -> MAGXDESK 640x400. Profiles `MagiC` (color, medium observed) and `MagiC-Mono`.
+
+## Audit: MagiC boot files and memory (frame_dump WST_MEMINFO)
+- `mag62wd.img` C: holds MAGIC.RAM (246,232 B, a PRG-format kernel), MAGXBOOT.PRG, MAGX.INF (`log=C:\BOOT.LOG`), BOOT.LOG (0 bytes). WST run with a writable copy: 0 writes, BOOT.LOG stays empty (MagiC logs nothing here).
+- Memory (4 MB): phystop=$400000, memtop=$3F8000, membot=$1C16E (~3.86 MiB free ST-RAM by the TOS variables). `ramtop` ($5A4)=0: no FastRam/TT-RAM. WST has no TT-RAM at all (capability-plan item).
