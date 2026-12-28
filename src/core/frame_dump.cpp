@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     if (!m.loadRom(argv[1])) { std::fprintf(stderr, "bad rom\n"); return 1; }
     if (argc > 4) m.setRamSize(std::strtoull(argv[4], nullptr, 10) * 1024);
     if (std::getenv("WST_MONO")) m.setMonochrome(true);
-    if (const char* c = std::getenv("WST_CPU")) { const std::string s = c; m.setCpu(s == "68010" ? moira::CPUModel::M68010 : s == "68020" ? moira::CPUModel::M68020 : s == "68030" ? moira::CPUModel::M68030 : s == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000); }
+    if (const char* c = std::getenv("WST_CPU")) { const std::string s = c; m.setCpu(s == "68010" ? moira::CPUModel::M68010 : s == "68020" ? moira::CPUModel::M68020 : s == "68030" ? moira::CPUModel::M68EC030 : s == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000); }
     if (const char* c = std::getenv("WST_TTRAM")) m.setTtRam(std::strtoull(c, nullptr, 10) * 1024);
     if (const char* c = std::getenv("WST_MHZ")) m.setCpuSpeed(std::atof(c) / 8.0);
     m.reset();
@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
     for (unsigned n = 0; n < 8; n++) if (m.fdc().acsi().drive(n).present()) std::printf("acsi%u: %u sectors, reads=%u writes=%u\n", n, m.fdc().acsi().drive(n).sectors(), m.fdc().acsi().drive(n).reads, m.fdc().acsi().drive(n).writes);
     for (unsigned n = 0; n < 2; n++) if (m.ide().drive(n).present()) std::printf("ide%u: %u sectors, reads=%u writes=%u\n", n, m.ide().drive(n).sectors(), m.ide().drive(n).reads, m.ide().drive(n).writes);
     if (const char* pk = std::getenv("WST_PEEK")) { const std::uint32_t a0 = std::uint32_t(std::strtoul(pk, nullptr, 16)); for (unsigned i = 0; i < 16; ++i) std::printf("PEEK %08X: %08X\n", a0 + i * 4, m.read32(a0 + i * 4)); }
+    if (std::getenv("WST_MMUPEEK")) std::printf("MMU tc=%08X crp=%016llX srp=%016llX tt0=%08X tt1=%08X\n", m.mmu.mmu030.tc, (unsigned long long)m.mmu.mmu030.crp, (unsigned long long)m.mmu.mmu030.srp, m.mmu.mmu030.tt0, m.mmu.mmu030.tt1);
+    if (const char* pa = std::getenv("WST_MMUPEEK")) { const std::uint32_t a = std::uint32_t(std::strtoul(pa, nullptr, 16)); for (int fc : {1, 2, 5, 6}) { auto t = m.mmu.peek(a, fc); std::printf("MMU enabled=%d peek(%08X,fc%d)=%s %08X\n", (int)m.mmu.isEnabled(), a, fc, t ? "ok" : "BUSERR", t ? *t : 0u); } }
     if (std::getenv("WST_MEMINFO")) std::printf("phystop=%08X memtop=%08X membot=%08X _end_os=%08X ramtop(5A4)=%08X ramvalid(5A8)=%08X _hz_200=%u\n", m.read32(0x42E), m.read32(0x436), m.read32(0x432), m.read32(0x4FA), m.read32(0x5A4), m.read32(0x5A8), m.read32(0x4BA));
     std::printf("frame=%llu %ux%u res=%d pc=%06X\n", (unsigned long long)fb.frameNumber, fb.width, fb.height,
                 (int)m.shifter().resolution(), (unsigned)m.getPC());

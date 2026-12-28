@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
         machine.setRamSize(ramKb * 1024);
         {   // CPU model and clock (profile machine.cpu / machine.cpuMHz, or --cpu / --mhz)
             const std::string c = prof.cpu ? *prof.cpu : "68000";
-            machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68020 : c == "68030" ? moira::CPUModel::M68030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
+            machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68020 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
             if (prof.ttRamKb && *prof.ttRamKb) {
             if (c == "68000" || c == "68010") std::fprintf(stderr, "machine.ttRamKb ignored: TT-RAM needs machine.cpu 68020 or later\n");
             else { machine.setTtRam(std::size_t(*prof.ttRamKb) * 1024); std::fprintf(stderr, "TT-RAM: %u KB at $01000000\n", *prof.ttRamKb); }

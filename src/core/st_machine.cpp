@@ -562,6 +562,10 @@ void StMachine::willInterrupt(moira::u8 level) {
 
 void StMachine::didJumpToVector(int nr, moira::u32 addr) {
     if (nr >= 0 && nr < 256) ++vectorCounts_[nr];
+    if (nr == 2 && std::getenv("WST_BUSERR") && !ram_.empty()) {   // 68020+ bus-error frame: SR, PC, fmt/vector, ... fault address at +$10
+        const moira::u32 sp = getSP();
+        std::printf("BUSERR vbl=%llu SR=%04X PC=%08X fmt=%04X faultaddr=%08X ssw=%04X\n", (unsigned long long)vblCount_, read16(sp), read32(sp + 2), read16(sp + 6), read32(sp + 0x10), read16(sp + 0xA));
+    }
     static unsigned printed = 0;
     if (nr < 24 && printed++ < 64) {
         std::printf("Exception vector %d -> $%06X PC=$%06X\n",
@@ -646,7 +650,12 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
 
 moira::u16 StMachine::read16(moira::u32 addr) const {
     alignBus(addr);
-    return static_cast<moira::u16>(rd8(addr) << 8 | rd8(addr + 1));
+    if (maskAddr(addr) < 0xFF8000u) return static_cast<moira::u16>(rd8(addr) << 8 | rd8(addr + 1));
+    // I/O page: a multi-byte access bus-errors only if every byte it touches does (a word read at $FFFA12 reaches the MFP on the odd byte); the dead byte reads $FF (Hatari IoMem semantics)
+    moira::u8 b[2]; bool ok[2];
+    for (int i = 0; i < 2; ++i) { try { b[i] = rd8(addr + i); ok[i] = true; } catch (const moira::BusError&) { b[i] = 0xFF; ok[i] = false; } }
+    if (!ok[0] && !ok[1]) throw moira::BusError(addr);
+    return static_cast<moira::u16>(b[0] << 8 | b[1]);
 }
 
 moira::u32 StMachine::read32(moira::u32 addr) const {
@@ -745,8 +754,15 @@ void StMachine::write16(moira::u32 addr, moira::u16 val) const {
     }
     alignBus(addr);
     wordAccess_ = true;
-    wr8(addr, static_cast<moira::u8>(val >> 8));
-    wr8(addr + 1, static_cast<moira::u8>(val));
+    if (maskAddr(addr) < 0xFF8000u) {
+        wr8(addr, static_cast<moira::u8>(val >> 8));
+        wr8(addr + 1, static_cast<moira::u8>(val));
+    } else {   // I/O page: see read16
+        bool ok = false;
+        try { wr8(addr, static_cast<moira::u8>(val >> 8)); ok = true; } catch (const moira::BusError&) {}
+        try { wr8(addr + 1, static_cast<moira::u8>(val)); ok = true; } catch (const moira::BusError&) {}
+        if (!ok) { wordAccess_ = false; throw moira::BusError(addr); }
+    }
     wordAccess_ = false;
 }
 
