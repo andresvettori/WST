@@ -53,6 +53,7 @@ struct Profile {
     std::optional<int> volume;                 // 0..100
     std::optional<bool> captureMouse;
     std::optional<bool> joystick;     // keyboard joystick (arrows + Ctrl/Space) active from the start
+    std::optional<bool> doubleClickAssist;    // host double click -> a fast click pair for TOS (its default window is ~200 ms press to press); default on
 };
 
 // Later layers win field by field.

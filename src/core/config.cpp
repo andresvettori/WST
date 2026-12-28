@@ -32,7 +32,7 @@ Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
-    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.autorunFloppies, o.autorunFloppies);
+    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.autorunFloppies, o.autorunFloppies);
     return r;
 }
 
@@ -91,6 +91,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
         if (auto a = j.find("audio"); a != j.end() && a->is_object() && a->contains("volume"))
             p.volume = std::clamp((*a)["volume"].get<int>(), 0, 100);
         if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("joystick")) p.joystick = (*i)["joystick"].get<bool>();
+        if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("doubleClickAssist") && (*i)["doubleClickAssist"].is_boolean()) p.doubleClickAssist = (*i)["doubleClickAssist"].get<bool>();
         if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("captureMouse"))
             p.captureMouse = (*i)["captureMouse"].get<bool>();
     } catch (const std::exception& e) { error = e.what(); }
@@ -128,6 +129,7 @@ std::string profileToJson(const Profile& p) {
     if (p.volume) a["volume"] = *p.volume;
     if (p.captureMouse) i["captureMouse"] = *p.captureMouse;
     if (p.joystick) i["joystick"] = *p.joystick;
+    if (p.doubleClickAssist) i["doubleClickAssist"] = *p.doubleClickAssist;
     if (!m.empty()) j["machine"] = m;
     if (!s.empty()) j["storage"] = s;
     if (!v.empty()) j["video"] = v;

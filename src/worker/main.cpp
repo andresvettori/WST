@@ -420,6 +420,10 @@ int main(int argc, char** argv) {
             });
         }
         bool running = true, left = false, right = false;
+        // Double-click assist: TOS accepts a double click only within ~200 ms press to press (its default speed), tighter than a host's. When SDL reports clicks==2 and the first press is older than that, a fast press+release is injected before the real press, so TOS sees press, release, press.
+        const bool dcAssist = !prof.doubleClickAssist || *prof.doubleClickAssist;
+        struct BtnEv { int frames; bool down; };
+        std::vector<BtnEv> btnQueue; Uint32 lastLeftDown = 0; bool leftWanted = false;
         std::uint64_t lastFrame = machine.framebuffer().frameNumber;
         std::uint64_t shown = 0;
         const double frameMs = 1000.0 / 50.0;
@@ -495,6 +499,15 @@ int main(int argc, char** argv) {
                 case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
                     const bool down = e.type == SDL_MOUSEBUTTONDOWN;
 
+                    if (e.button.button == SDL_BUTTON_LEFT && dcAssist) {
+                        if (down) {
+                            const Uint32 nowT = SDL_GetTicks();
+                            if (e.button.clicks == 2 && nowT - lastLeftDown > 150 && btnQueue.empty()) { btnQueue.push_back({0, true}); btnQueue.push_back({2, false}); }
+                            lastLeftDown = nowT;
+                        }
+                        leftWanted = down;
+                        if (!btnQueue.empty()) { btnQueue.push_back({2, down}); break; }
+                    }
                     if (e.button.button == SDL_BUTTON_LEFT) left = down;
                     if (e.button.button == SDL_BUTTON_RIGHT) right = down;
                     { static std::FILE* ml = std::getenv("WST_MOUSELOG") ? std::fopen((std::string(std::getenv("TEMP") ? std::getenv("TEMP") : ".") + "\\wst_mouse.log").c_str(), "w") : nullptr; if (ml) { std::fprintf(ml, "t=%u vbl=%llu %s button=%d clicks=%d x=%d y=%d\n", SDL_GetTicks(), (unsigned long long)machine.vblCount(), down ? "DOWN" : "UP", e.button.button, e.button.clicks, e.button.x, e.button.y); std::fflush(ml); } }
@@ -552,6 +565,10 @@ int main(int argc, char** argv) {
                 }
             }
             if (mdx || mdy) machine.ikbd().mouseMove(mdx, mdy);
+            if (!btnQueue.empty()) {   // paced button events of the double-click assist (one step per frame)
+                if (btnQueue.front().frames > 0) --btnQueue.front().frames;
+                while (!btnQueue.empty() && btnQueue.front().frames == 0) { left = btnQueue.front().down; machine.ikbd().mouseButtons(left, right); btnQueue.erase(btnQueue.begin()); if (!btnQueue.empty() && btnQueue.front().frames > 0) break; }
+            }
 
             // Emulate one PAL frame (until the next VBL), paced at 50 Hz.
             const double now = static_cast<double>(SDL_GetTicks64());
