@@ -30,6 +30,10 @@ void StMachine::setMachine(std::uint32_t romSize) {
     romBase_ = isSte_ ? kSteRomBase : kRomBase;
 }
 
+void StMachine::setCpu(moira::CPUModel model) { setModel(model); }
+
+void StMachine::setCpuSpeed(double m) { cpuSpeed_ = m < 1.0 ? 1.0 : (m > 16.0 ? 16.0 : m); cpuSpeedFrac_ = 0.0; }
+
 void StMachine::setRamSize(std::size_t ramSize) {
     if (ramSize > 4 * 1024 * 1024) {
         throw std::runtime_error("Unsupported ST RAM size");
@@ -295,6 +299,11 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
             if (pair && !noPair && !aseBus_) cpuCycles -= 2;
         }
         if (!aseBus_) cpuCycles = (cpuCycles + 3) & ~std::uint64_t(3);
+        if (cpuSpeed_ != 1.0) {   // faster clock: the same instruction takes fewer 8 MHz-based cycles (fractions carried over)
+            const double exact = double(cpuCycles) / cpuSpeed_ + cpuSpeedFrac_;
+            cpuCycles = static_cast<std::uint64_t>(exact);
+            cpuSpeedFrac_ = exact - double(cpuCycles);
+        }
         if (isSte_) {
             cpuCycles += blitDebt_; blitDebt_ = 0;
             cpuCycles += blitter_.cpuTime(static_cast<unsigned>(elapsed));   // (the blit's own wait is not a 68000 access)

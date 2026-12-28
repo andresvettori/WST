@@ -30,7 +30,7 @@ std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(),
 
 Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
-    over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb);
+    over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
     over(r.scale, o.scale); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.autorunFloppies, o.autorunFloppies);
     return r;
@@ -45,6 +45,8 @@ Profile profileFromJson(const std::string& text, std::string& error) {
             if (m->contains("model")) p.model = lower((*m)["model"].get<std::string>());
             if (m->contains("rom")) p.rom = (*m)["rom"].get<std::string>();
             if (m->contains("ramKb")) p.ramKb = (*m)["ramKb"].get<std::uint32_t>();
+            if (m->contains("cpu")) { const std::string c = lower((*m)["cpu"].is_string() ? (*m)["cpu"].get<std::string>() : std::to_string((*m)["cpu"].get<int>())); if (c == "68000" || c == "68010" || c == "68020" || c == "68030" || c == "68040") p.cpu = c; else error = "machine.cpu must be 68000, 68010, 68020, 68030 or 68040"; }
+            if (m->contains("cpuMHz")) { const double v = (*m)["cpuMHz"].get<double>(); p.cpuMhz = static_cast<std::uint32_t>(v < 8 ? 8 : (v > 128 ? 128 : v)); }
         }
         if (auto s = j.find("storage"); s != j.end() && s->is_object()) {
             if (s->contains("gemdos")) p.gemdos = (*s)["gemdos"].get<bool>();
@@ -98,6 +100,8 @@ std::string profileToJson(const Profile& p) {
     if (p.model) m["model"] = *p.model;
     if (p.rom) m["rom"] = *p.rom;
     if (p.ramKb) m["ramKb"] = *p.ramKb;
+    if (p.cpu) m["cpu"] = *p.cpu;
+    if (p.cpuMhz) m["cpuMHz"] = *p.cpuMhz;
     if (p.floppyA) s["floppyA"] = floppyJson(*p.floppyA);
     if (p.floppyB) s["floppyB"] = floppyJson(*p.floppyB);
     if (p.gemdos) s["gemdos"] = *p.gemdos;

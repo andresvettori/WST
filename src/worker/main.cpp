@@ -104,6 +104,7 @@ void usage() {
         "  A program's folder (or the profile's storage.drives) is exposed as GEMDOS drive C:..\n"
         "  --acsi0..7 img   hard-disk image on the ACSI bus; --ide0/--ide1 img on the IDE port ($F00000). Writes go to an overlay side file\n"
         "                   (default); --hd-ro: read-only; --hd-direct: write the image itself (profile: storage.hardDisks[].mode)\n"
+        "  --cpu 68000|68010|68020|68030|68040  --mhz N  (CPU model and clock; the video/IO clock stays 8 MHz)\n"
         "  --ram KB  --scale N  --frames N (exit after N frames, for tests)\n"
         "  F11 fullscreen, F12 release/capture mouse. --frames N exits after N frames (testing).\n");
 }
@@ -128,6 +129,8 @@ int main(int argc, char** argv) {
         auto lowerExt = [&] { std::string e = std::filesystem::path(a).extension().string(); for (auto& c : e) c = char(std::tolower((unsigned char)c)); return e; };
         if (a == "--rom" && i + 1 < argc) cli.rom = argv[++i];
         else if (a == "--model" && i + 1 < argc) { cli.model = argv[++i]; for (auto& c : *cli.model) c = char(std::tolower((unsigned char)c)); }
+        else if (a == "--cpu" && i + 1 < argc) cli.cpu = argv[++i];
+        else if (a == "--mhz" && i + 1 < argc) cli.cpuMhz = std::uint32_t(std::max(8, std::atoi(argv[++i])));
         else if (a == "--ram" && i + 1 < argc) cli.ramKb = std::uint32_t(std::strtoull(argv[++i], nullptr, 10));
         else if (a == "--scale" && i + 1 < argc) cli.scale = std::max(1, std::atoi(argv[++i]));
         else if (a == "--disk" && i + 1 < argc) cli.floppyA = wst::FloppySlot{argv[++i], wst::DiskMode::Direct};
@@ -193,6 +196,12 @@ int main(int argc, char** argv) {
             return 1;
         }
         machine.setRamSize(ramKb * 1024);
+        {   // CPU model and clock (profile machine.cpu / machine.cpuMHz, or --cpu / --mhz)
+            const std::string c = prof.cpu ? *prof.cpu : "68000";
+            machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68EC020 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
+            machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : 1.0);
+            if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
+        }
         machine.reset();
         if (prof.hardDisks) for (const auto& h : *prof.hardDisks) {
             std::string ovl;

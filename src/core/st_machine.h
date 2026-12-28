@@ -28,6 +28,11 @@ public:
     StMachine();
     void setMachine(std::uint32_t romSize);
     void setRamSize(std::size_t ramSize);
+    // CPU model (Moira: 68000/68010 are cycle-exact, 68020+ approximate) and clock. The rest of the machine stays at 8 MHz:
+    // a faster clock runs that many times more CPU cycles per video line (an approximation of the Mega STE's 16 MHz).
+    void setCpu(moira::CPUModel model);
+    void setCpuSpeed(double multiplier);   // 1.0 = 8 MHz
+    double cpuSpeed() const { return cpuSpeed_; }
 
     bool loadRom(const std::string& path);
 
@@ -184,6 +189,7 @@ private:
     mutable bool hblPending_ = false;
     mutable bool vblPending_ = false;
     mutable std::uint64_t totalCycles_ = 0;
+    double cpuSpeed_ = 1.0, cpuSpeedFrac_ = 0.0;
     mutable unsigned pendingWait_ = 0;
     mutable moira::i64 instrStart_ = 0;
     mutable int blitBeam_ = -1;   // beam cycle override while the blitter writes video registers

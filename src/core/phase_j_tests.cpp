@@ -132,6 +132,20 @@ int main() {
         { std::ofstream f(src / "big.bin", std::ios::binary); f << std::string(5 * 1024 * 1024, 'x'); }
         REQUIRE(!buildHostDisk(src, o2, big, e) && !e.empty());   // does not fit
     }
+    {   // machine.cpu / machine.cpuMHz
+        std::string err;
+        const Profile c = profileFromJson(R"({"machine":{"cpu":"68030","cpuMHz":16}})", err);
+        REQUIRE(err.empty() && c.cpu && *c.cpu == "68030" && c.cpuMhz && *c.cpuMhz == 16);
+        const Profile c2 = profileFromJson(profileToJson(c), err);
+        REQUIRE(c2.cpu && *c2.cpu == "68030" && c2.cpuMhz && *c2.cpuMhz == 16);
+        const Profile num = profileFromJson(R"({"machine":{"cpu":68020,"cpuMHz":1}})", err);
+        REQUIRE(num.cpu && *num.cpu == "68020" && *num.cpuMhz == 8);   // MHz clamped to 8..128
+        std::string e2;
+        profileFromJson(R"({"machine":{"cpu":"z80"}})", e2);
+        REQUIRE(!e2.empty());
+        Profile over; over.cpuMhz = 32;
+        REQUIRE(*merge(c, over).cpuMhz == 32 && *merge(c, over).cpu == "68030");
+    }
     fs::remove_all(dir);
     std::puts("PASS phase J");
     return 0;

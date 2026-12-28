@@ -173,7 +173,7 @@ bool buildHostDisk(const fs::path& root, const HostDiskOptions& o, std::vector<s
     }
     std::uint8_t* m = d.bytes.data();
     if (o.ahdi) {   // Atari root sector: disk size, one GEM (<32 MB) or BGM partition
-        put32(m + 0x1C2, total);
+        for (int i = 0; i < 4; ++i) m[0x1C2 + i] = (total >> (24 - 8 * i)) & 0xFF;   // AHDI fields are big-endian
         std::uint8_t* pa = m + 0x1C6;
         pa[0] = 0x01; const char* id = part < 65536 ? "GEM" : "BGM"; std::copy(id, id + 3, pa + 1);
         for (int i = 0; i < 4; ++i) { pa[4 + i] = (d.partStart >> (24 - 8 * i)) & 0xFF; pa[8 + i] = (part >> (24 - 8 * i)) & 0xFF; }

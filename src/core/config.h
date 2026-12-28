@@ -35,6 +35,8 @@ struct Profile {
     std::optional<std::string> model;          // "st" | "ste": picks the default EmuTOS ROM (192K / 256K); an explicit rom decides by its size
     std::optional<std::string> rom;            // path to TOS image
     std::optional<std::uint32_t> ramKb;
+    std::optional<std::string> cpu;            // "68000" (default) | "68010" | "68020" | "68030" | "68040": Moira CPU model; only 68000/68010 are cycle-exact
+    std::optional<std::uint32_t> cpuMhz;       // 8 (default) .. 128: CPU clock; the video/IO clock stays 8 MHz (see docs/config.md)
     // storage
     std::optional<FloppySlot> floppyA, floppyB;
     std::optional<std::vector<DriveMap>> drives;   // a layer replaces the whole list

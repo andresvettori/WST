@@ -1,5 +1,7 @@
 #include "hd_image.h"
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 
 namespace wst {
 namespace {
@@ -105,6 +107,8 @@ bool HdImage::writeOne(std::uint32_t lba, const std::uint8_t* in) {
 }
 
 bool HdImage::read(std::uint32_t lba, std::uint32_t count, std::uint8_t* out) {
+    static const bool trace = std::getenv("WST_HDTRACE") != nullptr;   // diagnostics: log every read request
+    if (trace) std::fprintf(stderr, "HD read lba=%u count=%u\n", lba, count);
     if (!file_ || lba + count > sectors_ || lba + count < lba) return false;
     for (std::uint32_t i = 0; i < count; i++) if (!readOne(lba + i, out + std::size_t(i) * 512)) return false;
     reads += count;

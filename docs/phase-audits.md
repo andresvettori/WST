@@ -618,3 +618,8 @@ Not done: a UI to pick/save profiles, overlay (copy-on-write) mode for big image
   - ROM boot (as the TOS ROM) with the image on IDE or ACSI: "Offscreen driver not found / MCMD / system halted", only 1 sector read.
   - RAM version under EmuTOS 256K + IDE (493 reads, `magxboot.prg` + `magic.ram` load from the FAT16 image): MagiC starts, English texts, then the same "Offscreen-driver not found" halt. Not solved yet.
   - TOS 1.62 + ACSI with an AHDI root sector: nothing mounts (TOS 1.x needs a driver in the boot sector).
+
+## Audit: CPU model and clock in the profile
+- `machine.cpu` / `machine.cpuMHz` (+ `--cpu`, `--mhz`, `WST_CPU`/`WST_MHZ` in `wst_frame_dump`); `StMachine::setCpu/setCpuSpeed` (clock scaling with a carried fraction; peripherals stay on the 8 MHz clock). Config parsing, round trip, clamping and merge tested in `phase_j`.
+- Verified with EmuTOS 1.4 256K: 68000 8/16 MHz, 68010 8, 68020 8/16 reach the desktop. 68030/68040 give a black screen: open item.
+- MagiC check against Hatari (same ROM + images, ACSI/IDE, DOS MBR/AHDI): MAGIXROM.IMG, and magic.ram under EmuTOS 256K, stop with the same "Offscreen driver not found / MCMD / system halted" in Hatari 2.6.1 as in WST, so it is not a WST emulation difference (the installed file set or hardware assumptions are the likely cause).
