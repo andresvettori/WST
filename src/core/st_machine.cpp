@@ -18,6 +18,13 @@ constexpr moira::u32 kPortsEnd = 0xFFFEFF;
 constexpr moira::u32 kTtRamBase = 0x01000000;
 constexpr unsigned kMaxMmioLogEntries = 32;
 
+// TT030 register windows that are plain storage until each gets a model (Hatari ioMemTabTT.c)
+bool isTtPort(moira::u32 a) {
+    return (a >= 0xFF8262 && a <= 0xFF8263) || (a >= 0xFF8400 && a <= 0xFF85FF) || (a >= 0xFF8700 && a <= 0xFF871F) ||
+           (a >= 0xFF8780 && a <= 0xFF878F) || (a >= 0xFF8960 && a <= 0xFF8963) || (a >= 0xFF8C00 && a <= 0xFF8C8F) ||
+           (a >= 0xFF8E00 && a <= 0xFF8E0F) || (a >= 0xFFFA80 && a <= 0xFFFAAF);
+}
+
 } // namespace
 
 StMachine::StMachine() : ram_(kRamSize), ports_(kPortsEnd - kPortsBase + 1) {
@@ -83,6 +90,8 @@ bool StMachine::loadRom(const std::string& path) {
     }
 
     setMachine(static_cast<std::uint32_t>(rom_.size()));
+    isTt_ = rom_.size() >= 512 * 1024 && rom_[2] == 3;   // TOS 3.xx header version
+    if (isTt_) isSte_ = true;
     return true;
 }
 
@@ -92,6 +101,8 @@ void StMachine::reset() {
     }
 
     mfp_.reset();
+    mfp2_.setBase(0xFFFA81);
+    mfp2_.reset();
     shifter_.reset();
     shifter_.setSte(isSte_);
     acia_.reset();
@@ -115,6 +126,8 @@ void StMachine::reset() {
                  ram_.size() == 2560 * 1024 ? 0x09 :
                  ram_.size() == 4 * 1024 * 1024 ? 0x0A : 0;
     std::fill(ram_.begin(), ram_.end(), 0);
+    std::fill(ports_.begin(), ports_.end(), 0);
+    if (isTt_) ports_[0xFF8E09 - kPortsBase] = 0x01;   // SCU general register 1: TOS 3 expects 1 (Hatari scu_vme.c)
     if (ram_.size() > 0x430) {
         const auto put32 = [this](std::size_t address, moira::u32 value) {
             ram_[address] = static_cast<std::uint8_t>(value >> 24);
@@ -139,6 +152,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     if (address >= romBase_ && address - romBase_ < rom_.size()) return AddressRegion::Rom;
 
     if (mfp_.handles(address)) return AddressRegion::Mfp;
+    if (isTt_ && mfp2_.handles(address)) return AddressRegion::Mfp2;
     if (acia_.handles(address)) return AddressRegion::Acia;
     if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
     if (ide_.handles(address)) return AddressRegion::Ide;
@@ -149,6 +163,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
 
     // I/O map per machine model, as Hatari and esp32ste have it: absent hardware raises a bus error
     // (EmuTOS detects blitter/Mega STE/TT/FPU through it); a few unused windows read $FF.
+    if (isTt_ && isTtPort(address)) return AddressRegion::GenericPorts;
     if (isSte_ && address >= kRomBase && address < 0xFF0000) return AddressRegion::OpenBus;
     if (address >= 0xFA0000 && address < kRomBase) return AddressRegion::Cartridge;
     if (address >= 0xFF8000 && address <= 0xFF800F) return AddressRegion::OpenBus;     // MMU block
@@ -173,6 +188,7 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
     case AddressRegion::Rom:
         return 0;
     case AddressRegion::Mfp:
+    case AddressRegion::Mfp2:
     case AddressRegion::Acia:
     case AddressRegion::Ide:
     case AddressRegion::DmaFdc:
@@ -320,6 +336,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         setClock(clockBefore + static_cast<moira::i64>(cpuCycles));
         totalCycles_ += cpuCycles;
         mfp_.tick(cpuCycles);
+        if (isTt_) mfp2_.tick(cpuCycles);
         acia_.tick(cpuCycles);
         dmaFdc_.tick(cpuCycles);
         ide_.tick(cpuCycles);
@@ -614,6 +631,8 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
     case AddressRegion::Mfp:
         if (!aseBus_) pendingWait_ += 2;
         return mfp_.read(addr);
+    case AddressRegion::Mfp2:
+        return mfp2_.read(addr);
     case AddressRegion::Acia:
         return acia_.read(addr);
     case AddressRegion::Ide:
@@ -688,6 +707,9 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     case AddressRegion::Mfp:
         if (!aseBus_) pendingWait_ += 2;
         mfp_.write(addr, val);
+        return;
+    case AddressRegion::Mfp2:
+        mfp2_.write(addr, val);
         return;
     case AddressRegion::Acia:
         acia_.write(addr, val);

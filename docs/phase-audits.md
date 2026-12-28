@@ -723,3 +723,10 @@ Re-running `WST_CPU=68030mmu` with MagiC-IDE-FastRAM (2500 frames, TT-RAM 0 and 
 ## Audit: `machine.cpu: "68030mmu"`
 
 Profiles/CLI accept `68030mmu` (full Moira M68030 with PMMU); `68030` stays the EC030. Profile `MagiC-030MMU-IDE-FastRAM` added (32 MHz, 4 MB TT-RAM). MagiC boots with it and leaves the PMMU off (see the correction above).
+
+## Audit: TT030 groundwork (TOS 3.06)
+
+- `StMachine::isTt_` is set by `loadRom` for a 512 KB ROM whose header version is 3.xx. The TT I/O windows (SCU `$FF8E00-0F`, SCSI DMA/NCR `$FF8700-8F`, SCC `$FF8C00-8F`, NVRAM `$FF8960-63`, TT mode `$FF8262` and palette `$FF8400-5FF`) are plain storage (`GenericPorts`) until each gets a model; SCU GPR1 resets to 1 (Hatari `scu_vme.c`). A second `AtariMfp` (`mfp2_`, base `$FFFA81`) answers the timer-poll loop at `$E0163A`.
+- TOS 3.06 needs a full 68030 (`68030mmu`: it executes PMMU `f039` ops) and an FPU (`FRESTORE` at `$E00080`): `WST_FPU=1` in `wst_frame_dump` attaches a 68882 (`setCPModel`).
+- Result: the ROM gets past hardware probing and the TT-RAM test, timer C ticks, and the Atari logo is drawn; then it keeps spinning in BIOS console calls, and the display stays the ST low-res logo because the TT shifter (`$FF8262`, 256-colour palette, TT video modes) has no model. Next: TT shifter, SCU interrupt gating, NVRAM/RTC, then see where the BIOS loop waits.
+- ctest 16/16 passed. Hatari in `--machine tt` with this ROM showed only a black window in my 30 s test (not investigated).

@@ -119,6 +119,7 @@ private:
         Cartridge,
         OpenBus,
         Mfp,
+        Mfp2,
         Acia,
         DmaFdc,
         Ide,
@@ -154,9 +155,11 @@ private:
     std::vector<std::uint8_t> rom_;
     moira::u32 romBase_ = 0xFC0000;
     bool isSte_ = false;
+    bool isTt_ = false;   // Atari TT030 I/O map (TOS 3.xx ROM): SCU, SCSI, SCC, NVRAM, TT palette/mode, MFP2 as plain registers for now
     mutable std::uint8_t mmuLatch_ = 0;
     std::vector<std::uint8_t> ports_;
     mutable AtariMfp mfp_;
+    mutable AtariMfp mfp2_;   // TT second MFP ($FFFA81): serial/SCC baud timers
     bool mono_ = false;
     mutable AtariShifter shifter_;
     mutable AtariAcia acia_;

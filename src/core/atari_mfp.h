@@ -11,6 +11,7 @@ namespace wst {
 class AtariMfp {
 public:
     void reset();
+    void setBase(std::uint32_t b) { kBase = b; }   // register window start (TT second MFP at $FFFA81)
     void setMonochrome(bool m) { mono_ = m; }   // monitor-detect pin (GPIP7): low = monochrome monitor; survives reset()
     bool handles(std::uint32_t address) const;
     std::uint8_t read(std::uint32_t address) const;
@@ -38,7 +39,7 @@ private:
     bool mono_ = false;
     std::uint8_t gpipIn_ = 0xFE;
     std::uint8_t gpipOut_ = 0;
-    static constexpr std::uint32_t kBase = 0xFFFA01;
+    std::uint32_t kBase = 0xFFFA01;
 
     unsigned registerIndex(std::uint32_t address) const;
     void timerUnderflow(unsigned timer);
