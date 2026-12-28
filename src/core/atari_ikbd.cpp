@@ -92,8 +92,16 @@ void AtariIkbd::dispatch() {
         break;
     case 0x17: joyMode_ = 0x17; break;
     case 0x1A: joyEnabled_ = false; break;
+    case 0x1B: {                     // set clock: YY MM DD hh mm ss (BCD)
+        auto d = [&](std::size_t i) { return (cmd_[i] >> 4) * 10 + (cmd_[i] & 15); };
+        std::tm f{}; f.tm_year = 100 + d(1); f.tm_mon = d(2) - 1; f.tm_mday = d(3); f.tm_hour = d(4); f.tm_min = d(5); f.tm_sec = d(6); f.tm_isdst = -1;
+        const std::time_t t = std::mktime(&f);
+        if (t != std::time_t(-1)) { clockBase_ = t - static_cast<std::time_t>(clockFrames_ / 50); clockSet_ = true; }
+        break;
+    }
     case 0x1C: {                     // read clock: 0xFC + YY MM DD hh mm ss (BCD, host time)
-        std::time_t t = std::time(nullptr);
+        if (!clockSet_) { clockBase_ = std::time(nullptr); clockSet_ = true; if (const char* fc = std::getenv("WST_CLOCK")) { std::tm f{}; int Y, Mo, D, h, mi, s; if (std::sscanf(fc, "%d-%d-%d %d:%d:%d", &Y, &Mo, &D, &h, &mi, &s) == 6) { f.tm_year = Y - 1900; f.tm_mon = Mo - 1; f.tm_mday = D; f.tm_hour = h; f.tm_min = mi; f.tm_sec = s; f.tm_isdst = -1; clockBase_ = std::mktime(&f); } } }
+        std::time_t t = clockBase_ + static_cast<std::time_t>(clockFrames_ / 50);
         std::tm* tm = std::localtime(&t);
         auto bcd = [](int v) { return static_cast<std::uint8_t>(((v / 10) << 4) | (v % 10)); };
         push(0xFC);

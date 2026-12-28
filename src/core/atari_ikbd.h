@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <ctime>
 #include <deque>
 #include <vector>
 
@@ -12,6 +13,7 @@ namespace wst {
 class AtariIkbd {
 public:
     void reset();
+    void tickFrame() { ++clockFrames_; }    // the IKBD clock runs on emulated time (50 frames = 1 s), not on the host clock
     void receive(std::uint8_t byte);        // byte written by the ST to the keyboard ACIA
     bool hasOutput() const { return !out_.empty(); }
     std::uint8_t pop();
@@ -32,6 +34,7 @@ public:
     bool joystickEvents() const { return joyMode_ == 0x14; }
 
 private:
+    std::time_t clockBase_ = 0; bool clockSet_ = false; std::uint64_t clockFrames_ = 0;
     std::deque<std::uint8_t> out_;
     std::vector<std::uint8_t> cmd_;
     unsigned need_ = 0;
