@@ -942,3 +942,17 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
   ends in 1 s (expected 12.6). `WST_DMATRACE` shows each loop.
 - RC146818 alarm / periodic / update-ended interrupts (IRQ line on the second MFP GPIP6) are not implemented. Hatari notes that only
   Atari System V Unix uses the periodic timer; nothing in TOS, FreeMiNT or the usual software needs it.
+
+## DMA sound closed: rates, GPIP7, Timer A, address range
+
+- Real programs on the TT (TOS 3.06, 68030 @ 32 MHz, 1 KB-4 KB buffers, supervisor PRGs run from AUTO):
+  - GPIP 7 follows Hatari/ST-STE behaviour: colour monitor reads 0 while the DMA plays and 1 after ($7E / $FE); TT mono reads 1 while
+    playing and 0 after ($FE / $7E) (monitor-detect XOR "playing").
+  - MFP Timer A in event-count mode (TACR = 8, TADR = 255) counts one event per frame end (TADR 255 -> 254 after a play-once buffer).
+  - Repeat mode: 12 frame ends in 1 s for a 1000-byte mono buffer at 12584 Hz.
+- `testDmaRates` (phase_g_tests.cpp): in every mode (mono / stereo x 4 rates) and for the STE and TT030 clocks, a 1 KB loop raises the
+  expected number of frame-end events per second (bytes per second / 1024); a frame start at the top of the 22-bit DMA address
+  space with a small RAM plays silence and never reads outside the RAM.
+- The DMA address registers have 22 bits (frame start/end up to $3FFFFF), so TT-RAM ($01000000 and up) is not reachable, as on the
+  real hardware: players must keep their buffers in ST-RAM (FreeMiNT allocates them there for the DMA drivers).
+- Hardware not modelled: on the real TT the Timer A input of the frame end is delayed by ~32 cycles (Hatari ignores it too).

@@ -12,6 +12,32 @@ static void w24(wst::AtariSteAudio& a, std::uint32_t base, std::uint32_t v) {
     a.write(base, (v >> 16) & 0xFF); a.write(base + 2, (v >> 8) & 0xFF); a.write(base + 4, v & 0xFE);
 }
 
+// Frame-end rate of a 1 KB loop in every mode, STE and TT030 clocks: events/s = bytes/s / 1024 (mono: rate, stereo: 2 x rate).
+static int testDmaRates() {
+    std::vector<std::uint8_t> ram(0x10000, 0x20);
+    static const unsigned kSte[4] = {6258, 12517, 25033, 50066}, kTt[4] = {6292, 12584, 25168, 50337};
+    for (int tt = 0; tt < 2; ++tt)
+        for (unsigned mode = 0; mode < 8; ++mode) {
+            wst::AtariSteAudio a; a.reset(); a.setTt(tt != 0);
+            w24(a, 0xFF8903, 0x2000); w24(a, 0xFF890F, 0x2400);
+            a.write(0xFF8921, std::uint8_t(((mode & 4) ? 0x80 : 0) | (mode & 3)));
+            a.write(0xFF8901, 0x03);
+            unsigned events = 0;
+            for (int i = 0; i < 1000; ++i) events += a.tick(8021247 / 1000, ram.data(), ram.size());
+            const unsigned rate = (tt ? kTt : kSte)[mode & 3];
+            const double expect = double(rate) * ((mode & 4) ? 1 : 2) / 1024.0;
+            REQUIRE(events + 1 >= unsigned(expect) && events <= unsigned(expect) + 1);
+        }
+    // A frame start above ST-RAM (TT-RAM is not reachable by the 22-bit DMA address) plays silence, never reads outside the buffer.
+    wst::AtariSteAudio b; b.reset();
+    w24(b, 0xFF8903, 0x3FFC00); w24(b, 0xFF890F, 0x3FFFFE);   // top of the 4 MB address space, RAM only 64 KB here
+    b.write(0xFF8921, 0x81); b.write(0xFF8901, 0x01);
+    b.tick(200000, ram.data(), ram.size());
+    std::vector<std::int16_t> o(2 * 20000); const std::size_t n = b.drain(o.data(), 20000);
+    for (std::size_t i = 0; i < 2 * n; ++i) REQUIRE(o[i] == 0);
+    return 0;
+}
+
 static int testDmaSound() {
     std::vector<std::uint8_t> ram(0x10000, 0);
     for (unsigned i = 0; i < 0x1000; ++i) ram[0x2000 + i] = (i & 1) ? 0x40 : 0xC0;   // +64/-64 square
@@ -302,6 +328,7 @@ static int testWideLeftSte(const char* rom) {
 
 int main(int argc, char** argv) {
     if (int rc = testDmaSound()) return rc;
+    if (int rc = testDmaRates()) return rc;
     if (int rc = testBlitter()) return rc;
     if (int rc = testVideoCounterWrite()) return rc;
     if (int rc = testRasterPalette()) return rc;
