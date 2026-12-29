@@ -118,7 +118,9 @@ std::uint32_t NatFeats::ethCall(unsigned sub, std::uint32_t sp) {
 }
 
 void NatFeats::tick() {
-    if (!net_ || pending_) return;                                // one slot: the next frame waits for the acknowledge
+    if (!net_) return;
+    net_->poll();                                                 // service host sockets even when the guest is not reading
+    if (pending_) return;                                         // one slot: the next frame waits for the acknowledge
     std::vector<std::uint8_t> f;
     if (net_->receive(f) && !f.empty()) { packet_ = std::move(f); pending_ = 1; }
 }

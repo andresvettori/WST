@@ -208,6 +208,10 @@ int main(int argc, char** argv) {
         if (prof.networkMode && *prof.networkMode == "nfeth") {   // NatFeats Ethernet for the FreeMiNT nfeth.xif driver
             const std::string be = prof.networkBackend ? *prof.networkBackend : "loopback";
             if (be == "loopback") { machine.enableNatFeats(wst::makeLoopbackBackend()); std::fprintf(stderr, "Network: NatFeats ETHERNET, loopback test backend\n"); }
+            else if (be == "slirp") {
+                if (auto nb = wst::makeSlirpBackend()) { machine.enableNatFeats(std::move(nb)); std::fprintf(stderr, "Network: NatFeats ETHERNET, libslirp NAT (guest 10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3)\n"); }
+                else std::fprintf(stderr, "Network: libslirp is not available in this build, NatFeats stay off\n");
+            }
             else std::fprintf(stderr, "Network: backend '%s' is not available, NatFeats stay off\n", be.c_str());
         }
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);

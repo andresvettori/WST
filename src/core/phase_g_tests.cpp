@@ -1,8 +1,11 @@
+#include "natfeats.h"
 #include "st_machine.h"
 #include "atari_ste_audio.h"
 #include "atari_shifter.h"
 
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -399,7 +402,48 @@ static int testNatFeats() {
     return 0;
 }
 
+// libslirp backend (when built in): ARP for the gateway and an ICMP echo to it are answered by the stack itself.
+static int testSlirp() {
+    auto be = wst::makeSlirpBackend();
+    if (!be) { std::printf("slirp: not built in, skipped\n"); return 0; }
+    auto waitFrame = [&](std::vector<std::uint8_t>& f) {
+        for (int i = 0; i < 200; ++i) { be->poll(); if (be->receive(f)) return true; std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+        return false;
+    };
+    std::vector<std::uint8_t> arp(42, 0);
+    std::fill(arp.begin(), arp.begin() + 6, 0xFF);
+    const std::uint8_t me[6] = {0x00, 0x41, 0x45, 0x54, 0x48, 0x30};
+    std::copy(me, me + 6, arp.begin() + 6);
+    arp[12] = 0x08; arp[13] = 0x06; arp[15] = 1; arp[16] = 8; arp[18] = 6; arp[19] = 4; arp[21] = 1;
+    std::copy(me, me + 6, arp.begin() + 22);
+    arp[28] = 10; arp[30] = 2; arp[31] = 15; arp[38] = 10; arp[40] = 2; arp[41] = 2;
+    be->send(arp.data(), arp.size());
+    std::vector<std::uint8_t> f;
+    REQUIRE(waitFrame(f));
+    REQUIRE(f.size() >= 42 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 2 && f[28] == 10 && f[31] == 2);   // ARP reply from 10.0.2.2
+    std::uint8_t gw[6]; std::copy(f.begin() + 22, f.begin() + 28, gw);
+
+    std::vector<std::uint8_t> ping(14 + 20 + 8 + 4, 0);
+    std::copy(gw, gw + 6, ping.begin());
+    std::copy(me, me + 6, ping.begin() + 6);
+    ping[12] = 0x08; ping[14] = 0x45; ping[17] = 32; ping[22] = 64; ping[23] = 1;
+    ping[26] = 10; ping[28] = 2; ping[29] = 15; ping[30] = 10; ping[32] = 2; ping[33] = 2;
+    ping[34] = 8; ping[38] = 0x12; ping[39] = 0x34; ping[40] = ping[41] = ping[42] = ping[43] = 0xAB;
+    unsigned s = 0; for (std::size_t i = 34; i + 1 < ping.size(); i += 2) s += (ping[i] << 8) | ping[i + 1];
+    while (s >> 16) s = (s & 0xFFFF) + (s >> 16);
+    ping[36] = std::uint8_t(~s >> 8); ping[37] = std::uint8_t(~s);
+    // IPv4 header checksum
+    unsigned h = 0; for (int i = 14; i < 34; i += 2) h += (ping[i] << 8) | ping[i + 1];
+    while (h >> 16) h = (h & 0xFFFF) + (h >> 16);
+    ping[24] = std::uint8_t(~h >> 8); ping[25] = std::uint8_t(~h);
+    be->send(ping.data(), ping.size());
+    REQUIRE(waitFrame(f));
+    REQUIRE(f.size() >= 42 && f[12] == 0x08 && f[13] == 0 && f[23] == 1 && f[34] == 0 && f[30] == 10 && f[33] == 15);   // echo reply to 10.0.2.15
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;
     if (int rc = testDmaSound()) return rc;
     if (int rc = testDmaRates()) return rc;

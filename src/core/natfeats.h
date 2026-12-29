@@ -16,6 +16,8 @@ public:
     virtual void send(const std::uint8_t* frame, std::size_t len) = 0;
     // Returns true and fills `frame` when a received frame is waiting (non-blocking).
     virtual bool receive(std::vector<std::uint8_t>& frame) = 0;
+    // Called regularly so the backend can service its host sockets even while the guest is not reading.
+    virtual void poll() {}
     // Addresses reported to the guest driver (dotted quads) for the default configuration.
     virtual std::string hostIp() const { return "10.0.2.2"; }
     virtual std::string guestIp() const { return "10.0.2.15"; }
@@ -25,6 +27,9 @@ public:
 // Test backend: no network behind it. Answers ARP requests for 10.0.2.2 / 10.0.2.3 and ICMP echo requests to them,
 // so a guest driver can be exercised end to end without any host networking.
 std::unique_ptr<NetBackend> makeLoopbackBackend();
+
+// NAT to the host network through libslirp; returns nullptr when WST was built without libslirp or it fails to start.
+std::unique_ptr<NetBackend> makeSlirpBackend();
 
 // Guest memory access used by the NatFeats calls (supervisor view, no side effects expected).
 struct NfMemory {

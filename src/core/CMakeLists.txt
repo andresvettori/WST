@@ -5,6 +5,7 @@ add_library(wst_core STATIC
     atari_acia.cpp
     atari_scc.cpp
     natfeats.cpp
+    slirp_backend.cpp
     atari_ikbd.cpp
     atari_dma_fdc.cpp
     atari_ide.cpp
@@ -126,4 +127,16 @@ if(BUILD_TESTING)
     add_executable(wst_phase_r_tests phase_r_tests.cpp)
     target_link_libraries(wst_phase_r_tests PRIVATE wst_core)
     add_test(NAME wst_phase_r COMMAND wst_phase_r_tests "${CMAKE_SOURCE_DIR}/roms/emutos-256k-1.4/etos256uk.img")
+endif()
+
+# Optional NAT networking (libslirp, from vcpkg): enables network.backend "slirp".
+find_path(SLIRP_INCLUDE_DIR slirp/libslirp.h)
+find_library(SLIRP_LIBRARY NAMES slirp)
+if(SLIRP_INCLUDE_DIR AND SLIRP_LIBRARY AND WIN32)
+    message(STATUS "libslirp found: ${SLIRP_LIBRARY}")
+    target_include_directories(wst_core PRIVATE ${SLIRP_INCLUDE_DIR})
+    target_compile_definitions(wst_core PUBLIC WST_HAVE_SLIRP=1)
+    target_link_libraries(wst_core PUBLIC ${SLIRP_LIBRARY} ws2_32)
+else()
+    message(STATUS "libslirp not found: network.backend \"slirp\" unavailable")
 endif()

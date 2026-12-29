@@ -6,6 +6,7 @@
   "dependencies": [
     "sdl2",
     "nlohmann-json",
-    "cpp-httplib"
+    "cpp-httplib",
+    "libslirp"
   ]
 }

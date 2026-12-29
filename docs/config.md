@@ -112,7 +112,9 @@ FastRAM at `$01000000`, 0..1048576 KB. It needs `machine.cpu` 68020 or later: wi
 
 `network.mode`: `none` (default) or `nfeth`. `nfeth` turns on **NatFeats** (the illegal opcodes `$7300` / `$7301` that FreeMiNT and ARAnyM use to talk to the emulator) with an `ETHERNET` feature: the FreeMiNT `nfeth.xif` driver finds one interface, `eth0`, MAC `00:41:45:54:48:30`, interrupt level 3, API version 5. With the mode off, those opcodes stay illegal instructions as on a real machine.
 
-`network.backend`: what is behind the interface. `loopback` (the only one so far) is a test backend with no real network: it answers ARP requests and ICMP echo (ping) for `10.0.2.2` and `10.0.2.3`, so the guest side can be checked end to end. A real user-mode NAT (libslirp) is planned.
+`network.backend`: what is behind the interface. `loopback` is a test backend with no real network: it answers ARP requests and ICMP echo (ping) for `10.0.2.2` and `10.0.2.3`, so the guest side can be checked end to end.
+
+`slirp` is a real user-mode NAT built on libslirp (what QEMU uses): the guest is `10.0.2.15`, gateway `10.0.2.2`, DNS server `10.0.2.3` (libslirp forwards the queries to the host's resolver), outgoing TCP, UDP and ICMP echo go out through ordinary host sockets, no driver or administrator rights needed. The guest cannot reach services bound to the host's `127.0.0.1`. IPv4 only, no port forwarding yet. Needs a build with libslirp (it is in `vcpkg.json`); otherwise the worker reports that the backend is not available.
 
 Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
 - The stock `mint030.prg` is built **without** NatFeats, so `nfeth.xif` says "NatFeat not found". Use the `mint030h.prg` kernel (the Hades 030 build, which has them) under the name `mint030.prg`. It is built without the FAT driver of the normal kernel (`OLDTOSFS`: it uses the TOS file system through the HDD driver), so the VFAT / write-back cache options of `mint.cnf` have no effect.
