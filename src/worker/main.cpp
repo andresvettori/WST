@@ -110,6 +110,36 @@ void usage() {
         "  F11 fullscreen, F12 release/capture mouse. --frames N exits after N frames (testing).\n");
 }
 
+#ifdef _WIN32
+#include <windows.h>
+// Fatal-error log: an unhandled exception, std::terminate or a CRT abort writes one line to <config>\worker-crash.log
+// (module + offset of the faulting instruction) instead of the process vanishing without a trace.
+namespace {
+std::string g_crashLog;
+void crashNote(const char* what, unsigned long code, void* pc) {
+    HMODULE m = nullptr; char name[MAX_PATH] = "?";
+    if (pc) { GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(pc), &m); if (m) GetModuleFileNameA(m, name, sizeof name); }
+    std::fprintf(stderr, "FATAL %s code=%08lx at %s +%llx\n", what, code, name, static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(pc) - reinterpret_cast<ULONG_PTR>(m)));
+    if (FILE* f = std::fopen(g_crashLog.c_str(), "a")) {
+        std::fprintf(f, "FATAL %s code=%08lx at %s +%llx\n", what, code, name, static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(pc) - reinterpret_cast<ULONG_PTR>(m)));
+        std::fclose(f);
+    }
+}
+LONG WINAPI crashFilter(EXCEPTION_POINTERS* e) {
+    crashNote("unhandled exception", e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+void crashTerminate() { crashNote("std::terminate", 0, nullptr); std::abort(); }
+void installCrashLog(const std::filesystem::path& dir) {
+    g_crashLog = (dir / "worker-crash.log").string();
+    SetUnhandledExceptionFilter(crashFilter);
+    std::set_terminate(crashTerminate);
+}
+}
+#else
+namespace { void installCrashLog(const std::filesystem::path&) {} }
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -122,6 +152,7 @@ int main(int argc, char** argv) {
     std::string romPath, diskPath;
     wst::Profile cli;                      // command line = topmost layer
     std::filesystem::path cfgDir = wst::configDir();
+    installCrashLog(cfgDir);
     std::string extraProfile, profileName;   // --profile-name N: <config>/profiles/N/profile.json (relative paths resolve inside that folder)
     std::filesystem::path profileFolder;
     std::vector<wst::HardDisk> cliDisks; wst::DiskMode cliDiskMode = wst::DiskMode::Overlay;   // --acsiN / --ide0/1 images: overlay (writes kept aside) unless --hd-ro / --hd-direct

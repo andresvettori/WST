@@ -445,6 +445,10 @@ static int testSlirp() {
 
 #include <windows.h>
 static LONG WINAPI vehDump(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode == 0xE06D7363) {
+        void* st[16]; USHORT n = CaptureStackBackTrace(0, 16, st, nullptr);
+        for (USHORT i = 0; i < n; ++i) { HMODULE mm = nullptr; char nm[260] = "?"; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)st[i], &mm); if (mm) GetModuleFileNameA(mm, nm, sizeof nm); std::fprintf(stderr, "  cxx throw frame %u: %s +%llx\n", i, nm, (unsigned long long)((ULONG64)st[i] - (ULONG64)mm)); }
+    }
     if (e->ExceptionRecord->ExceptionCode < 0xC0000000) return EXCEPTION_CONTINUE_SEARCH;
     HMODULE m = nullptr; char name[260] = "?";
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)e->ContextRecord->Pc, &m);
@@ -496,6 +500,20 @@ static int testSlirpNet() {
     std::copy(q, q + sizeof q, u.begin() + 42);
     std::fprintf(stderr, "sending DNS query\n");
     be->send(u.data(), u.size()); pump(3000, "dns");
+    const std::uint8_t d8[4] = {8, 8, 8, 8};
+    std::vector<std::uint8_t> u2(14 + 20 + 8 + sizeof q, 0);
+    ip(u2, 17, d8); u2[34] = 0x40; u2[35] = 1; u2[36] = 0; u2[37] = 53; u2[39] = std::uint8_t(8 + sizeof q);
+    std::copy(q, q + sizeof q, u2.begin() + 42);
+    std::fprintf(stderr, "sending DNS query to 8.8.8.8\n");
+    be->send(u2.data(), u2.size()); pump(3000, "dns8");
+    const std::uint8_t gw4[4] = {10, 0, 2, 2};
+    std::vector<std::uint8_t> p2(14 + 20 + 8 + 4, 0);
+    ip(p2, 1, gw4); p2[34] = 8; p2[38] = 0x12; p2[39] = 0x34;
+    unsigned s2 = 0; for (std::size_t i = 34; i + 1 < p2.size(); i += 2) s2 += (p2[i] << 8) | p2[i + 1];
+    while (s2 >> 16) s2 = (s2 & 0xFFFF) + (s2 >> 16);
+    p2[36] = std::uint8_t(~s2 >> 8); p2[37] = std::uint8_t(~s2);
+    for (int k = 0; k < 5; ++k) { be->send(p2.data(), p2.size()); pump(1000, "gwping"); }
+    std::fprintf(stderr, "waiting for socket expiry\n"); pump(1000, "idle");
     std::fprintf(stderr, "done\n");
     return 0;
 }
