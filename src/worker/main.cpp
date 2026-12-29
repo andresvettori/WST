@@ -240,7 +240,8 @@ int main(int argc, char** argv) {
             const std::string be = prof.networkBackend ? *prof.networkBackend : "loopback";
             if (be == "loopback") { machine.enableNatFeats(wst::makeLoopbackBackend()); std::fprintf(stderr, "Network: NatFeats ETHERNET, loopback test backend\n"); }
             else if (be == "slirp") {
-                if (auto nb = wst::makeSlirpBackend()) { machine.enableNatFeats(std::move(nb)); std::fprintf(stderr, "Network: NatFeats ETHERNET, libslirp NAT (guest 10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3)\n"); }
+                const bool hostAccess = prof.networkHostAccess && *prof.networkHostAccess;
+                if (auto nb = wst::makeSlirpBackend(hostAccess)) { machine.enableNatFeats(std::move(nb)); std::fprintf(stderr, "Network: NatFeats ETHERNET, libslirp NAT (guest 10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3), host services %s\n", hostAccess ? "reachable at 10.0.2.2" : "blocked"); }
                 else std::fprintf(stderr, "Network: libslirp is not available in this build, NatFeats stay off\n");
             }
             else std::fprintf(stderr, "Network: backend '%s' is not available, NatFeats stay off\n", be.c_str());

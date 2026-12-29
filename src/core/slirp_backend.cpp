@@ -22,7 +22,7 @@ using Clock = std::chrono::steady_clock;
 
 class SlirpBackend : public NetBackend {
 public:
-    SlirpBackend() {
+    explicit SlirpBackend(bool hostAccess) {
         SlirpConfig cfg;
         std::memset(&cfg, 0, sizeof cfg);
         cfg.version = 6;
@@ -34,7 +34,7 @@ public:
         inet_pton(AF_INET, "10.0.2.3", &cfg.vnameserver);
         cfg.in6_enabled = false;
         cfg.vhostname = "atari";
-        cfg.disable_host_loopback = true;     // the guest cannot reach services bound to the host's 127.0.0.1
+        cfg.disable_host_loopback = !hostAccess;   // off by default: the guest cannot reach services bound to the host (10.0.2.2 = 127.0.0.1)
         SlirpCb& cb = cb_;      // libslirp keeps the pointer, so it must outlive the constructor
         std::memset(&cb, 0, sizeof cb);
         cb.send_packet = &SlirpBackend::sendPacket;
@@ -140,8 +140,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<NetBackend> makeSlirpBackend() {
-    auto b = std::make_unique<SlirpBackend>();
+std::unique_ptr<NetBackend> makeSlirpBackend(bool hostAccess) {
+    auto b = std::make_unique<SlirpBackend>(hostAccess);
     if (!b->ok()) return nullptr;
     return b;
 }
@@ -149,6 +149,6 @@ std::unique_ptr<NetBackend> makeSlirpBackend() {
 } // namespace wst
 #else
 namespace wst {
-std::unique_ptr<NetBackend> makeSlirpBackend() { return nullptr; }
+std::unique_ptr<NetBackend> makeSlirpBackend(bool) { return nullptr; }
 }
 #endif

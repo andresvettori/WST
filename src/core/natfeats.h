@@ -29,7 +29,7 @@ public:
 std::unique_ptr<NetBackend> makeLoopbackBackend();
 
 // NAT to the host network through libslirp; returns nullptr when WST was built without libslirp or it fails to start.
-std::unique_ptr<NetBackend> makeSlirpBackend();
+std::unique_ptr<NetBackend> makeSlirpBackend(bool hostAccess = false);
 
 // Guest memory access used by the NatFeats calls (supervisor view, no side effects expected).
 struct NfMemory {
