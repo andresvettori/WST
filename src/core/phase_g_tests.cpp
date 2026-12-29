@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <algorithm>
 #include <string>
@@ -442,7 +443,65 @@ static int testSlirp() {
     return 0;
 }
 
+#include <windows.h>
+static LONG WINAPI vehDump(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode < 0xC0000000) return EXCEPTION_CONTINUE_SEARCH;
+    HMODULE m = nullptr; char name[260] = "?";
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)e->ContextRecord->Pc, &m);
+    if (m) GetModuleFileNameA(m, name, sizeof name);
+    HMODULE ml = nullptr; char lname[260] = "?";
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)e->ContextRecord->Lr, &ml);
+    if (ml) GetModuleFileNameA(ml, lname, sizeof lname);
+    std::fprintf(stderr, "EXC %08lx pc=%s +%llx lr=%s +%llx\n", e->ExceptionRecord->ExceptionCode, name, (unsigned long long)(e->ContextRecord->Pc - (ULONG64)m), lname, (unsigned long long)(e->ContextRecord->Lr - (ULONG64)ml));
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+// Real-network check (WST_SLIRP_NET=1): ICMP echo to 8.8.8.8 and a DNS query through the NAT.
+static int testSlirpNet() {
+    if (!std::getenv("WST_SLIRP_NET")) return 0;
+    AddVectoredExceptionHandler(1, vehDump);
+    auto be = wst::makeSlirpBackend();
+    if (!be) return 0;
+    const std::uint8_t me[6] = {0x00, 0x41, 0x45, 0x54, 0x48, 0x30};
+    std::vector<std::uint8_t> f;
+    auto pump = [&](int ms, const char* what) {
+        for (int i = 0; i < ms / 5; ++i) { be->poll(); while (be->receive(f)) std::fprintf(stderr, "%s: rx %zu bytes proto %u\n", what, f.size(), f.size() > 23 ? f[23] : 0); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+    };
+    std::vector<std::uint8_t> arp(42, 0);
+    std::fill(arp.begin(), arp.begin() + 6, 0xFF); std::copy(me, me + 6, arp.begin() + 6);
+    arp[12] = 8; arp[13] = 6; arp[15] = 1; arp[16] = 8; arp[18] = 6; arp[19] = 4; arp[21] = 1; std::copy(me, me + 6, arp.begin() + 22);
+    arp[28] = 10; arp[30] = 2; arp[31] = 15; arp[38] = 10; arp[40] = 2; arp[41] = 2;
+    be->send(arp.data(), arp.size()); pump(50, "arp");
+    const std::uint8_t gw[6] = {0x52, 0x55, 0x0A, 0, 2, 2};
+    auto ip = [&](std::vector<std::uint8_t>& p, std::uint8_t proto, const std::uint8_t dst[4]) {
+        std::copy(gw, gw + 6, p.begin()); std::copy(me, me + 6, p.begin() + 6);
+        p[12] = 8; p[14] = 0x45; p[16] = std::uint8_t((p.size() - 14) >> 8); p[17] = std::uint8_t(p.size() - 14); p[22] = 64; p[23] = proto;
+        p[26] = 10; p[28] = 2; p[29] = 15; std::copy(dst, dst + 4, p.begin() + 30);
+        unsigned h = 0; for (int i = 14; i < 34; i += 2) h += (p[i] << 8) | p[i + 1];
+        while (h >> 16) h = (h & 0xFFFF) + (h >> 16);
+        p[24] = std::uint8_t(~h >> 8); p[25] = std::uint8_t(~h);
+    };
+    const std::uint8_t g8[4] = {8, 8, 8, 8};
+    std::vector<std::uint8_t> ping(14 + 20 + 8 + 4, 0);
+    ip(ping, 1, g8); ping[34] = 8; ping[38] = 0x12; ping[39] = 0x34;
+    unsigned s = 0; for (std::size_t i = 34; i + 1 < ping.size(); i += 2) s += (ping[i] << 8) | ping[i + 1];
+    while (s >> 16) s = (s & 0xFFFF) + (s >> 16);
+    ping[36] = std::uint8_t(~s >> 8); ping[37] = std::uint8_t(~s);
+    std::fprintf(stderr, "sending ping to 8.8.8.8\n");
+    be->send(ping.data(), ping.size()); pump(1500, "ping");
+    // DNS query for example.com (A) to 10.0.2.3
+    const std::uint8_t dns[4] = {10, 0, 2, 3};
+    const std::uint8_t q[] = {0x12,0x34,1,0,0,1,0,0,0,0,0,0, 7,'e','x','a','m','p','l','e',3,'c','o','m',0, 0,1,0,1};
+    std::vector<std::uint8_t> u(14 + 20 + 8 + sizeof q, 0);
+    ip(u, 17, dns); u[34] = 0x40; u[35] = 0; u[36] = 0; u[37] = 53; u[38] = 0; u[39] = std::uint8_t(8 + sizeof q);
+    std::copy(q, q + sizeof q, u.begin() + 42);
+    std::fprintf(stderr, "sending DNS query\n");
+    be->send(u.data(), u.size()); pump(3000, "dns");
+    std::fprintf(stderr, "done\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;
     if (int rc = testDmaSound()) return rc;

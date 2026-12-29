@@ -25,7 +25,7 @@ public:
     SlirpBackend() {
         SlirpConfig cfg;
         std::memset(&cfg, 0, sizeof cfg);
-        cfg.version = 4;
+        cfg.version = 6;
         cfg.in_enabled = true;
         inet_pton(AF_INET, "10.0.2.0", &cfg.vnetwork);
         inet_pton(AF_INET, "255.255.255.0", &cfg.vnetmask);
@@ -44,6 +44,8 @@ public:
         cb.timer_free = &SlirpBackend::timerFree;
         cb.timer_mod = &SlirpBackend::timerMod;
         cb.notify = &SlirpBackend::notify;
+        cb.register_poll_fd = &SlirpBackend::regFd;          // deprecated pair, never left null
+        cb.unregister_poll_fd = &SlirpBackend::regFd;
         cb.register_poll_socket = &SlirpBackend::regSocket;
         cb.unregister_poll_socket = &SlirpBackend::regSocket;
         slirp_ = slirp_new(&cfg, &cb, this);
@@ -97,6 +99,7 @@ private:
     static void timerMod(void* t, std::int64_t expireMs, void*) { static_cast<Timer*>(t)->expireMs = expireMs; }
     static void notify(void*) {}
     static void regSocket(slirp_os_socket, void*) {}
+    static void regFd(int, void*) {}
 
     static int addPoll(slirp_os_socket fd, int events, void* o) {
         WSAPOLLFD p{};
