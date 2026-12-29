@@ -867,3 +867,12 @@ Also: `WST_DASM` values starting with `1` mean "the current PC" — prefix a zer
 - FreeMiNT card.img on the TT: with fVDI (02FVDI.PR, Falcon-oriented Videlity driver) renamed away, XaAES comes up in TT medium;
   TT high with the mono monitor was reported unusable (not investigated). Resolution changes from TeraDesk restart AES and the mouse
   stops (open).
+
+## FreeMiNT card.img: video mode is xaaes.cnf `screendev` (TT High verified)
+
+The distro's XaAES config (C:\MINT\1-19-CUR\XAAES\XAAES.CNF) ships `screendev = 5` / `modecode = 27`: the Falcon VsetMode path, which a TT
+does not have — XaAES then draws a low-resolution layout in the top-left corner (also with fVDI, the Falcon-oriented Videlity driver in
+AUTO, still loading). Working TT settings: remove fVDI (`AUTO\02FVDI.PR` -> `.OFF`) and set `screendev` = 6 (TT medium 640x480x16),
+8 (TT high 1280x960 mono, needs `video.monitor: "mono"`) or 9 (TT low 320x480x256). Verified headless: TT High with `screendev = 8`
+fills the 1280x960 screen. The same-length text patch of an image file into a *new* overlay is scripted outside the repo (read-only image).
+An earlier mouse freeze after changing resolution from TeraDesk did not recur; MiNT sent only 6 IKBD commands around the AES restart.
