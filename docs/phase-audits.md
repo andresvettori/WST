@@ -929,3 +929,16 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
   as a real TT does, so this is a limit of the program. Faking the bit is not advised: the plugin would drive the Falcon codec registers
   that the TT (and `AtariSteAudio`, 8-bit only) does not have.
 - The test disk `mxplay.img` was removed from the `TT-FreeMiNT-Direct` profile (it was ACSI unit 2, overlay mode).
+
+## TT SCU: mask access resets the pending requests; DMA sound repeat mode checked on the TT
+
+- Hatari scu_vme.c: reading or writing the system interrupt mask ($FF8E01) resets all pending system interrupt requests, and the state
+  register $FF8E03 returns the pending bits *before* the mask. `StMachine` now clears `vblPending_` / `hblPending_` on any access to
+  $FF8E01 (TT only) and returns the raw pending bits from $FF8E03. Not modelled: the latched IRQ1 software request is still derived from
+  the interrupter register ($FF8E05), which Hatari clears with the state.
+- Verification: TOS 3.06 desktop identical before/after (same `_hz_200` and VBL counts); FreeMiNT from `card-direct.img` (read-only) boots
+  the same way with and without the change (9190 reads, XaAES up). ctest 16/16.
+- DMA sound repeat mode on the TT with a real program (supervisor PRG, 1000-byte mono buffer at 12584 Hz, control = 3 for 1 s): 12 frame
+  ends in 1 s (expected 12.6). `WST_DMATRACE` shows each loop.
+- RC146818 alarm / periodic / update-ended interrupts (IRQ line on the second MFP GPIP6) are not implemented. Hatari notes that only
+  Atari System V Unix uses the periodic timer; nothing in TOS, FreeMiNT or the usual software needs it.

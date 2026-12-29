@@ -701,8 +701,13 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         if (isTt_ && (addr == 0xFF8E03 || addr == 0xFF8E0F)) {   // SCU interrupt state (read only)
             const bool mfpP = mfp_.interruptPending() || mfp2_.interruptPending();
             if (addr == 0xFF8E0F) return std::uint8_t(((mfpP ? 0x40 : 0) & ports_[0xFF8E0D - kPortsBase]));
-            const std::uint8_t sm = ports_[0xFF8E01 - kPortsBase];
-            return std::uint8_t(((vblPending_ ? 0x10 : 0) | (hblPending_ ? 0x04 : 0) | ((ports_[0xFF8E05 - kPortsBase] & 1) ? 2 : 0)) & sm);
+            // Raw pending bits, before the mask (Hatari scu_vme.c: "pending bits before they are masked").
+            return std::uint8_t((vblPending_ ? 0x10 : 0) | (hblPending_ ? 0x04 : 0) | ((ports_[0xFF8E05 - kPortsBase] & 1) ? 2 : 0));
+        }
+        if (isTt_ && addr == 0xFF8E01) {   // reading the system mask resets all pending SCU requests (Hatari scu_vme.c)
+            const bool had = vblPending_ || hblPending_;
+            vblPending_ = hblPending_ = false;
+            if (had) const_cast<StMachine*>(this)->updateIpl();
         }
         return ports_[addr - kPortsBase];
     case AddressRegion::Cartridge: {
@@ -831,6 +836,7 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
         logMmioWrite(addr, val);
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt && ((addr >= 0xFF8260 && addr <= 0xFF8265) || (addr >= 0xFF8E00 && addr < 0xFF8E10))) std::printf("TTW %06X=%02X pc=%06X vbl=%llu\n", (unsigned)addr, (unsigned)val, (unsigned)getPC(), (unsigned long long)vblCount_); }
         const_cast<std::vector<std::uint8_t>&>(ports_)[addr - kPortsBase] = val;
+        if (isTt_ && addr == 0xFF8E01) vblPending_ = hblPending_ = false;   // writing the system mask also resets the pending requests
         if (isTt_ && addr >= 0xFF8E00 && addr <= 0xFF8E0F) const_cast<StMachine*>(this)->updateIpl();   // SCU mask / interrupter writes change the IPL
         return;
     case AddressRegion::VectorMirror:
