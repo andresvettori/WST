@@ -592,6 +592,19 @@ int main(int argc, char** argv) {
                     if (audio && queued < wst::AtariYm2149::kSampleRate / 5) SDL_QueueAudio(audio, audioBuf.data(), static_cast<Uint32>(n * 4));
                 }
             }
+            {   // WST_PERF=1: once a second, emulated frames per host second and the audio queue (underruns = chopped sound)
+                static const bool perf = std::getenv("WST_PERF") != nullptr;
+                static Uint64 t0 = SDL_GetTicks64(); static std::uint64_t v0 = machine.vblCount(); static std::size_t minQ = ~std::size_t(0), maxQ = 0; static unsigned dry = 0;
+                if (perf) {
+                    const std::size_t q = audio ? SDL_GetQueuedAudioSize(audio) / 4 : 0;
+                    minQ = std::min(minQ, q); maxQ = std::max(maxQ, q); if (audio && q == 0) ++dry;
+                    const Uint64 tn = SDL_GetTicks64();
+                    if (tn - t0 >= 1000) {
+                        std::fprintf(stderr, "PERF %.1f emu frames/s (50 = real time)  audio queue min=%zu max=%zu frames  empty-queue loops=%u\n", double(machine.vblCount() - v0) * 1000.0 / double(tn - t0), minQ, maxQ, dry);
+                        t0 = tn; v0 = machine.vblCount(); minQ = ~std::size_t(0); maxQ = 0; dry = 0;
+                    }
+                }
+            }
             const auto& fb = machine.framebuffer();
             if (fb.frameNumber != lastFrame) {
                 lastFrame = fb.frameNumber;

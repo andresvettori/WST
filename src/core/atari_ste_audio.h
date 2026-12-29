@@ -11,6 +11,7 @@ namespace wst {
 class AtariSteAudio {
 public:
     static constexpr unsigned kOutputRate = 48000;
+    void setTt(bool t) { tt_ = t; }
 
     void reset();
     bool handles(std::uint32_t address) const;
@@ -38,6 +39,7 @@ private:
     static constexpr unsigned kMwCycles = 128;
     unsigned masterVol_ = 40, leftVol_ = 20, rightVol_ = 20;
     float gainL_ = 1.0f, gainR_ = 1.0f;
+    bool tt_ = false;                       // TT030: 32 MHz-derived DMA sample rates (Hatari dmaSnd.c)
     void updateGains();
     std::uint64_t phase_ = 0;            // output-rate accumulator in CPU-cycle units
     std::uint64_t srPhase_ = 0;

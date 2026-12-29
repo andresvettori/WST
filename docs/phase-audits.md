@@ -884,3 +884,12 @@ machine. Before this it was only reviewed by reading code. A 100-byte supervisor
 12517 Hz, control = play once, wait for the play bit to clear, Pterm) was run from the AUTO folder on TOS 3.06 / 68030 / 68882 / TT-RAM:
 the DMA played (`dmaplay_frames=10` for 4000 bytes, ~8 frames expected) and the program returned to the desktop. Not tested: repeat mode,
 mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers in TT-RAM (real hardware reaches ST-RAM only).
+
+## TT DMA sound rates, WST_PERF, music disk
+
+- The TT030 DMA sound runs from the 32 MHz clock: Hatari dmaSnd.c uses 6292 / 12584 / 25168 / 50337 Hz (STE 6258 / 12517 / 25033 / 50066).
+  `AtariSteAudio::setTt()` selects them; the STE table now also uses the exact 12517 / 25033 / 50066 instead of 6258 << n.
+- Worker diagnostic `WST_PERF=1`: once a second prints the emulated frames per host second (50 = real time) and the audio queue
+  min/max and empty-queue loops, to tell a chopped sound caused by emulation slower than real time from a DMA problem.
+- Test media (outside the repo): `audio.st` (5 synthesized WAVs) as floppy A and `music.img` (24 MB AHDI, 3 MP3 copies) as ACSI 1 in the
+  `TT-FreeMiNT-Direct` profile. The first FAmp/WAV tries sounded very chopped (cause not yet measured).

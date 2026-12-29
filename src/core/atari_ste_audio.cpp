@@ -116,7 +116,8 @@ bool AtariSteAudio::tick(std::uint64_t cycles, const std::uint8_t* ram, std::siz
         if (cycles >= mwShift_) { mwShift_ = 0; applyMicrowire(); }
         else mwShift_ -= static_cast<unsigned>(cycles);
     }
-    const unsigned rate = 6258u << (mode_ & 3);       // 6258, 12516, 25032, 50064 (approx. of 6258*2^n)
+    static const unsigned kSte[4] = {6258, 12517, 25033, 50066}, kTt[4] = {6292, 12584, 25168, 50337};   // STE vs TT030 DMA sample rates
+    const unsigned rate = (tt_ ? kTt : kSte)[mode_ & 3];
     std::uint64_t remaining = cycles;
     while (remaining) {
         const std::uint64_t step = remaining;         // process in one chunk; loops below handle events

@@ -365,6 +365,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         ide_.tick(cpuCycles);
         ym2149_.tick(cpuCycles);
         mfp_.setGPIPLine(5, !(dmaFdc_.irq() || ide_.irq()));   // FDC/HDC INTRQ is active-low on GPIP5
+        steAudio_.setTt(isTt_);
         const bool frameEnded = steAudio_.tick(cpuCycles, ram_.data(), ram_.size());
         if (frameEnded && isSte_) mfp_.timerEvent(0);   // DMA frame end -> Timer A input
         if (isSte_) {
