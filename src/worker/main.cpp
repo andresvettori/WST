@@ -46,7 +46,8 @@ std::uint8_t toStScancode(SDL_Scancode sc) {
     case SDL_SCANCODE_J: return 0x24; case SDL_SCANCODE_K: return 0x25; case SDL_SCANCODE_L: return 0x26;
     case SDL_SCANCODE_SEMICOLON: return 0x27; case SDL_SCANCODE_APOSTROPHE: return 0x28;
     case SDL_SCANCODE_GRAVE: return 0x29; case SDL_SCANCODE_LSHIFT: return 0x2A;
-    case SDL_SCANCODE_BACKSLASH: return 0x2B;
+    case SDL_SCANCODE_BACKSLASH: return 0x60;   // US/ANSI backslash key above Enter -> the ST backslash key (the \ / | of the UK map); the ISO # key (NONUSHASH) is the ST $2B
+    case SDL_SCANCODE_NONUSHASH: return 0x2B;
     case SDL_SCANCODE_Z: return 0x2C; case SDL_SCANCODE_X: return 0x2D; case SDL_SCANCODE_C: return 0x2E;
     case SDL_SCANCODE_V: return 0x2F; case SDL_SCANCODE_B: return 0x30; case SDL_SCANCODE_N: return 0x31;
     case SDL_SCANCODE_M: return 0x32; case SDL_SCANCODE_COMMA: return 0x33; case SDL_SCANCODE_PERIOD: return 0x34;

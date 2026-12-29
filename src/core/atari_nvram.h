@@ -56,7 +56,7 @@ private:
         case 6: return static_cast<std::uint8_t>(tmv.tm_wday + 1);
         case 7: return static_cast<std::uint8_t>(tmv.tm_mday);
         case 8: return static_cast<std::uint8_t>(tmv.tm_mon + 1);
-        default: return static_cast<std::uint8_t>(tmv.tm_year % 100);
+        default: return static_cast<std::uint8_t>(tmv.tm_year - 68);   // the TT clock counts years from 1968 (Hatari nvram.c: host year - 68)
         }
     }
     void setChecksum() {

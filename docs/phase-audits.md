@@ -855,3 +855,15 @@ software INTACK via RR2. Level 5, gated by VME mask $FF8E0D bit 5 (`updateIpl`),
 esp32ste also models the SCC DMA controller ($FF8C00-1F, GPIP 2) — not done here. No host serial backend yet (the
 characters sent on a channel go to `onTransmit`, unconnected).
 Also: `WST_DASM` values starting with `1` mean "the current PC" — prefix a zero for addresses like $185A.
+
+## TT: RTC year base, US backslash, IKBD trace state
+
+- TT NVRAM/RTC year register counts from 1968 (Hatari falcon/nvram.c: host year - 68); we returned year % 100, so a 2026 host
+  showed 1994 on the TT desktop. Now `tm_year - 68`.
+- Host keyboard: the ANSI/US backslash key above Enter (SDL_SCANCODE_BACKSLASH) now sends the ST key $60 (`\` / `|` in the UK map);
+  the ISO `#` key (NONUSHASH) sends $2B. Before, the US backslash gave `#`.
+- `WST_IKBD_TRACE` also prints the mouse mode / paused / joystick state after each command (to chase the mouse that stays still after
+  FreeMiNT restarts AES when the video resolution is changed from TeraDesk; not diagnosed yet).
+- FreeMiNT card.img on the TT: with fVDI (02FVDI.PR, Falcon-oriented Videlity driver) renamed away, XaAES comes up in TT medium;
+  TT high with the mono monitor was reported unusable (not investigated). Resolution changes from TeraDesk restart AES and the mouse
+  stops (open).

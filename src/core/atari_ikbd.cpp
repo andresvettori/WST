@@ -64,6 +64,7 @@ void AtariIkbd::receive(std::uint8_t b) {
     }
     if (cmd_.size() > need_) {
         dispatch();
+        { static const bool tr = std::getenv("WST_IKBD_TRACE") != nullptr; if (tr) std::fprintf(stderr, "  -> mouseMode=%d paused=%d joyEnabled=%d yInv=%d outQ=%zu\n", int(mouseMode_), int(paused_), int(joyEnabled_), int(yInverted_), out_.size()); }
         cmd_.clear();
     }
 }
