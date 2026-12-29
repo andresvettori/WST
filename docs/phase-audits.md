@@ -916,3 +916,16 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
   else 20 ms). `WST_PERF` shows ~71.4 emu frames/s on TT high (real time = the machine's own rate), queue 90-125 ms, 0 empty loops.
   The user confirmed all WAVs now play perfectly. This also makes the guest (e.g. MP3 decoding) run at its real speed.
 - ctest: 16/16 passed.
+
+## MP3 on the TT030 and mxPlay 2.1.2 (not usable: no 16-bit codec)
+
+- Guest speed measured with a register-loop benchmark PRG (2,000,000 x `subq.l #1,d4` + `bne`, caches on, 68030 @ 32 MHz): 150 ticks of
+  `_hz_200` = 0.75 s emulated, ~12 cycles per iteration, ~5 MIPS. The host keeps real time (`WST_PERF`: 71 frames/s in TT high, audio queue
+  never empty), so a slow MP3 start / loops / noises are the software decoder not keeping up on a TT030 without DSP, not the emulator
+  starving. ANIPLAYER with a reduced configuration plays acceptably but uses all the CPU; the user decided to leave it as is.
+- mxPlay 2.1.2 (README says "TT030/Falcon030") refuses to load its `mpg` plugin on the TT: "Plugin requires DMA sound system!". Source
+  (github.com/mikrosk/mxplay, `system.c`, read through a page summariser, constants not seen): `g_hasDma` is set only when the `_SND` cookie has the
+  16-bit codec bit (Falcon); the STE/TT 8-bit DMA bit does not count. TOS 3.06 on the emulated TT publishes `_SND` = 3 (YM + 8-bit DMA),
+  as a real TT does, so this is a limit of the program. Faking the bit is not advised: the plugin would drive the Falcon codec registers
+  that the TT (and `AtariSteAudio`, 8-bit only) does not have.
+- The test disk `mxplay.img` was removed from the `TT-FreeMiNT-Direct` profile (it was ACSI unit 2, overlay mode).
