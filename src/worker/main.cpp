@@ -577,9 +577,13 @@ int main(int argc, char** argv) {
             const double now = static_cast<double>(SDL_GetTicks64());
             if (paused) nextFrameAt = now;
             else if (turbo || now >= nextFrameAt) {
-                nextFrameAt = std::max(nextFrameAt + frameMs, now - 4 * frameMs);
-                const std::uint64_t vbl = machine.vblCount();
+                const std::uint64_t vbl = machine.vblCount(), cyc0 = machine.totalCycles();
                 while (machine.vblCount() == vbl) machine.executeInstructions(500);
+                // Pace by the emulated duration of this frame (50 Hz PAL, 60 Hz TT / NTSC, 71 Hz mono): a fixed 50 Hz made 60 Hz frames run 17 % slow,
+                // so the DMA made fewer samples than the device ate (the queue ran dry: "beep beep") and the guest ran slow.
+                double fms = double(machine.totalCycles() - cyc0) * 1000.0 / 8021247.0;
+                if (fms < 5.0 || fms > 40.0) fms = frameMs;
+                nextFrameAt = std::max(nextFrameAt + fms, now - 4 * fms);
                 if (diskPending && machine.vblCount() >= 500) { diskPending = false; loadA(); }   // desktop is up: insert the image
             }
             {

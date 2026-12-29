@@ -125,6 +125,16 @@ bool AtariSteAudio::tick(std::uint64_t cycles, const std::uint8_t* ram, std::siz
     }
     static const unsigned kSte[4] = {6258, 12517, 25033, 50066}, kTt[4] = {6292, 12584, 25168, 50337};   // STE vs TT030 DMA sample rates
     const unsigned rate = (tt_ ? kTt : kSte)[mode_ & 3];
+    static const bool dmaTrace = std::getenv("WST_DMATRACE") != nullptr;
+    if (dmaTrace) {                // buffer content when a frame starts: peak per 1 KB block
+        static bool prev = false;
+        if ((control_ & 1) && !prev) {
+            std::fprintf(stderr, "DMA buffer %06X..%06X peaks/1KB:", counter_, latchedEnd_);
+            for (std::uint32_t b = counter_; b < latchedEnd_ && b < ramSize; b += 1024) { int mx = 0; for (std::uint32_t i = b; i < b + 1024 && i < latchedEnd_ && i < ramSize; ++i) { int v = std::abs(static_cast<std::int8_t>(ram[i])); if (v > mx) mx = v; } std::fprintf(stderr, " %d", mx); }
+            std::fprintf(stderr, "\n");
+        }
+        prev = (control_ & 1) != 0;
+    }
     std::uint64_t remaining = cycles;
     while (remaining) {
         const std::uint64_t step = remaining;         // process in one chunk; loops below handle events

@@ -904,3 +904,15 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - `wst_frame_dump` `WST_WAV=<file>` dumps the mixed 48 kHz stereo s16 output (raw, no header). A 440 Hz mono 12.5 kHz tone played by a
   small PRG on the TT gives a steady envelope (RMS 4450-4535 per 10 ms, peak 6336 = 100*128*0.5): the DMA / resampling path is not the
   source of the "volume rises and falls" the user hears with ANIPLAYER; other modes and the host audio path are still to be checked.
+
+## Worker pacing by emulated frame time (fixes "beep beep" audio)
+
+- Root cause of the pulsing WAV sound on the TT: the worker paced every emulated frame at a fixed 50 Hz, but the TT colour monitor runs
+  ~59.9 Hz and TT high 70.7 Hz (NTSC ST modes 60 Hz too). A 60 Hz frame took 20 ms of wall time, so the guest ran at 83 % of real time
+  (71 % in TT high) and the DMA made fewer samples than the 48 kHz device consumed; the queue ran dry periodically and the 80 ms silence
+  cushion was heard as gaps ("BEEP BEEP" instead of a steady tone). A 2 s tone took >3 s. The DMA buffer in RAM was intact (`WST_DMATRACE`
+  now also prints the peak per KB of the buffer when a frame starts: constant 100 for the 440 Hz tone).
+- The worker now advances the frame clock by the emulated duration of each frame (`totalCycles()` delta / 8021247 Hz, clamped to 5-40 ms,
+  else 20 ms). `WST_PERF` shows ~71.4 emu frames/s on TT high (real time = the machine's own rate), queue 90-125 ms, 0 empty loops.
+  The user confirmed all WAVs now play perfectly. This also makes the guest (e.g. MP3 decoding) run at its real speed.
+- ctest: 16/16 passed.
