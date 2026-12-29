@@ -246,6 +246,7 @@ void StMachine::updateIpl() {
     if ((mfp_.interruptPending() || (isTt_ && mfp2_.interruptPending())) && (vmeMask & 0x40)) setIPL(6);   // the TT-MFP shares level 6 (esp32ste st.c)
     else if (isTt_ && scc_.irq() && (vmeMask & 0x20)) setIPL(5);   // SCC: level 5, vectored, gated by the VME mask (Hatari scu_vme.c)
     else if (vblPending_ && (sysMask & 0x10)) setIPL(4);
+    else if (nf_ && nf_->irqPending()) setIPL(NatFeats::kIntLevel);   // NatFeats Ethernet: level 3, autovector, level sensitive until acknowledged
     else if (hblPending_ && (sysMask & 0x04)) setIPL(2);
     else if (soft) setIPL(1);
     else setIPL(0);
@@ -318,10 +319,30 @@ struct PairTable {
 const PairTable kPair;
 }  // namespace
 
+void StMachine::enableNatFeats(std::unique_ptr<NetBackend> net) {
+    NfMemory mem;
+    mem.rd8 = [this](std::uint32_t a) { return static_cast<std::uint8_t>(read8(a)); };
+    mem.wr8 = [this](std::uint32_t a, std::uint8_t v) { write8(a, v); };
+    nf_ = std::make_unique<NatFeats>(std::move(mem));
+    if (net) nf_->setNetwork(std::move(net));
+}
+
+// Runs a NatFeats call on the host and steps over the opcode: the guest stub is `dc.w $730x ; rts`.
+bool StMachine::handleNatFeat(unsigned op) {
+    const std::uint32_t sp = getSP();
+    static const bool trace = std::getenv("WST_NFTRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "NF op %04X pc=%08X sp=%08X sr=%04X ret=%08X\n", op, (unsigned)getPC(), (unsigned)sp, (unsigned)getSR(), (unsigned)read32(sp));
+    setD(0, op == 0x7300 ? nf_->nfId(sp) : nf_->nfCall(sp));
+    reg.pc += 2; queue.ird = queue.irc; queue.irc = read16(reg.pc);    // same effect as Moira's prefetch(): the rts is next
+    updateIpl();                                                        // an acknowledge may have released the interrupt
+    return true;
+}
+
 std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
     std::uint64_t executed = 0;
     for (; executed < count; ++executed) {
         if (pcHook_ && ((getPC() & 0xFFFFFF) - hookLo_) < hookLen_ && pcHook_(*this)) continue;   // host-handled instruction
+        if (nf_ && (getIRD() == 0x7300 || getIRD() == 0x7301) && handleNatFeat(getIRD())) continue;   // NatFeats (illegal on a real machine)
         const auto clockBefore = getClock();
         pendingWait_ = 0; instrStart_ = clockBefore;
         const Fam curFam = opFamily(getIRD());
@@ -359,6 +380,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         setClock(clockBefore + static_cast<moira::i64>(cpuCycles));
         totalCycles_ += cpuCycles;
         mfp_.tick(cpuCycles);
+        if (nf_ && totalCycles_ - nfPoll_ >= 20000) { nfPoll_ = totalCycles_; nf_->tick(); updateIpl(); }   // incoming network frames
         if (isTt_) { mfp2_.tick(cpuCycles); scc_.tick(cpuCycles); }
         acia_.tick(cpuCycles);
         dmaFdc_.tick(cpuCycles);

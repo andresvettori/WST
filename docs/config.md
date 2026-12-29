@@ -107,3 +107,15 @@ FastRAM at `$01000000`, 0..1048576 KB. It needs `machine.cpu` 68020 or later: wi
 `machine.cpuCaches` (bool, default true): emulate the 68020/68030 instruction and data caches. Set it to `false` for ST software that is not cache-aware: on the TT (TOS 3.06 + 68030 at 24/32 MHz) the PPERA/MagiC hard-disk loader of `mag62wd.img` ran stale cached code after clearing its BSS and crashed with illegal-instruction bombs; with the caches off it boots (timing differs only in cache hit discounts).
 
 `input.doubleClickAssist` (bool, default true): TOS accepts a double click only within about 200 ms press to press (the AES default speed; measured: a release-to-press gap of 6 frames at 50 Hz works, 7 fails, on TOS 2.06 and 3.06), tighter than most hosts' double-click time. When SDL reports a double click and the first press is older than 150 ms, the worker injects a fast press+release before the real press, so TOS sees press, release, press (the first, slow click has already selected the icon).
+
+## Network (`network.mode`, `network.backend`)
+
+`network.mode`: `none` (default) or `nfeth`. `nfeth` turns on **NatFeats** (the illegal opcodes `$7300` / `$7301` that FreeMiNT and ARAnyM use to talk to the emulator) with an `ETHERNET` feature: the FreeMiNT `nfeth.xif` driver finds one interface, `eth0`, MAC `00:41:45:54:48:30`, interrupt level 3, API version 5. With the mode off, those opcodes stay illegal instructions as on a real machine.
+
+`network.backend`: what is behind the interface. `loopback` (the only one so far) is a test backend with no real network: it answers ARP requests and ICMP echo (ping) for `10.0.2.2` and `10.0.2.3`, so the guest side can be checked end to end. A real user-mode NAT (libslirp) is planned.
+
+Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
+- The stock `mint030.prg` is built **without** NatFeats, so `nfeth.xif` says "NatFeat not found". Use the `mint030h.prg` kernel (the Hades 030 build, which has them) under the name `mint030.prg`. It is built without the FAT driver of the normal kernel (`OLDTOSFS`: it uses the TOS file system through the HDD driver), so the VFAT / write-back cache options of `mint.cnf` have no effect.
+- Copy `nfeth.xif` from `mint\1-19-cur\aranym\` to `mint\1-19-cur\` (the TCP/IP stack loads the `.xif` files of that folder at start; the `aranym` subfolder is only used when the emulator calls itself "ARAnyM").
+- In `mint.cnf` bring the interface up: `exec u:/sbin/ifconfig eth0 addr 10.0.2.15 netmask 255.255.255.0 up` and `exec u:/sbin/route add default eth0 gw 10.0.2.2`.
+- Diagnostics: `WST_NFTRACE=1` prints every NatFeats call and every transmitted frame; `WST_NFNAME=<text>` changes the name `NF_NAME` returns; `wst_frame_dump` enables NatFeats with `WST_NATFEATS=1`.

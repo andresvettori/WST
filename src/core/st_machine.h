@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "atari_ide.h"
 #include "atari_ste_audio.h"
 #include "atari_ste_pads.h"
+#include "natfeats.h"
 #include "atari_ym2149.h"
 #include "atari_blitter.h"
 
@@ -61,6 +63,10 @@ public:
     void setCartridge(std::vector<std::uint8_t> image) { cart_ = std::move(image); }
     using PcHook = std::function<bool(StMachine&)>;
     void setPcHook(moira::u32 lo, moira::u32 len, PcHook hook) { hookLo_ = lo; hookLen_ = len; pcHook_ = std::move(hook); }
+    // NatFeats (opcodes $7300 / $7301): off by default, as on a real machine they are illegal instructions. Enabling them with a network
+    // backend adds the ETHERNET feature (FreeMiNT nfeth.xif driver).
+    void enableNatFeats(std::unique_ptr<NetBackend> net);
+    NatFeats* natFeats() { return nf_.get(); }
     std::uint8_t* ramData() { return ram_.data(); }
     moira::u32 romBase() const { return romBase_; }
 
@@ -162,6 +168,9 @@ private:
     moira::u32 maskAddr(moira::u32 a) const { return a >= 0x80000000u ? (a & 0xFFFFFFu) : (a & addrMask_); }   // $FFFFxxxx = I/O as on the TT/Falcon; upper half of the space is not decoded (TOS 2.06 and ST software use high-byte flags in addresses)
     std::vector<std::uint8_t> cart_;
     PcHook pcHook_;
+    std::unique_ptr<NatFeats> nf_;
+    std::uint64_t nfPoll_ = 0;
+    bool handleNatFeat(unsigned op);
     moira::u32 hookLo_ = 0, hookLen_ = 0;
     std::vector<std::uint8_t> rom_;
     moira::u32 romBase_ = 0xFC0000;

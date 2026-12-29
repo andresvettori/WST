@@ -32,7 +32,7 @@ Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
-    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.autorunFloppies, o.autorunFloppies);
+    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.autorunFloppies, o.autorunFloppies);
     return r;
 }
 
@@ -94,6 +94,10 @@ Profile profileFromJson(const std::string& text, std::string& error) {
         if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("doubleClickAssist") && (*i)["doubleClickAssist"].is_boolean()) p.doubleClickAssist = (*i)["doubleClickAssist"].get<bool>();
         if (auto i = j.find("input"); i != j.end() && i->is_object() && i->contains("captureMouse"))
             p.captureMouse = (*i)["captureMouse"].get<bool>();
+        if (auto n = j.find("network"); n != j.end() && n->is_object()) {
+            if (n->contains("mode") && (*n)["mode"].is_string()) p.networkMode = (*n)["mode"].get<std::string>();
+            if (n->contains("backend") && (*n)["backend"].is_string()) p.networkBackend = (*n)["backend"].get<std::string>();
+        }
     } catch (const std::exception& e) { error = e.what(); }
     return p;
 }
@@ -130,11 +134,15 @@ std::string profileToJson(const Profile& p) {
     if (p.captureMouse) i["captureMouse"] = *p.captureMouse;
     if (p.joystick) i["joystick"] = *p.joystick;
     if (p.doubleClickAssist) i["doubleClickAssist"] = *p.doubleClickAssist;
+    json nw = json::object();
+    if (p.networkMode) nw["mode"] = *p.networkMode;
+    if (p.networkBackend) nw["backend"] = *p.networkBackend;
     if (!m.empty()) j["machine"] = m;
     if (!s.empty()) j["storage"] = s;
     if (!v.empty()) j["video"] = v;
     if (!a.empty()) j["audio"] = a;
     if (!i.empty()) j["input"] = i;
+    if (!nw.empty()) j["network"] = nw;
     return j.dump(2) + "\n";
 }
 

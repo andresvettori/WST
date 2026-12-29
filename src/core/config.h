@@ -54,6 +54,8 @@ struct Profile {
     std::optional<bool> captureMouse;
     std::optional<bool> joystick;     // keyboard joystick (arrows + Ctrl/Space) active from the start
     std::optional<bool> doubleClickAssist;    // host double click -> a fast click pair for TOS (its default window is ~200 ms press to press); default on
+    std::optional<std::string> networkMode;     // "none" (default) | "nfeth": NatFeats Ethernet (FreeMiNT nfeth.xif driver)
+    std::optional<std::string> networkBackend;  // "loopback" (test: answers ARP / ping to 10.0.2.2) | "slirp" (user-mode NAT, later)
 };
 
 // Later layers win field by field.

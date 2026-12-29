@@ -205,6 +205,11 @@ int main(int argc, char** argv) {
             else { machine.setTtRam(std::size_t(*prof.ttRamKb) * 1024); std::fprintf(stderr, "TT-RAM: %u KB at $01000000\n", *prof.ttRamKb); }
         }
         machine.setCpuSpeed(prof.cpuMhz ? double(*prof.cpuMhz) / 8.0 : (machine.isTt() ? 4.0 : 1.0));   // the TT runs at 32 MHz
+        if (prof.networkMode && *prof.networkMode == "nfeth") {   // NatFeats Ethernet for the FreeMiNT nfeth.xif driver
+            const std::string be = prof.networkBackend ? *prof.networkBackend : "loopback";
+            if (be == "loopback") { machine.enableNatFeats(wst::makeLoopbackBackend()); std::fprintf(stderr, "Network: NatFeats ETHERNET, loopback test backend\n"); }
+            else std::fprintf(stderr, "Network: backend '%s' is not available, NatFeats stay off\n", be.c_str());
+        }
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
         }
         if (prof.cpuCaches && !*prof.cpuCaches) { machine.iCache.setEmulated(false); machine.dCache.setEmulated(false); std::fprintf(stderr, "CPU caches: off\n"); }

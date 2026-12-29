@@ -3,6 +3,8 @@
 #include "atari_shifter.h"
 
 #include <cstdio>
+#include <algorithm>
+#include <string>
 #include <vector>
 
 #define REQUIRE(condition) \
@@ -326,7 +328,79 @@ static int testWideLeftSte(const char* rom) {
     return 0;
 }
 
+// NatFeats and the ETHERNET feature against the loopback backend, through the same calls the FreeMiNT nfeth driver makes.
+static int testNatFeats() {
+    std::vector<std::uint8_t> mem(0x10000, 0);
+    wst::NfMemory nm;
+    nm.rd8 = [&](std::uint32_t a) { return mem[a & 0xFFFF]; };
+    nm.wr8 = [&](std::uint32_t a, std::uint8_t v) { mem[a & 0xFFFF] = v; };
+    auto put32 = [&](std::uint32_t a, std::uint32_t v) { for (int i = 0; i < 4; ++i) mem[a + i] = std::uint8_t(v >> (24 - 8 * i)); };
+    auto putStr = [&](std::uint32_t a, const char* s) { while ((mem[a++] = std::uint8_t(*s++))) {} };
+    const std::uint32_t sp = 0x1000;
+    auto call = [&](wst::NatFeats& nf, std::uint32_t fn, std::uint32_t a0 = 0, std::uint32_t a1 = 0, std::uint32_t a2 = 0) {
+        put32(sp, 0); put32(sp + 4, fn); put32(sp + 8, a0); put32(sp + 12, a1); put32(sp + 16, a2);
+        return nf.nfCall(sp);
+    };
+    auto id = [&](wst::NatFeats& nf, const char* n) { putStr(0x2000, n); put32(sp + 4, 0x2000); return nf.nfId(sp); };
+
+    wst::NatFeats bare(nm);                                       // no network: the four base features only
+    REQUIRE(id(bare, "NF_VERSION") == 0x200000 && id(bare, "nf_stderr") == 0x400000);
+    REQUIRE(id(bare, "ETHERNET") == 0 && id(bare, "NOPE") == 0);
+    REQUIRE(call(bare, 0x200000) == 0x00010000);
+    REQUIRE(call(bare, 0x100000, 0x3000, 8) == 3 && std::string(reinterpret_cast<char*>(&mem[0x3000])) == "WST");   // truncated to 7 + NUL; returns the full length
+
+    wst::NatFeats nf(nm);
+    nf.setNetwork(wst::makeLoopbackBackend());
+    const std::uint32_t eth = id(nf, "ETHERNET");
+    REQUIRE(eth == 0x500000);
+    REQUIRE(call(nf, eth + 0) == 5 && call(nf, eth + 1) == 3);    // API version, interrupt level
+    REQUIRE(call(nf, eth + 99) == 0xFFFFFFE0u);                   // unknown sub-function: ENOSYS
+    REQUIRE(call(nf, eth + 8, 0, 0x3100, 6) == 1 && mem[0x3100] == 0 && mem[0x3101] == 'A' && mem[0x3105] == '0');   // MAC of unit 0
+    REQUIRE(call(nf, eth + 8, 1, 0x3100, 6) == 0);                // no unit 1
+    REQUIRE(call(nf, eth + 9, 0, 0x3200, 32) == 8 && std::string(reinterpret_cast<char*>(&mem[0x3200])) == "10.0.2.2");
+    REQUIRE(call(nf, eth + 10, 0, 0x3200, 32) == 9 && std::string(reinterpret_cast<char*>(&mem[0x3200])) == "10.0.2.15");
+    REQUIRE(call(nf, eth + 11, 0, 0x3200, 32) == 13);
+
+    // ARP "who has 10.0.2.2" from 10.0.2.15 -> reply from the gateway MAC; the interrupt stays up until acknowledged.
+    const std::uint8_t arp[42] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF, 0,'A','E','T','H','0', 0x08,0x06, 0,1, 8,0, 6,4, 0,1,
+                                  0,'A','E','T','H','0', 10,0,2,15, 0,0,0,0,0,0, 10,0,2,2};
+    for (int i = 0; i < 42; ++i) mem[0x4000 + i] = arp[i];
+    REQUIRE(call(nf, eth + 7, 0, 0x4000, 42) == 0);
+    REQUIRE(!nf.irqPending());
+    nf.tick();
+    REQUIRE(nf.irqPending() && call(nf, eth + 2, 0) == 1);        // XIF_IRQ(0): bit 0
+    REQUIRE(call(nf, eth + 5, 0) == 42);                          // READLENGTH
+    REQUIRE(call(nf, eth + 6, 0, 0x5000, 42) == 0);               // READBLOCK
+    REQUIRE(mem[0x5000] == 0 && mem[0x5001] == 'A' && mem[0x500C] == 0x08 && mem[0x500D] == 0x06 && mem[0x5015] == 2);   // ARP reply
+    REQUIRE(mem[0x5016] == 0x52 && mem[0x501B] == 2 && mem[0x501C] == 10 && mem[0x501F] == 2);   // gateway MAC and IP as sender
+    REQUIRE(call(nf, eth + 2, 1) == 0 && !nf.irqPending());       // acknowledge
+    REQUIRE(call(nf, eth + 5, 0) == 0);
+
+    // ICMP echo to 10.0.2.2 -> echo reply with a valid checksum.
+    std::vector<std::uint8_t> ping(14 + 20 + 8 + 4, 0);
+    const std::uint8_t eh[14] = {0x52,0x55,0x0A,0,2,2, 0,'A','E','T','H','0', 0x08,0x00};
+    std::copy(eh, eh + 14, ping.begin());
+    ping[14] = 0x45; ping[16] = 0; ping[17] = 32; ping[22] = 64; ping[23] = 1;
+    ping[26] = 10; ping[28] = 2; ping[29] = 15; ping[30] = 10; ping[32] = 2; ping[33] = 2;
+    ping[34] = 8; ping[38] = 0x12; ping[39] = 0x34; ping[40] = ping[41] = ping[42] = ping[43] = 0xAB;
+    unsigned s = 0; for (std::size_t i = 34; i + 1 < ping.size(); i += 2) s += (ping[i] << 8) | ping[i + 1];
+    while (s >> 16) s = (s & 0xFFFF) + (s >> 16);
+    ping[36] = std::uint8_t(~s >> 8); ping[37] = std::uint8_t(~s);
+    for (std::size_t i = 0; i < ping.size(); ++i) mem[0x4000 + i] = ping[i];
+    call(nf, eth + 7, 0, 0x4000, std::uint32_t(ping.size()));
+    nf.tick();
+    REQUIRE(nf.irqPending() && call(nf, eth + 5, 0) == ping.size());
+    call(nf, eth + 6, 0, 0x5000, std::uint32_t(ping.size()));
+    REQUIRE(mem[0x5022] == 0 && mem[0x501A] == 10 && mem[0x501D] == 2 && mem[0x501E] == 10 && mem[0x5020] == 2 && mem[0x5021] == 15);   // type 0, swapped addresses
+    unsigned r = 0; for (std::size_t i = 34; i + 1 < ping.size(); i += 2) r += (mem[0x5000 + i] << 8) | mem[0x5000 + i + 1];
+    while (r >> 16) r = (r & 0xFFFF) + (r >> 16);
+    REQUIRE(r == 0xFFFF);                                          // the ICMP checksum verifies
+    call(nf, eth + 2, 1);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (int rc = testNatFeats()) return rc;
     if (int rc = testDmaSound()) return rc;
     if (int rc = testDmaRates()) return rc;
     if (int rc = testBlitter()) return rc;
