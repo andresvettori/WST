@@ -513,6 +513,48 @@ static int testSlirpNet() {
     while (s2 >> 16) s2 = (s2 & 0xFFFF) + (s2 >> 16);
     p2[36] = std::uint8_t(~s2 >> 8); p2[37] = std::uint8_t(~s2);
     for (int k = 0; k < 5; ++k) { be->send(p2.data(), p2.size()); pump(1000, "gwping"); }
+    // TCP: handshake with a real web server and an HTTP GET.
+    {
+        const std::uint8_t web[4] = {64, 227, 13, 248};
+        std::uint32_t seq = 1000, ack = 0;
+        auto tcp = [&](std::uint8_t flags, const std::string& data) {
+            std::vector<std::uint8_t> p(14 + 20 + 20 + data.size(), 0);
+            ip(p, 6, web);
+            p[34] = 0x9C; p[35] = 0x40; p[36] = 0; p[37] = 80;
+            for (int i = 0; i < 4; ++i) { p[38 + i] = std::uint8_t(seq >> (24 - 8 * i)); p[42 + i] = std::uint8_t(ack >> (24 - 8 * i)); }
+            p[46] = 0x50; p[47] = flags; p[48] = 0xFF; p[49] = 0xFF;
+            std::copy(data.begin(), data.end(), p.begin() + 54);
+            unsigned c = 0; const std::size_t tl = p.size() - 34;
+            auto add = [&](std::uint8_t a, std::uint8_t b) { c += (a << 8) | b; };
+            add(10, 0); add(2, 15); add(web[0], web[1]); add(web[2], web[3]); c += 6; c += unsigned(tl);
+            for (std::size_t i = 34; i < p.size(); i += 2) c += (p[i] << 8) | (i + 1 < p.size() ? p[i + 1] : 0);
+            while (c >> 16) c = (c & 0xFFFF) + (c >> 16);
+            p[50] = std::uint8_t(~c >> 8); p[51] = std::uint8_t(~c);
+            return p;
+        };
+        auto syn = tcp(0x02, "");
+        std::fprintf(stderr, "TCP: SYN\n");
+        be->send(syn.data(), syn.size());
+        bool got = false;
+        for (int i = 0; i < 600 && !got; ++i) {
+            be->poll();
+            while (be->receive(f)) if (f.size() >= 54 && f[23] == 6 && (f[47] & 0x12) == 0x12) { got = true; ack = ((std::uint32_t(f[38]) << 24) | (f[39] << 16) | (f[40] << 8) | f[41]) + 1; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        std::fprintf(stderr, "TCP: SYN-ACK %s\n", got ? "received" : "NOT received");
+        if (got) {
+            seq += 1;
+            auto a = tcp(0x10, ""); be->send(a.data(), a.size());
+            auto g = tcp(0x18, "GET / HTTP/1.0\r\nHost: frogfind.com\r\n\r\n"); be->send(g.data(), g.size());
+            std::size_t total = 0;
+            for (int i = 0; i < 600; ++i) {
+                be->poll();
+                while (be->receive(f)) if (f.size() > 54 && f[23] == 6) { total += f.size() - 54; std::fprintf(stderr, "TCP: rx %zu payload bytes\n", f.size() - 54); }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            std::fprintf(stderr, "TCP: total payload %zu\n", total);
+        }
+    }
     std::fprintf(stderr, "waiting for socket expiry\n"); pump(1000, "idle");
     std::fprintf(stderr, "done\n");
     return 0;
