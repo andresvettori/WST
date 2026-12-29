@@ -72,8 +72,9 @@ std::uint32_t NatFeats::nfCall(std::uint32_t sp) {
 }
 
 std::uint32_t NatFeats::ethCall(unsigned sub, std::uint32_t sp) {
-    static const bool trace = std::getenv("WST_NFTRACE") != nullptr;   // one line per ETHERNET call, plus the ethertype of each frame
-    if (trace && sub != kIrq && sub != kReadLength) std::fprintf(stderr, "NFETH sub=%u a0=%08X a1=%08X a2=%08X\n", sub, arg(sp, 0), arg(sp, 1), arg(sp, 2));
+    static const char* const tv = std::getenv("WST_NFTRACE");   // 1: one line per ETHERNET call (not IRQ polls), plus the ethertype of each frame; 2: everything, with the first bytes of each frame
+    const bool trace = tv != nullptr, full = tv && tv[0] == '2';
+    if (trace && (full || (sub != kIrq && sub != kReadLength))) std::fprintf(stderr, "NFETH sub=%u a0=%08X a1=%08X a2=%08X\n", sub, arg(sp, 0), arg(sp, 1), arg(sp, 2));
     switch (sub) {
     case kGetVersion: return kEthApiVersion;
     case kIntLevelFn: return kIntLevel;
@@ -97,6 +98,7 @@ std::uint32_t NatFeats::ethCall(unsigned sub, std::uint32_t sp) {
         std::vector<std::uint8_t> f(size);
         for (std::uint32_t i = 0; i < size; ++i) f[i] = mem_.rd8(buf + i);
         if (trace && size >= 14) std::fprintf(stderr, "NFETH tx %u bytes ethertype %02X%02X\n", size, f[12], f[13]);
+        if (full) { std::fprintf(stderr, "NFETH txdata"); for (unsigned i = 0; i < size && i < 48; ++i) std::fprintf(stderr, " %02X", f[i]); std::fprintf(stderr, "\n"); }
         if (net_ && size) net_->send(f.data(), f.size());
         return 0;
     }

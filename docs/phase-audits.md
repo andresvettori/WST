@@ -966,3 +966,9 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - `nfeth.xif` must be in the system folder root: the TCP/IP stack loads the `.xif` of that folder; the `aranym` subfolder is loaded only when `NF_NAME` is "ARAnyM".
 - Hard-linking a directory entry (same cluster chain) is how the test copy got `NFETH.XIF` in the root without copying data (`fatlink.pl`, scratch tool).
 - Test profile `TT-FreeMiNT-Net` (not in the repo): a 4 GB copy of `card-direct.img` as `card-net.img` (overlay mode) with the kernel swap, `NFETH.XIF` in the root, `mint.cnf` lines `ifconfig eth0 addr 10.0.2.15 netmask 255.255.255.0 up` / `route add default eth0 gw 10.0.2.2`, `network = nfeth / loopback`. Not yet verified: TX/RX with real traffic (needs `ping` from a guest shell) and the real network (libslirp backend).
+
+## nfeth verified with ping (loopback backend)
+
+- TT-FreeMiNT-Net profile (kernel `mint030h.prg` as `mint030.prg`, `nfeth.xif` in the system folder, `eth0` 10.0.2.15): from an xterm, `ping 10.0.2.2` gets 27 of 27 replies (0 % loss), the ARP exchange included. `WST_NFTRACE=2` log: 1 ARP request, 27 echo requests, 28 `READBLOCK` (ARP reply + 27 echo replies), 140 interrupt polls; the guest resolver also sent 4 DNS queries to 8.8.8.8 (UDP 53), which the loopback backend does not answer (only the gateway addresses exist there).
+- `WST_NFTRACE=2` (new) prints also the interrupt/length polls and the first 48 bytes of each transmitted frame.
+- An earlier run of the same profile logged 406 transmitted frames and a single received one (the ARP reply) while the user reported replies; its cause was not found and it did not repeat in the second run. If replies stall again, check the interrupt acknowledge path (`NatFeats::tick` only fetches the next frame after `XIF_IRQ(mask)`).
