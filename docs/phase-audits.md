@@ -876,3 +876,11 @@ AUTO, still loading). Working TT settings: remove fVDI (`AUTO\02FVDI.PR` -> `.OF
 8 (TT high 1280x960 mono, needs `video.monitor: "mono"`) or 9 (TT low 320x480x256). Verified headless: TT High with `screendev = 8`
 fills the 1280x960 screen. The same-length text patch of an image file into a *new* overlay is scripted outside the repo (read-only image).
 An earlier mouse freeze after changing resolution from TeraDesk did not recur; MiNT sent only 6 IKBD commands around the AES restart.
+
+## DMA sound on the TT: tested with a real 68000 program
+
+The TT030 has the STE-compatible stereo 8-bit DMA sound (same registers $FF8900-$FF8925), which `AtariSteAudio` serves on any `isSte_`
+machine. Before this it was only reviewed by reading code. A 100-byte supervisor-mode PRG (frame start/end registers, mode 1 = stereo
+12517 Hz, control = play once, wait for the play bit to clear, Pterm) was run from the AUTO folder on TOS 3.06 / 68030 / 68882 / TT-RAM:
+the DMA played (`dmaplay_frames=10` for 4000 bytes, ~8 frames expected) and the program returned to the desktop. Not tested: repeat mode,
+mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers in TT-RAM (real hardware reaches ST-RAM only).
