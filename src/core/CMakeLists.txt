@@ -3,6 +3,7 @@ add_library(wst_core STATIC
     atari_mfp.cpp
     atari_shifter.cpp
     atari_acia.cpp
+    atari_scc.cpp
     atari_ikbd.cpp
     atari_dma_fdc.cpp
     atari_ide.cpp

@@ -28,6 +28,7 @@ public:
     const std::string& path() const { return path_; }
     bool read(std::uint32_t lba, std::uint32_t count, std::uint8_t* out);
     bool write(std::uint32_t lba, std::uint32_t count, const std::uint8_t* in);
+    bool looksByteSwapped();   // sector 0 is an Atari/PC root sector only after swapping each byte pair (raw-drive image)
     std::uint32_t reads = 0, writes = 0;
 
 private:

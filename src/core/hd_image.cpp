@@ -123,4 +123,17 @@ bool HdImage::write(std::uint32_t lba, std::uint32_t count, const std::uint8_t* 
     return true;
 }
 
+bool HdImage::looksByteSwapped() {
+    std::uint8_t s0[512];
+    if (!present() || !read(0, 1, s0)) return false;
+    auto score = [&](bool sw) {
+        int sc = 0; auto b = [&](int i) { return s0[sw ? (i ^ 1) : i]; };
+        auto an = [](int c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+        for (int k = 0; k < 4; ++k) { const int o = 0x1C6 + 12 * k; if ((b(o) & 1) && an(b(o + 1)) && an(b(o + 2)) && an(b(o + 3))) ++sc; }
+        if (b(510) == 0x55 && b(511) == 0xAA) ++sc;
+        return sc;
+    };
+    return score(true) > score(false);
+}
+
 }

@@ -839,3 +839,19 @@ byte-swap setting (auto-detect from the partition table, `ide.c` `byteswap`).
 alphanumeric ids, or the 55AA mark) as stored and with each pair swapped; if the swapped reading scores higher the
 drive swaps the bytes of every data sector it reads or writes (identify data is unaffected). Images in plain order
 (e.g. `mag62wd.img`) score the same as before and keep working unchanged.
+
+## TT: boot of card.img (FreeMiNT) — ACSI byte swap + full SCC
+
+`card.img` (FreeMiNT distro, raw-drive byte order) boots on the TT through ACSI: TOS 3.06 only scans ACSI/SCSI for a
+boot sector (IDE is Falcon-only), and the image's HDDRIVER boot code then loads the driver. `HdImage::looksByteSwapped()`
+(AHDI partition ids / 55AA mark readable only after a pair swap) now serves both buses: IDE swaps the data port, ACSI
+swaps each sector it moves. Verified: root sector checksum $1234, then ~9800 sector reads to the XaAES desktop.
+MiNT stopped after "SCC serial driver": the driver provokes an external/status interrupt from the baud rate generator
+(zero count) and waits for it in RR3. `AtariScc` ($FF8C80-87) replaces the plain-storage window with a Z8530 model
+following Hatari's scc.c (reimplemented): WR0 pointer/commands, RR0/RR1/RR2/RR3, BRG zero-count (WR12-14, PCLK 8 MHz or
+RTxC 3.672 MHz), transmitter with TBE/all-sent and byte timing from WR4/WR11 (host sink `onTransmit`), receive FIFO
+(`receive()`), the six IP bits with the IUS chain, master interrupt enable, vectored INTACK (WR2, VIS/NV/status-high),
+software INTACK via RR2. Level 5, gated by VME mask $FF8E0D bit 5 (`updateIpl`), vector in `readIrqVector`.
+esp32ste also models the SCC DMA controller ($FF8C00-1F, GPIP 2) — not done here. No host serial backend yet (the
+characters sent on a channel go to `onTransmit`, unconnected).
+Also: `WST_DASM` values starting with `1` mean "the current PC" — prefix a zero for addresses like $185A.

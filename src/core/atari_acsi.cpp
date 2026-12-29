@@ -57,6 +57,7 @@ std::uint8_t AtariAcsi::readSectors(std::uint32_t lba, std::uint32_t n) {
     if (lba + n > d.sectors() || lba + n < lba) return fail(E_ADDRESS);
     for (std::uint32_t i = 0; i < n; i++) {
         if (!d.read(lba + i, 1, buffer_)) return fail(E_READ);
+        if (swap_[dev_]) for (unsigned k = 0; k < 512; k += 2) std::swap(buffer_[k], buffer_[k + 1]);
         if (!dma_ || !dma_->toRam(buffer_, 512)) break;
     }
     return GOOD;
@@ -68,6 +69,7 @@ std::uint8_t AtariAcsi::writeSectors(std::uint32_t lba, std::uint32_t n) {
     if (d.writeProtected()) return fail(E_PROTECTED);
     for (std::uint32_t i = 0; i < n; i++) {
         if (!dma_ || !dma_->fromRam(buffer_, 512)) break;
+        if (swap_[dev_]) for (unsigned k = 0; k < 512; k += 2) std::swap(buffer_[k], buffer_[k + 1]);
         if (!d.write(lba + i, 1, buffer_)) return fail(E_WRITE);
     }
     return GOOD;

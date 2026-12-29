@@ -34,13 +34,7 @@ bool AtariIde::attach(unsigned n, const std::string& path, bool readOnly, const 
     g.cyl = static_cast<std::uint16_t>(std::min<std::uint32_t>(c, 65535));
     g.curHeads = g.heads; g.curSpt = g.spt;
     geo_[n] = g;
-    // Byte order of the image: an Atari root sector (partition ids, or the PC 55AA mark) reads sensibly only after a pair swap on raw-drive images.
-    swap_[n] = false;
-    { std::uint8_t s0[512]; if (drive_[n].read(0, 1, s0)) {
-        auto score = [&](bool sw) { int sc = 0; auto b = [&](int i) { return s0[sw ? (i ^ 1) : i]; };
-            for (int k = 0; k < 4; ++k) { const int o = 0x1C6 + 12 * k; if ((b(o) & 1) && std::isalnum(b(o + 1)) && std::isalnum(b(o + 2)) && std::isalnum(b(o + 3))) ++sc; }
-            if (b(510) == 0x55 && b(511) == 0xAA) ++sc; return sc; };
-        swap_[n] = score(true) > score(false); } }
+    swap_[n] = drive_[n].looksByteSwapped();   // raw-drive image: swap each byte pair on the data port
     return true;
 }
 

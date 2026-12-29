@@ -105,6 +105,7 @@ void StMachine::reset() {
     mfp2_.reset();
     for (unsigned l = 0; l < 8; ++l) mfp2_.setGPIPLine(l, true);   // TT-MFP inputs idle high (esp32ste tt_mfp.c)
     nvram_.reset();
+    scc_.reset();
     ncr_.reset();
     shifter_.reset();
     shifter_.setSte(isSte_);
@@ -162,6 +163,7 @@ StMachine::AddressRegion StMachine::classifyAddress(moira::u32 address) const {
     if (mfp_.handles(address)) return AddressRegion::Mfp;
     if (isTt_ && mfp2_.handles(address)) return AddressRegion::Mfp2;
     if (isTt_ && nvram_.handles(address)) return AddressRegion::Nvram;
+    if (isTt_ && scc_.handles(address)) return AddressRegion::Scc;
     if (isTt_ && ncr_.handles(address)) return AddressRegion::Ncr;
     if (acia_.handles(address)) return AddressRegion::Acia;
     if (dmaFdc_.handles(address)) return AddressRegion::DmaFdc;
@@ -200,6 +202,7 @@ int StMachine::busWaitCycles(moira::u32 address, moira::u32 size) const {
         return 0;
     case AddressRegion::Mfp:
     case AddressRegion::Mfp2:
+    case AddressRegion::Scc:
     case AddressRegion::Nvram:
     case AddressRegion::Ncr:
     case AddressRegion::Acia:
@@ -241,6 +244,7 @@ void StMachine::updateIpl() {
     const std::uint8_t sysMask = scu ? ports_[0xFF8E01 - kPortsBase] : 0xFF, vmeMask = scu ? ports_[0xFF8E0D - kPortsBase] : 0xFF;
     const bool soft = scu && (ports_[0xFF8E05 - kPortsBase] & 1) && (sysMask & 2);
     if ((mfp_.interruptPending() || (isTt_ && mfp2_.interruptPending())) && (vmeMask & 0x40)) setIPL(6);   // the TT-MFP shares level 6 (esp32ste st.c)
+    else if (isTt_ && scc_.irq() && (vmeMask & 0x20)) setIPL(5);   // SCC: level 5, vectored, gated by the VME mask (Hatari scu_vme.c)
     else if (vblPending_ && (sysMask & 0x10)) setIPL(4);
     else if (hblPending_ && (sysMask & 0x04)) setIPL(2);
     else if (soft) setIPL(1);
@@ -355,7 +359,7 @@ std::uint64_t StMachine::executeInstructions(std::uint64_t count) {
         setClock(clockBefore + static_cast<moira::i64>(cpuCycles));
         totalCycles_ += cpuCycles;
         mfp_.tick(cpuCycles);
-        if (isTt_) mfp2_.tick(cpuCycles);
+        if (isTt_) { mfp2_.tick(cpuCycles); scc_.tick(cpuCycles); }
         acia_.tick(cpuCycles);
         dmaFdc_.tick(cpuCycles);
         ide_.tick(cpuCycles);
@@ -627,6 +631,12 @@ moira::IrqMode StMachine::readIrqVector(moira::u8 level, moira::u8 *vector) cons
         if (*vector == 24) return moira::IrqMode::SPURIOUS;
         return moira::IrqMode::USER;
     }
+    if (level == 5 && isTt_) {   // SCC: vectored interrupt acknowledge (the chip drives WR2 + status bits)
+        const int v = const_cast<AtariScc&>(scc_).acknowledge();
+        if (v < 0) return moira::IrqMode::SPURIOUS;
+        *vector = static_cast<moira::u8>(v);
+        return moira::IrqMode::USER;
+    }
     return moira::IrqMode::AUTO;
 }
 
@@ -658,6 +668,8 @@ moira::u8 StMachine::rd8(moira::u32 addr) const {
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; static int n = 0; static std::set<std::uint64_t> seen; if (tt && seen.insert((std::uint64_t(addr) << 40) ^ (std::uint64_t(v) << 32) ^ getPC()).second && n++ < 400) std::printf("NCR %06X -> %02X pc=%06X\n", (unsigned)addr, (unsigned)v, (unsigned)getPC()); }
         return v;
     }
+    case AddressRegion::Scc:
+        return scc_.read(addr);
     case AddressRegion::Nvram: {
         const auto v = nvram_.read(addr);
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt) std::printf("NVR %06X -> %02X pc=%06X\n", (unsigned)addr, (unsigned)v, (unsigned)getPC()); }
@@ -750,6 +762,9 @@ void StMachine::wr8(moira::u32 addr, moira::u8 val) const {
     case AddressRegion::Ncr:
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; static int n = 0; if (tt && n++ < 400) std::printf("NCW %06X=%02X pc=%06X\n", (unsigned)addr, (unsigned)val, (unsigned)getPC()); }
         ncr_.write(addr, val);
+        return;
+    case AddressRegion::Scc:
+        scc_.write(addr, val);
         return;
     case AddressRegion::Nvram:
         { static const bool tt = std::getenv("WST_TTTRACE") != nullptr; if (tt) std::printf("NVW %06X=%02X pc=%06X\n", (unsigned)addr, (unsigned)val, (unsigned)getPC()); }

@@ -16,7 +16,9 @@ class AtariAcsi {
 public:
     static constexpr unsigned kDevices = 8;
     bool attach(unsigned dev, const std::string& path, bool readOnly = false, const std::string& overlayPath = {}) {
-        return dev < kDevices && (overlayPath.empty() ? disk_[dev].open(path, readOnly) : disk_[dev].openOverlay(path, overlayPath));
+        if (dev >= kDevices || !(overlayPath.empty() ? disk_[dev].open(path, readOnly) : disk_[dev].openOverlay(path, overlayPath))) return false;
+        swap_[dev] = disk_[dev].looksByteSwapped();
+        return true;
     }
     void detach(unsigned dev) { if (dev < kDevices) disk_[dev].close(); }
     bool present() const { for (const auto& d : disk_) if (d.present()) return true; return false; }
@@ -33,6 +35,7 @@ public:
 private:
     enum Err { E_NONE, E_ADDRESS, E_READ, E_WRITE, E_OPCODE, E_LUN, E_PROTECTED };
     HdImage disk_[kDevices];
+    bool swap_[kDevices] = {};   // raw-drive (byte-pair swapped) image
     Err sense_[kDevices] = {};
     AcsiDma* dma_ = nullptr;
     int dev_ = -1;
