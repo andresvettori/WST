@@ -828,3 +828,14 @@ then reaches the ST late and squeezed. The real IKBD sums motion between serial 
 Fix (`AtariIkbd`): while the output queue is busy, relative motion is accumulated (`pendDx_/pendDy_`) and sent as
 one packet when the queue drains (`pop()`); a button change flushes the pending motion first, so ordering is kept.
 Not verified by the user yet; ST/STE keyboard and joystick paths are unchanged.
+
+## IDE: raw-drive (byte-swapped) images
+
+`card.img` (FreeMiNT distro for TT/Falcon) stores each sector in raw ATA order: every byte pair is swapped relative
+to the Atari big-endian view (its root sector shows `04 60 00 60` for a `60 04` BRA). Swapped back it is a normal AHDI
+root sector: two 500 MB `BGM` (FAT) partitions and a ~2.9 GB `LNX` (ext2) one. Hatari handles this with its IDE
+byte-swap setting (auto-detect from the partition table, `ide.c` `byteswap`).
+`AtariIde::attach` now reads sector 0 and compares a plausibility score (AHDI entries with the exist flag and
+alphanumeric ids, or the 55AA mark) as stored and with each pair swapped; if the swapped reading scores higher the
+drive swaps the bytes of every data sector it reads or writes (identify data is unaffected). Images in plain order
+(e.g. `mag62wd.img`) score the same as before and keep working unchanged.

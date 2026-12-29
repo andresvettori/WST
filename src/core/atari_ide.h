@@ -29,6 +29,7 @@ private:
     struct Geometry { std::uint16_t cyl = 0, heads = 16, spt = 63, curHeads = 16, curSpt = 63; };
     HdImage drive_[2];
     Geometry geo_[2];
+    bool swap_[2] = {false, false};   // image holds the raw drive byte order (little-endian words): swap each byte pair on the data port
 
     std::uint8_t error_ = 0, features_ = 0, count_ = 1, sector_ = 1, cylLo_ = 0, cylHi_ = 0, sdh_ = 0xA0;
     std::uint8_t status_ = 0x50, control_ = 0, command_ = 0;

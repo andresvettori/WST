@@ -1,6 +1,7 @@
 #include "atari_ide.h"
 #include <algorithm>
 #include <cstring>
+#include <cctype>
 
 namespace wst {
 namespace {
@@ -33,6 +34,13 @@ bool AtariIde::attach(unsigned n, const std::string& path, bool readOnly, const 
     g.cyl = static_cast<std::uint16_t>(std::min<std::uint32_t>(c, 65535));
     g.curHeads = g.heads; g.curSpt = g.spt;
     geo_[n] = g;
+    // Byte order of the image: an Atari root sector (partition ids, or the PC 55AA mark) reads sensibly only after a pair swap on raw-drive images.
+    swap_[n] = false;
+    { std::uint8_t s0[512]; if (drive_[n].read(0, 1, s0)) {
+        auto score = [&](bool sw) { int sc = 0; auto b = [&](int i) { return s0[sw ? (i ^ 1) : i]; };
+            for (int k = 0; k < 4; ++k) { const int o = 0x1C6 + 12 * k; if ((b(o) & 1) && std::isalnum(b(o + 1)) && std::isalnum(b(o + 2)) && std::isalnum(b(o + 3))) ++sc; }
+            if (b(510) == 0x55 && b(511) == 0xAA) ++sc; return sc; };
+        swap_[n] = score(true) > score(false); } }
     return true;
 }
 
@@ -89,6 +97,7 @@ void AtariIde::readBlock() {
     HdImage* d = selected();
     const unsigned n = blockSize();
     if (!d || !d->read(lba_, n, buf_.data())) { finish(ER_IDNF); return; }
+    if (swap_[(sdh_ >> 4) & 1]) for (unsigned i = 0; i < n * 512; i += 2) std::swap(buf_[i], buf_[i + 1]);
     lba_ += n; left_ -= n;
     advance(lba_);
     pos_ = 0; len_ = n * 512;
@@ -205,6 +214,7 @@ void AtariIde::dataWrite(std::uint16_t v) {
     HdImage* d = selected();
     const unsigned n = len_ / 512;
     status_ &= static_cast<std::uint8_t>(~ST_DRQ);
+    if (d && swap_[(sdh_ >> 4) & 1]) for (unsigned i = 0; i < len_; i += 2) std::swap(buf_[i], buf_[i + 1]);
     if (!d || !d->write(lba_, n, buf_.data())) { finish(ER_IDNF); return; }
     lba_ += n; left_ -= n;
     advance(lba_);
