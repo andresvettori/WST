@@ -585,6 +585,9 @@ int main(int argc, char** argv) {
             {
                 // Keep ~100 ms queued: drop surplus if the host falls behind, never starve the device.
                 const std::size_t queued = audio ? SDL_GetQueuedAudioSize(audio) / 4 : 0;
+                // The emulator makes audio at exactly the rate the device eats it, so a queue that ever reaches 0 never recovers and any scheduling hiccup (the
+                // Windows timer is ~15 ms) is heard as a drop-out. Whenever the queue is empty, prime a cushion of silence (80 ms) so jitter is absorbed.
+                if (audio && queued == 0 && !paused) { static const std::vector<std::int16_t> cushion(2 * 3840, 0); SDL_QueueAudio(audio, cushion.data(), static_cast<Uint32>(cushion.size() * sizeof(std::int16_t))); }
                 std::size_t n;
                 while ((n = machine.drainAudio(audioBuf.data(), audioBuf.size() / 2)) > 0) {
                     if (volume < 100) for (std::size_t k = 0; k < n * 2; ++k) audioBuf[k] = std::int16_t(audioBuf[k] * volume / 100);

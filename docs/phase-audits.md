@@ -893,3 +893,14 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
   min/max and empty-queue loops, to tell a chopped sound caused by emulation slower than real time from a DMA problem.
 - Test media (outside the repo): `audio.st` (5 synthesized WAVs) as floppy A and `music.img` (24 MB AHDI, 3 MP3 copies) as ACSI 1 in the
   `TT-FreeMiNT-Direct` profile. The first FAmp/WAV tries sounded very chopped (cause not yet measured).
+
+## Worker audio cushion, DMA trace, frame_dump WAV
+
+- Chopped WAV playback was the host audio queue, not the DMA: the worker kept the SDL queue at 0-28 ms (just in time), so any scheduling
+  jitter underran it. When the queue is empty the worker now queues 80 ms of silence first; `WST_PERF=1` shows the queue at 20-100 ms and
+  0 empty-queue loops, and the user confirmed the chopping is gone.
+- `WST_DMATRACE=1` (any process) logs every write to $FF8900-$FF8925, every applied Microwire command and every DMA frame end to stderr.
+  ANIPLAYER on the TT: whole file in one buffer, play once, only the 11 Microwire initialisation commands (no volume changes while playing).
+- `wst_frame_dump` `WST_WAV=<file>` dumps the mixed 48 kHz stereo s16 output (raw, no header). A 440 Hz mono 12.5 kHz tone played by a
+  small PRG on the TT gives a steady envelope (RMS 4450-4535 per 10 ms, peak 6336 = 100*128*0.5): the DMA / resampling path is not the
+  source of the "volume rises and falls" the user hears with ANIPLAYER; other modes and the host audio path are still to be checked.

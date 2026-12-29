@@ -1,6 +1,8 @@
 #include "atari_ste_audio.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace wst {
 
@@ -49,6 +51,8 @@ std::uint8_t AtariSteAudio::read(std::uint32_t a) const {
 }
 
 void AtariSteAudio::write(std::uint32_t a, std::uint8_t v) {
+    static const bool trace = std::getenv("WST_DMATRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "DMA w %06X=%02X (start=%06X end=%06X cnt=%06X ctl=%u mode=%02X)\n", a, v, start_, end_, counter_, control_, mode_);
     switch (a) {
     case 0xFF8901:
         {
@@ -88,6 +92,7 @@ void AtariSteAudio::applyMicrowire() {
     cmd &= 0x7FF;
     if ((cmd >> 9) != 2) return;                      // device address 10 = LMC1992
     const unsigned fn = (cmd >> 6) & 7, data = cmd & 0x3F;
+    if (std::getenv("WST_DMATRACE")) std::fprintf(stderr, "DMA microwire fn=%u data=%u\n", fn, data);
     if (fn == 3) masterVol_ = data > 40 ? 40 : data;  // 0..40, 2 dB steps
     else if (fn == 4) leftVol_ = data > 20 ? 20 : data;
     else if (fn == 5) rightVol_ = data > 20 ? 20 : data;
@@ -95,6 +100,8 @@ void AtariSteAudio::applyMicrowire() {
 }
 
 bool AtariSteAudio::advanceFrame() {
+    static const bool trace = std::getenv("WST_DMATRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "DMA frame-end ctl=%u start=%06X end=%06X\n", control_, start_, end_);
     // End of frame: loop or stop; both raise the end-of-frame event.
     if (control_ & 2) counter_ = start_, latchedEnd_ = end_;
     else control_ &= ~1;
