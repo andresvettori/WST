@@ -1,4 +1,5 @@
 #include "atari_dma_fdc.h"
+#include "paste_keys.h"
 #include "atari_ym2149.h"
 
 #include <algorithm>
@@ -223,7 +224,28 @@ static int testEject() {
     return 0;
 }
 
+static int testPasteKeys() {
+    std::vector<wst::KeyEv> k;
+    REQUIRE(wst::textToKeys("aB 1!\n\tz?~\xC3\xA9", k) == 1);          // the accented letter has no key
+    const std::uint8_t want[][2] = {{0x1E,1},{0x1E,0},                    // a
+                                    {0x2A,1},{0x30,1},{0x30,0},{0x2A,0},  // B = Shift+b
+                                    {0x39,1},{0x39,0},                    // space
+                                    {0x02,1},{0x02,0},                    // 1
+                                    {0x2A,1},{0x02,1},{0x02,0},{0x2A,0},  // ! = Shift+1
+                                    {0x1C,1},{0x1C,0},                    // newline -> Return
+                                    {0x0F,1},{0x0F,0},                    // tab
+                                    {0x2C,1},{0x2C,0},                    // z
+                                    {0x2A,1},{0x35,1},{0x35,0},{0x2A,0},  // ? = Shift+/
+                                    {0x2A,1},{0x29,1},{0x29,0},{0x2A,0}}; // ~ = Shift+`
+    REQUIRE(k.size() == sizeof want / sizeof want[0]);
+    for (std::size_t i = 0; i < k.size(); ++i) REQUIRE(k[i].sc == want[i][0] && k[i].down == (want[i][1] != 0));
+    std::vector<wst::KeyEv> crlf; wst::textToKeys("a\r\nb", crlf);
+    REQUIRE(crlf.size() == 6);                                           // CRLF is one Return
+    return 0;
+}
+
 int main() {
+    if (int rc = testPasteKeys()) return rc;
     if (int rc = testEject()) return rc;
     if (int rc = testFdc()) return rc;
     if (int rc = testYm()) return rc;

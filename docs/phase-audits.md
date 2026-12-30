@@ -1016,3 +1016,10 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Follow-up 2: dropping a single `.st`/`.msa` now asks (SDL message box: restart and boot / insert only / cancel); Ctrl skips the question and restarts. The box is modal, so emulation pauses while it is open. Files and folders (transfer floppy) are inserted without asking.
 - Follow-up 3: the question is asked only for boot disks: boot sector whose 256 words add up to 0x1234, or an `AUTO` folder in the root directory (root located as TOS does, 1 boot sector + FATs, ignoring the BPB's reserved-sector field). H.E.R.O. qualifies by its `AUTO` folder (its boot sector checksum is 0x1A12, i.e. not executable; the game starts from the packed AUTO program). Other images are inserted silently.
 - Follow-up 4: the question uses the native Windows message box (`MessageBoxW`, Yes/No/Cancel) instead of the SDL one, which clipped its buttons and grew as wide as the file name; long names are shortened in the text.
+
+## Paste text into the guest
+
+- Reference check: Hatari (fork source) has no clipboard support, only a "maybe" note in `natfeats.c`; the choice was made independently. Options weighed: (1) typing the text as IKBD key events (works with every OS, no guest software), (2) stuffing the BIOS keyboard buffer (needs the iorec address per TOS version, MiNT/MagiC replace it), (3) the GEM clipboard file `\CLIPBRD\SCRAP.TXT` (needs a guest folder visible to the host, and only helps programs that use scrap). (1) was implemented.
+- `src/core/paste_keys.h`: `wst::textToKeys` (US layout; Shift wrapped around shifted symbols; CR/LF/CRLF = Return; Tab; non-ASCII skipped, UTF-8 continuation bytes not counted twice). Test: `phase_f` `testPasteKeys`.
+- `worker`: Ctrl+Shift+V or Shift+Insert reads `SDL_GetClipboardText`, queues Ctrl/Shift/Alt releases followed by the keys, and the frame loop sends two events per VBL. The title notice shows the count and skipped characters.
+- Not done: guest-to-host copy; layouts other than US; a progress/abort key.

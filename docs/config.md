@@ -129,3 +129,7 @@ Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
 - Copy `nfeth.xif` from `mint\1-19-cur\aranym\` to `mint\1-19-cur\` (the TCP/IP stack loads the `.xif` files of that folder at start; the `aranym` subfolder is only used when the emulator calls itself "ARAnyM").
 - In `mint.cnf` bring the interface up: `exec u:/sbin/ifconfig eth0 addr 10.0.2.15 netmask 255.255.255.0 up` and `exec u:/sbin/route add default eth0 gw 10.0.2.2`.
 - Diagnostics: `WST_NFTRACE=1` prints every NatFeats call and every transmitted frame; `WST_NFNAME=<text>` changes the name `NF_NAME` returns; `wst_frame_dump` enables NatFeats with `WST_NATFEATS=1`.
+
+## Paste text (host clipboard to the guest)
+
+**Ctrl+Shift+V** (or **Shift+Insert**) in the emulator window types the Windows clipboard text into the guest as keystrokes (two key events per VBL, about 25 characters a second; at most 20000 characters). It works in any program that takes keyboard input (GEM text fields, editors, shells, terminals) with no help from the guest. Keys held for the shortcut (Ctrl, Shift, Alt) are released first. Limits: the characters are sent as US-layout scancodes, so the guest's keyboard table decides what appears (a non-US TOS/keymap gives different symbols); characters with no key (accents, non-ASCII) are skipped and counted in the title notice. Copying from the guest to Windows is not available yet: it needs the guest's GEM clipboard (`SCRAP.TXT`) or a guest-side helper.

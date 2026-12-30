@@ -23,6 +23,7 @@
 #include "host_floppy.h"
 #include "st_machine.h"
 #include "png_writer.h"
+#include "paste_keys.h"
 
 namespace {
 
@@ -458,6 +459,18 @@ int main(int argc, char** argv) {
         // notices that the disk was changed (the WP signal is what it watches; see Hatari's floppy transition).
         struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; bool boot = false; } swapJob;
         std::vector<std::string> dropList;
+        // Paste: the host clipboard text is typed into the guest as key events (two per VBL, ~25 characters a second).
+        std::vector<wst::KeyEv> pasteQueue; std::size_t pastePos = 0;
+        auto startPaste = [&]() {
+            char* t = SDL_GetClipboardText();
+            std::string text = t ? t : ""; if (t) SDL_free(t);
+            if (text.empty()) { setNotice("Clipboard has no text"); return; }
+            if (text.size() > 20000) { text.resize(20000); }
+            pasteQueue.clear(); pastePos = 0;
+            for (std::uint8_t m : {std::uint8_t(0x1D), std::uint8_t(0x2A), std::uint8_t(0x36), std::uint8_t(0x38)}) pasteQueue.push_back({m, false});   // let go of Ctrl/Shift/Alt held for the shortcut
+            const unsigned skipped = wst::textToKeys(text, pasteQueue);
+            setNotice("Pasting " + std::to_string(text.size()) + " characters" + (skipped ? " (" + std::to_string(skipped) + " without a key skipped)" : ""));
+        };
         // A "boot disk" starts a game or demo by itself: an executable boot sector (words add up to 0x1234) or an AUTO folder in
         // the root (TOS always puts the FAT right after the single boot sector, whatever the BPB says about reserved sectors).
         auto isBootDisk = [](const std::string& p) {
@@ -590,6 +603,8 @@ int main(int argc, char** argv) {
                         kbJoy = !kbJoy; joyState = 0; kpad = 0; pushJoy(); capture(captured);
                         break;
                     }
+                    if (down && !e.key.repeat && ((e.key.keysym.scancode == SDL_SCANCODE_V && (e.key.keysym.mod & KMOD_CTRL) && (e.key.keysym.mod & KMOD_SHIFT)) ||
+                                                  (e.key.keysym.scancode == SDL_SCANCODE_INSERT && (e.key.keysym.mod & KMOD_SHIFT)))) { startPaste(); break; }
                     if (kbJoy) {
                         std::uint8_t bit = 0;
                         switch (e.key.keysym.scancode) {
@@ -715,6 +730,8 @@ int main(int argc, char** argv) {
                 if (fms < 5.0 || fms > 40.0) fms = frameMs;
                 nextFrameAt = std::max(nextFrameAt + fms, now - 4 * fms);
                 if (diskPending && machine.vblCount() >= 500) { diskPending = false; loadA(); }   // desktop is up: insert the image
+                for (int n = 0; n < 2 && pastePos < pasteQueue.size(); ++n, ++pastePos) machine.ikbd().keyEvent(pasteQueue[pastePos].sc, pasteQueue[pastePos].down);
+                if (pastePos >= pasteQueue.size() && !pasteQueue.empty()) { pasteQueue.clear(); pastePos = 0; }
                 if (swapJob.active && machine.vblCount() >= swapJob.atVbl) {                       // drag and drop: the new disk goes in
                     swapJob.active = false;
                     const bool ok = swapJob.path.empty() ? machine.fdc().insertDisk(0, std::move(swapJob.image)) : machine.fdc().loadDisk(0, swapJob.path, swapJob.wp, swapJob.side);
