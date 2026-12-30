@@ -246,14 +246,14 @@ function renderProf(){
   const mode=mkSel([['direct','Direct'],['overlay','Overlay (safe)'],['readonly','Read-only']],d.mode||'direct',e=>d.mode=e.target.value);
   const del=el('button',{className:'b',textContent:'Remove'});del.onclick=()=>{pcur.storage.drives.splice(i,1);if(!pcur.storage.drives.length)delete pcur.storage.drives;renderProf()};
   [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));db.append(tr)})
- const hb=$('#phf tbody');hb.innerHTML='';
+ const hfb=$('#phf tbody');hfb.innerHTML='';
  (get(pcur,'storage.hostfs')||[]).forEach((d,i)=>{const tr=el('tr');
   const l=el('input',{value:d.letter||'',maxLength:1});l.style.width='50px';l.oninput=()=>d.letter=l.value.toUpperCase();
   const path=el('input',{value:d.path||''});path.oninput=()=>d.path=path.value;
   const br=el('button',{className:'b',textContent:'Browse'});br.onclick=()=>pickInto(path,'folder','');
   const mode=mkSel([['direct','Direct'],['readonly','Read-only']],d.mode||'direct',e=>d.mode=e.target.value);
   const del=el('button',{className:'b',textContent:'Remove'});del.onclick=()=>{pcur.storage.hostfs.splice(i,1);if(!pcur.storage.hostfs.length)delete pcur.storage.hostfs;renderProf()};
-  [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));hb.append(tr)})}
+  [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));hfb.append(tr)})}
 function collectProf(){
  $$('#pform [data-pf]').forEach(e=>{let v=e.value;if(v!==''){if(e.dataset.t==='num'){v=Number(v);if(Number.isNaN(v))v=undefined}else if(e.dataset.t==='sel'&&(v==='true'||v==='false'))v=v==='true'}set(pcur,e.dataset.pf,v)});
  ['storage.floppyA','storage.floppyB'].forEach(k=>{const f=get(pcur,k);if(f&&!f.path&&!f.mode)set(pcur,k,undefined)});
