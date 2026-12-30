@@ -48,6 +48,7 @@ public:
     bool insertDisk(unsigned drive, std::vector<std::uint8_t> image, const std::string& path = {});
     bool loadDisk(unsigned drive, const std::string& path, bool writeProtect = false, const std::string& savePath = {});
     bool flushDisk(unsigned drive);
+    bool ejectDisk(unsigned drive);                       // flushes pending writes, then leaves the drive empty (an empty drive reads as write protected)
     const FloppyImage& disk(unsigned drive) const { return disks_[drive & 1]; }
 
     std::uint32_t dmaAddress() const { return dmaAddress_; }

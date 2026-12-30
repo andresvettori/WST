@@ -206,7 +206,25 @@ static int testMsa() {
     return 0;
 }
 
+// Media change (drag and drop): an ejected drive reads write protected (what TOS watches), a disk goes back in writable.
+static int testEject() {
+    AtariDmaFdc f; f.reset();
+    f.setDriveSelect(0x05);
+    REQUIRE(f.insertDisk(0, makeDisk()));
+    cmd(f, 0x00); run(f); setMode(f, 0x80);
+    REQUIRE((rd(f, 0xFF8605) & 0x40) == 0);          // disk in, not protected
+    REQUIRE(f.ejectDisk(0));
+    REQUIRE(!f.disk(0).present());
+    cmd(f, 0x00); run(f); setMode(f, 0x80);
+    REQUIRE((rd(f, 0xFF8605) & 0x40) != 0);          // empty drive: WP set
+    REQUIRE(f.insertDisk(0, makeDisk()));
+    cmd(f, 0x00); run(f); setMode(f, 0x80);
+    REQUIRE((rd(f, 0xFF8605) & 0x40) == 0);          // new disk: WP clear again -> TOS sees the change
+    return 0;
+}
+
 int main() {
+    if (int rc = testEject()) return rc;
     if (int rc = testFdc()) return rc;
     if (int rc = testYm()) return rc;
     if (int rc = testMsa()) return rc;

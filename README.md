@@ -39,6 +39,7 @@ Most emulators ask you to configure a machine and then work inside it. WST aims 
 - **Profiles**: a profile is a folder with a `profile.json` plus whatever it needs (ROM, disk images). Switch between a games setup, a TOS 3.06 workstation, a MagiC setup or a FreeMiNT box.
 - **Host folders as drives**: a Windows folder can be mounted as a GEMDOS drive, so you can run a program straight from a folder without making a disk image.
 - **Tray icon and web UI**: list running instances, pause, reset, focus or close them, and edit the configuration from a loopback-only web page.
+- **Drag and drop**: drop a `.st`/`.msa` on a running window to swap the floppy in A:, or drop any files or folders (up to about 700 KB) to hand them to the guest on a temporary 720K floppy in A:. See [docs/config.md](docs/config.md#drag-and-drop).
 
 ## What works
 

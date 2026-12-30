@@ -439,12 +439,56 @@ int main(int argc, char** argv) {
         wst::PointerSync pointer;
         struct { unsigned width = 320, height = 200; } lastFb;
         double vpX = 0, vpY = 0, vpW = 1, vpH = 1;      // the ST picture within the window (0..1), set when drawing
+        std::string notice;                     // short message shown in the title for a few seconds (drag and drop results)
+        Uint64 noticeUntil = 0;
+        auto refreshTitle = [&]() {
+            SDL_SetWindowTitle(window, (baseTitle + (captured ? "  [mouse captured - F12 releases]" : "  [F12 captures mouse]") + (kbJoy ? "  [joystick: arrows + Ctrl/Space - F8 off]" : "  [F8 = joystick]") + (notice.empty() ? "" : "  [" + notice + "]")).c_str());
+        };
+        auto setNotice = [&](const std::string& t) { notice = t; noticeUntil = SDL_GetTicks64() + 6000; refreshTitle(); };
         auto capture = [&](bool on) {
             captured = on;
             SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
             SDL_ShowCursor(on ? SDL_ENABLE : SDL_DISABLE);   // integrated: the ST draws its own pointer
             pointer.lost();
-            SDL_SetWindowTitle(window, (baseTitle + (on ? "  [mouse captured - F12 releases]" : "  [F12 captures mouse]") + (kbJoy ? "  [joystick: arrows + Ctrl/Space - F8 off]" : "  [F8 = joystick]")).c_str());
+            refreshTitle();
+        };
+
+        // Drag and drop onto the window: a .st/.msa image replaces the floppy in A:; anything else (files, folders) is packed
+        // into a 720K transfer floppy in A:. The drive reads "empty" (write protect set) for a while first, which is how TOS
+        // notices that the disk was changed (the WP signal is what it watches; see Hatari's floppy transition).
+        struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; } swapJob;
+        std::vector<std::string> dropList;
+        auto handleDrop = [&](const std::vector<std::string>& items) {
+            namespace fs = std::filesystem;
+            if (items.empty()) return;
+            auto lowerExt = [](const std::string& p) { std::string x = fs::path(p).extension().string(); for (auto& ch : x) ch = char(std::tolower(static_cast<unsigned char>(ch))); return x; };
+            std::vector<std::uint8_t> image; std::string path, side, what; bool wp = false;
+            if (items.size() == 1 && (lowerExt(items[0]) == ".st" || lowerExt(items[0]) == ".msa")) {
+                const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay;   // safe unless the profile says otherwise
+                path = items[0]; wp = dm == wst::DiskMode::ReadOnly;
+                if (dm == wst::DiskMode::Overlay) { side = (cfgDir / "overlays" / (wst::programKey(path) + ".st")).string(); std::error_code ec; fs::create_directories(cfgDir / "overlays", ec); }
+                what = fs::path(path).filename().string();
+            } else {
+                std::error_code ec;
+                std::uintmax_t total = 0;
+                for (const auto& it : items) {
+                    if (fs::is_directory(it, ec)) { for (const auto& f : fs::recursive_directory_iterator(it, ec)) if (f.is_regular_file(ec)) total += f.file_size(ec); }
+                    else total += fs::file_size(it, ec);
+                }
+                if (total > 700u * 1024) { setNotice("Too big for a 720K floppy (" + std::to_string(total / 1024) + " KB)"); return; }
+                const fs::path tmp = fs::temp_directory_path(ec) / ("wst-drop-" + std::to_string(GetCurrentProcessId()));
+                fs::remove_all(tmp, ec); fs::create_directories(tmp, ec);
+                for (const auto& it : items) fs::copy(fs::path(it), tmp / fs::path(it).filename(), fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+                std::string err;
+                const bool built = wst::buildHostFloppy(tmp, {}, image, err);
+                fs::remove_all(tmp, ec);
+                if (!built) { setNotice("Cannot build the floppy: " + err); return; }
+                what = items.size() == 1 ? fs::path(items[0]).filename().string() : std::to_string(items.size()) + " items";
+            }
+            machine.fdc().ejectDisk(0);                                    // flushes the previous disk; the drive now reads write protected
+            swapJob.active = true; swapJob.image = std::move(image); swapJob.path = path; swapJob.side = side; swapJob.wp = wp;
+            swapJob.atVbl = machine.vblCount() + 40;
+            setNotice("A: changing disk (" + what + ")");
         };
         instanceLock.tag(window);
         capture(prof.captureMouse && *prof.captureMouse);
@@ -488,6 +532,9 @@ int main(int argc, char** argv) {
             while (SDL_PollEvent(&e)) {
                 switch (e.type) {
                 case SDL_QUIT: running = false; break;
+                case SDL_DROPBEGIN: dropList.clear(); break;
+                case SDL_DROPFILE: if (e.drop.file) { dropList.emplace_back(e.drop.file); SDL_free(e.drop.file); } break;
+                case SDL_DROPCOMPLETE: handleDrop(dropList); dropList.clear(); break;
                 case SDL_CONTROLLERDEVICEADDED: openPad(); break;
                 case SDL_CONTROLLERDEVICEREMOVED:
                     if (pad2 && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad2))) { SDL_GameControllerClose(pad2); pad2 = nullptr; }
@@ -630,6 +677,12 @@ int main(int argc, char** argv) {
                 if (fms < 5.0 || fms > 40.0) fms = frameMs;
                 nextFrameAt = std::max(nextFrameAt + fms, now - 4 * fms);
                 if (diskPending && machine.vblCount() >= 500) { diskPending = false; loadA(); }   // desktop is up: insert the image
+                if (swapJob.active && machine.vblCount() >= swapJob.atVbl) {                       // drag and drop: the new disk goes in
+                    swapJob.active = false;
+                    const bool ok = swapJob.path.empty() ? machine.fdc().insertDisk(0, std::move(swapJob.image)) : machine.fdc().loadDisk(0, swapJob.path, swapJob.wp, swapJob.side);
+                    setNotice(ok ? "A: new disk inserted" : "Cannot load that disk image");
+                }
+                if (!notice.empty() && SDL_GetTicks64() > noticeUntil) { notice.clear(); refreshTitle(); }
             }
             {
                 // Keep ~100 ms queued: drop surplus if the host falls behind, never starve the device.

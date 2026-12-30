@@ -159,6 +159,12 @@ bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path, bool wp, con
     return true;
 }
 
+bool AtariDmaFdc::ejectDisk(unsigned drive) {
+    const bool ok = flushDisk(drive);
+    disks_[drive & 1] = FloppyImage{};
+    return ok;
+}
+
 bool AtariDmaFdc::flushDisk(unsigned drive) {
     FloppyImage& d = disks_[drive & 1];
     if (!d.dirty || d.writeProtected) return true;
@@ -179,7 +185,7 @@ std::uint8_t AtariDmaFdc::readStatus() {
     if (std::getenv("WST_FDC_TRACE")) std::fprintf(stderr, "FDC status read st=%02X irq=%d\n", status_, int(intrq_));
     intrq_ = false;                                       // reading status clears INTRQ
     std::uint8_t s = status_ & ~(kNotReady | 0x40);
-    if (drive_ >= 0 && disks_[drive_].writeProtected && (typeI_ || (command_ & 0xE0) == 0xA0)) s |= 0x40;
+    if (drive_ >= 0 && (disks_[drive_].writeProtected || !disks_[drive_].present()) && (typeI_ || (command_ & 0xE0) == 0xA0)) s |= 0x40;
     if (!ready()) s |= kNotReady;
     if (typeI_) {
         s &= ~(kTrack0 | 0x02);
