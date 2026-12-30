@@ -140,5 +140,6 @@ Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
 
 - Windows to Atari: when the clipboard text changes, `SCRAP.TXT` is written (UTF-8 to the Atari ST character set, LF to CR LF, written aside and renamed) and every other `SCRAP.*` is removed so a stale image or metafile cannot win.
 - Atari to Windows: when a program writes `SCRAP.TXT`, it is converted back and put on the Windows clipboard (the title shows "Copied N characters from the guest"). The files are checked about every half second.
+- The Settings page has it under Machines > Profiles > Edit > Clipboard.
 - Other formats (`SCRAP.GEM`, `SCRAP.IMG`, `SCRAP.RTF`...) are kept for copy and paste between Atari programs and are not converted yet.
 - Works with ROM TOS and EmuTOS (tested with EmuTOS 1.4). MagiC and FreeMiNT/XaAES have their own AES and are not verified; the hook goes over whatever trap #2 vector is current.
