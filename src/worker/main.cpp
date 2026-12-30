@@ -509,16 +509,16 @@ int main(int argc, char** argv) {
             if (!path.empty() && !boot && isBootDisk(path)) {
                 // A game or demo disk boots by itself but may not be readable as a data disk from a running desktop,
                 // so ask what to do (other images are simply inserted) (this blocks the window until answered).
-                const SDL_MessageBoxButtonData btn[] = {
-                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Restart and boot from it"},
-                    {0, 1, "Insert in A: only"},
-                    {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 2, "Cancel"}};
-                const std::string msg = what + "\n\nRestarting boots the disk like a real machine would (games and demos need this). "
-                                        "Inserting only swaps the disk in A: and leaves the running session untouched (data disks); "
-                                        "a boot disk may show 'may be damaged' on the desktop.";
-                const SDL_MessageBoxData mb = {SDL_MESSAGEBOX_INFORMATION, window, "Floppy image dropped", msg.c_str(), 3, btn, nullptr};
-                int choice = 2;
-                if (SDL_ShowMessageBox(&mb, &choice) < 0) choice = 2;
+                std::string shown = what.size() > 70 ? what.substr(0, 67) + "..." : what;   // the box would grow as wide as the long catalogue names
+                const std::string msg = shown + "\n\nThis is a boot disk (game or demo).\n\n"
+                                        "Yes: restart the machine and boot from it\n"
+                                        "No: only insert it in drive A: (the running session stays as it is)\n"
+                                        "Cancel: do nothing";
+                auto wide = [](const std::string& s) { const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0); std::wstring w(n > 0 ? n : 1, L'\0'); MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n); return w; };
+                SDL_SysWMinfo wmi; SDL_VERSION(&wmi.version);
+                HWND owner = SDL_GetWindowWMInfo(window, &wmi) ? wmi.info.win.window : nullptr;
+                const int r = MessageBoxW(owner, wide(msg).c_str(), L"Floppy image dropped", MB_YESNOCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND);
+                const int choice = r == IDYES ? 0 : r == IDNO ? 1 : 2;
                 if (choice == 2) { setNotice("Drop cancelled"); return; }
                 boot = choice == 0;
             }
