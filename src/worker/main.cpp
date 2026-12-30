@@ -458,6 +458,26 @@ int main(int argc, char** argv) {
         // notices that the disk was changed (the WP signal is what it watches; see Hatari's floppy transition).
         struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; bool boot = false; } swapJob;
         std::vector<std::string> dropList;
+        // A "boot disk" starts a game or demo by itself: an executable boot sector (words add up to 0x1234) or an AUTO folder in
+        // the root (TOS always puts the FAT right after the single boot sector, whatever the BPB says about reserved sectors).
+        auto isBootDisk = [](const std::string& p) {
+            wst::AtariDmaFdc probe;
+            if (!probe.loadDisk(0, p, true)) return false;
+            const std::vector<std::uint8_t>& d = probe.disk(0).data;
+            if (d.size() < 512) return false;
+            unsigned sum = 0;
+            for (unsigned i = 0; i < 512; i += 2) sum += unsigned(d[i]) << 8 | d[i + 1];
+            if ((sum & 0xFFFF) == 0x1234) return true;
+            const unsigned bps = d[0x0B] | d[0x0C] << 8, nfats = d[0x10], rootEnt = d[0x11] | d[0x12] << 8, spf = d[0x16] | d[0x17] << 8;
+            if (bps != 512 || nfats < 1 || nfats > 2 || spf == 0 || rootEnt == 0 || rootEnt > 512) return false;
+            const std::size_t root = std::size_t(1 + nfats * spf) * 512;
+            for (unsigned i = 0; i < rootEnt && root + (i + 1) * 32 <= d.size(); ++i) {
+                const std::uint8_t* e = &d[root + i * 32];
+                if (e[0] == 0) break;
+                if (std::memcmp(e, "AUTO       ", 11) == 0 && (e[11] & 0x10)) return true;
+            }
+            return false;
+        };
         auto handleDrop = [&](const std::vector<std::string>& items) {
             namespace fs = std::filesystem;
             if (items.empty()) return;
@@ -486,9 +506,9 @@ int main(int argc, char** argv) {
                 what = items.size() == 1 ? fs::path(items[0]).filename().string() : std::to_string(items.size()) + " items";
             }
             bool boot = (SDL_GetModState() & KMOD_CTRL) != 0;      // Ctrl: boot from the dropped disk without asking
-            if (!path.empty() && !boot) {
-                // A game or demo disk boots from its own sector but cannot be read as a data disk from a running desktop,
-                // so ask what to do (this blocks the window until answered).
+            if (!path.empty() && !boot && isBootDisk(path)) {
+                // A game or demo disk boots by itself but may not be readable as a data disk from a running desktop,
+                // so ask what to do (other images are simply inserted) (this blocks the window until answered).
                 const SDL_MessageBoxButtonData btn[] = {
                     {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Restart and boot from it"},
                     {0, 1, "Insert in A: only"},
