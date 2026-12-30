@@ -478,7 +478,9 @@ int main(int argc, char** argv) {
             if (text.size() > 20000) { text.resize(20000); }
             pasteQueue.clear(); pastePos = 0;
             for (std::uint8_t m : {std::uint8_t(0x1D), std::uint8_t(0x2A), std::uint8_t(0x36), std::uint8_t(0x38)}) pasteQueue.push_back({m, false});   // let go of Ctrl/Shift/Alt held for the shortcut
-            const unsigned skipped = wst::textToKeys(text, pasteQueue);
+            static wst::KeyLayout layout; static bool layoutTried = false;
+            if (!layoutTried) { layoutTried = true; wst::findKeyLayout(machine.romImage().data(), machine.romImage().size(), layout); }   // the ROM's own keyboard tables
+            const unsigned skipped = wst::textToKeys(text, pasteQueue, layout.valid ? &layout : nullptr);
             setNotice("Pasting " + std::to_string(text.size()) + " characters" + (skipped ? " (" + std::to_string(skipped) + " without a key skipped)" : ""));
         };
         // A "boot disk" starts a game or demo by itself: an executable boot sector (words add up to 0x1234) or an AUTO folder in

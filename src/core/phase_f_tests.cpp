@@ -225,6 +225,29 @@ static int testEject() {
     return 0;
 }
 
+static int testLayout() {
+    // A UK-like table: Shift+2 is a double quote, Shift+' is @, # sits on 0x2B unshifted, backslash on 0x60.
+    std::vector<std::uint8_t> rom(1024, 0);
+    std::uint8_t* u = rom.data() + 100; std::uint8_t* s = u + 128;
+    u[0x01] = s[0x01] = 0x1B; u[0x0E] = s[0x0E] = 8; u[0x0F] = s[0x0F] = 9; u[0x1C] = s[0x1C] = 13; u[0x39] = s[0x39] = ' ';
+    for (int k = 0; k < 9; ++k) u[0x02 + k] = std::uint8_t('1' + k);
+    u[0x0B] = '0'; s[0x03] = '"'; u[0x28] = '\''; s[0x28] = '@'; u[0x2B] = '#'; s[0x2B] = '~'; u[0x60] = '\\'; s[0x60] = '|';
+    const char* low = "qwertyuiop"; for (int k = 0; k < 10; ++k) { u[0x10 + k] = std::uint8_t(low[k]); s[0x10 + k] = std::uint8_t(low[k] - 32); }
+    const char* mid = "asdfghjkl"; for (int k = 0; k < 9; ++k) { u[0x1E + k] = std::uint8_t(mid[k]); s[0x1E + k] = std::uint8_t(mid[k] - 32); }
+    const char* bot = "zxcvbnm"; for (int k = 0; k < 7; ++k) { u[0x2C + k] = std::uint8_t(bot[k]); s[0x2C + k] = std::uint8_t(bot[k] - 32); }
+    wst::KeyLayout lay;
+    REQUIRE(wst::findKeyLayout(rom.data(), rom.size(), lay) && lay.valid);
+    std::vector<wst::KeyEv> k;
+    REQUIRE(wst::textToKeys("\"@#\\", k, &lay) == 0);
+    const std::uint8_t want[][2] = {{0x2A,1},{0x03,1},{0x03,0},{0x2A,0},     // " = Shift+2
+                                    {0x2A,1},{0x28,1},{0x28,0},{0x2A,0},     // @ = Shift+'
+                                    {0x2B,1},{0x2B,0},                       // # = the 0x2B key
+                                    {0x60,1},{0x60,0}};                      // backslash = the 0x60 key
+    REQUIRE(k.size() == sizeof want / sizeof want[0]);
+    for (std::size_t i = 0; i < k.size(); ++i) REQUIRE(k[i].sc == want[i][0] && k[i].down == (want[i][1] != 0));
+    return 0;
+}
+
 static int testClipText() {
     REQUIRE(wst::utf8ToAtari("a\nb\r\nc") == "a\r\nb\r\nc");                // LF and CRLF become CR LF
     REQUIRE(wst::utf8ToAtari("caf\xC3\xA9 \xC3\x9F \xE2\x82\xAC") == std::string("caf\x82 \x9E ?"));   // e-acute, sharp s, euro (no ST glyph)
@@ -258,6 +281,7 @@ static int testPasteKeys() {
 int main() {
     if (int rc = testPasteKeys()) return rc;
     if (int rc = testClipText()) return rc;
+    if (int rc = testLayout()) return rc;
     if (int rc = testEject()) return rc;
     if (int rc = testFdc()) return rc;
     if (int rc = testYm()) return rc;

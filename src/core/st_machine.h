@@ -69,6 +69,7 @@ public:
     NatFeats* natFeats() { return nf_.get(); }
     std::uint8_t* ramData() { return ram_.data(); }
     moira::u32 romBase() const { return romBase_; }
+    const std::vector<std::uint8_t>& romImage() const { return rom_; }
 
     // GLUE state (PAL: 313 lines x 512 cycles, DE on lines 63..262, cycles 56..375).
     static constexpr unsigned kCyclesPerLine = 512;
