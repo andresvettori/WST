@@ -203,7 +203,6 @@ bool renderGemMeta(const GemMeta& m, RgbImage& raster, void** emfOut) {
     int x0 = INT_MAX, y0 = INT_MAX, x1 = INT_MIN, y1 = INT_MIN;
     auto grow = [&](int x, int y) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y); };
     if (m.coords != 0) {
-        if (m.xmax > m.xmin && m.ymax > m.ymin) { grow(m.xmin, m.ymin); grow(m.xmax, m.ymax); }
         for (const auto& r : m.recs) {
             if (r.op == 5 || r.op == 129 || r.op == 12 || r.op == 16 || r.op == 19) continue;
             if (r.op == 11 && (r.sub == 2 || r.sub == 3 || r.sub == 4 || r.sub == 5 || r.sub == 6 || r.sub == 7) && r.pts.size() >= 2) {   // circles and arcs: centre +- radius
@@ -214,7 +213,7 @@ bool renderGemMeta(const GemMeta& m, RgbImage& raster, void** emfOut) {
             for (std::size_t i = 0; i + 1 < r.pts.size(); i += 2) grow(r.pts[i], r.pts[i + 1]);
             if (r.op == 8 && r.pts.size() >= 2) grow(r.pts[0] + int(r.ints.size()) * 8, r.pts[1] + 4);
         }
-        if (x1 < x0) return false;
+        if (x1 < x0) { if (m.xmax > m.xmin && m.ymax > m.ymin) { grow(m.xmin, m.ymin); grow(m.xmax, m.ymax); } else return false; }   // the drawn points decide; the header extents only when nothing was measured
     }
     Player* dummy = nullptr; (void)dummy;
     int W, H, ox = 0, oy = 0;
@@ -223,7 +222,7 @@ bool renderGemMeta(const GemMeta& m, RgbImage& raster, void** emfOut) {
         nw = m.xpage > 0 ? m.xpage * 96.0 / 254.0 : 800; nh = m.ypage > 0 ? m.ypage * 96.0 / 254.0 : 800;
         W = int(nw); H = int(nh);
     } else {
-        ox = x0 - 2; oy = y0 - 2; W = x1 - x0 + 5; H = y1 - y0 + 5;
+        ox = x0 - 4; oy = y0 - 4; W = x1 - x0 + 9; H = y1 - y0 + 9;
     }
     if (W < 1 || H < 1 || W > 16000 || H > 16000) return false;
 
@@ -242,9 +241,9 @@ bool renderGemMeta(const GemMeta& m, RgbImage& raster, void** emfOut) {
     HENHMETAFILE emf = CloseEnhMetaFile(edc);
     if (!emf) return false;
 
-    // raster: 1x to 4x so small drawings are not tiny
-    const int sc = std::clamp(1200 / std::max(W, 1), 1, 4);
-    const int pw = W * sc, ph = H * sc;
+    // raster
+    const double sc = std::max(W, H) > 3000 ? 3000.0 / std::max(W, H) : double(std::clamp(1200 / std::max(W, 1), 1, 4));   // 1x..4x, or shrunk so the longest side is 3000
+    const int pw = std::max(1, int(W * sc)), ph = std::max(1, int(H * sc));
     BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = pw; bi.bmiHeader.biHeight = -ph; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
     void* bits = nullptr;
     HDC mdc = CreateCompatibleDC(nullptr);
