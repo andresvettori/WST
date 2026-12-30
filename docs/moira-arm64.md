@@ -149,3 +149,20 @@ cmake --build build\windows-msvc-debug --target moira --parallel
 ```
 
 Resultado esperado: `build\windows-msvc-debug\moira-build\moira.lib`.
+
+## WST host changes (branch `wst-timing-cache-mmu`)
+
+On top of the ARM64 fix, WST needs two small additions to Moira (the parent will not compile without them):
+
+- `Cache::timingOnly` (+ `Cache::fresh()`): the instruction and data caches keep their tags and hit/miss timing, but a hit returns the longword currently in memory, so code never runs stale after DMA or stores to cached code. `StMachine::setCpu` turns it on.
+- `MMU030::walking`: true while a page-table walk reads or writes descriptors. The 68030 walks tables as supervisor data, and the host uses the flag to avoid treating those accesses as user-mode accesses to the protected low memory.
+
+Files: `Moira/Cache/Cache.{h,cpp}`, `Moira/MMU/MMU030.{h,cpp}`. The commit is on the `wst-timing-cache-mmu` branch of the fork, on top of `e6ef67f`, and the parent's submodule pointer records it. The same change is kept as a portable patch, `patches/moira-wst-cache-mmu.patch` (apply it after `moira-arm64-msvc.patch`):
+
+```powershell
+cd C:\Projects\Me\WST\third_party\moira
+git apply --check C:\Projects\Me\WST\patches\moira-wst-cache-mmu.patch
+git am --3way C:\Projects\Me\WST\patches\moira-wst-cache-mmu.patch
+```
+
+The commit must be pushed to the fork (`git -C third_party/moira push fork wst-timing-cache-mmu`) before another machine can run `git submodule update --init`.

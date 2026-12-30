@@ -1,0 +1,131 @@
+From 378a46b5e8dccac8d6fe2fd723dc27c0c913e222 Mon Sep 17 00:00:00 2001
+From: Andres Vettori <andresvettori@gmail.com>
+Date: Tue, 29 Dec 2026 21:19:34 -0300
+Subject: [PATCH] Cache timing-only mode and MMU030 walking flag for the WST
+ host
+
+Cache::timingOnly: tags and hit/miss behave as usual but a hit returns the longword currently in memory (no stale code or data after DMA or stores to cached code), for hosts that model timing only. MMU030::walking: set while a table walk reads or writes descriptors, so the host can tell those accesses from user-mode bus accesses.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ Moira/Cache/Cache.cpp | 22 +++++++++++++++++++---
+ Moira/Cache/Cache.h   |  8 ++++++++
+ Moira/MMU/MMU030.cpp  |  6 ++++++
+ Moira/MMU/MMU030.h    |  1 +
+ 4 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/Moira/Cache/Cache.cpp b/Moira/Cache/Cache.cpp
+index cdba2a7..f78a66a 100644
+--- a/Moira/Cache/Cache.cpp
++++ b/Moira/Cache/Cache.cpp
+@@ -49,6 +49,20 @@ Cache::insert(u32 addr, bool supervisor, u32 value)
+     valid[slot(addr)] = true;
+ }
+ 
++u32
++Cache::fresh(u32 logical, u8 fc, u32 cached) const
++{
++    if (!timingOnly) return cached;
++
++    u32 phys = logical;
++    if (moira.mmu.isEnabled()) {
++        auto p = moira.mmu.peek(logical, fc);
++        if (!p) return cached;
++        phys = *p;
++    }
++    try { return moira.read32(phys & moira.getAddrMask() & ~3u); } catch (...) { return cached; }
++}
++
+ int
+ Cache::validCount(u32 addr) const
+ {
+@@ -154,7 +168,7 @@ ICache::fill(u32 base, u32 &phys)
+         // Cache hit
+         //
+ 
+-        latch = { base, data[slot(base)] };
++        latch = { base, fresh(base, moira.getFC(), data[slot(base)]) };
+         return false;
+     
+     } else {
+@@ -202,7 +216,9 @@ ICache::fetch(u32 addr, bool &busAccess, u32 &phys)
+         busAccess = fill(base, phys);
+     }
+ 
+-    return (addr & 2) ? u16(latch.data & 0xFFFF) : u16(latch.data >> 16);
++    u32 word = latch.data;
++    if (timingOnly && !busAccess) word = fresh(base, moira.getFC(), word);   // a latch hit: memory's current content, too
++    return (addr & 2) ? u16(word & 0xFFFF) : u16(word >> 16);
+ }
+ 
+ void
+@@ -244,7 +260,7 @@ DCache::read(u32 addr, u8 fc, u32 &result)
+     // Serve the longword from the cache if possible
+     if (hit(addr, supervisor)) {
+         
+-        result = data[slot(addr)];
++        result = fresh(addr, fc, data[slot(addr)]);
+         return true;
+     }
+ 
+diff --git a/Moira/Cache/Cache.h b/Moira/Cache/Cache.h
+index 8343f0c..c564215 100644
+--- a/Moira/Cache/Cache.h
++++ b/Moira/Cache/Cache.h
+@@ -159,9 +159,17 @@ public:
+     // Indicates whether this cache is part of the emulated CPU (change via setEmulated)
+     bool emulated = false;
+ 
++    // Timing-only mode: tags and hit/miss behaviour as usual, but a hit returns the longword currently in
++    // memory (never stale code or data after DMA or after stores to cached code). For hosts that model
++    // a machine's timing, not its cache hazards.
++    bool timingOnly = false;
++
+     // Indicates whether the cache is emulated and enabled in the CACR
+     bool active = false;
+ 
++    // The longword a hit returns: the cached one, or memory's current content in timing-only mode
++    u32 fresh(u32 logical, u8 fc, u32 cached) const;
++
+     // Indicates whether the CACR freezes the cache (no new entries are allocated)
+     bool frozen = false;
+ 
+diff --git a/Moira/MMU/MMU030.cpp b/Moira/MMU/MMU030.cpp
+index 7aca7af..ba4e273 100644
+--- a/Moira/MMU/MMU030.cpp
++++ b/Moira/MMU/MMU030.cpp
+@@ -233,13 +233,19 @@ MMU030::translate(u32 addr, u8 fc, bool write, bool *ci, bool rmw)
+         // A bus error during the table search sets the B bit of the entry, and
+         // the access takes the bus error when it is retried (MC68030UM 9.2.1,
+         // 9.4). A frame supplied by the host is passed on.
++        walking = true;
+         try {
+             physAddr = walk(addr, fc, update, context);
+             status = context.status();
+         } catch (const BusError &e) {
++            walking = false;
+             if (e.custom) throw;
+             status = MMUSR_BUS_ERROR | MMUSR_INVALID;
++        } catch (...) {
++            walking = false;
++            throw;
+         }
++        walking = false;
+         line = atcInsert(addr, fc, physAddr, status, context.ci);
+     }
+     
+diff --git a/Moira/MMU/MMU030.h b/Moira/MMU/MMU030.h
+index 47a3ed2..fc34be7 100644
+--- a/Moira/MMU/MMU030.h
++++ b/Moira/MMU/MMU030.h
+@@ -72,6 +72,7 @@ class MMU030 {
+     mutable bool peeking = false;
+ 
+ public:
++    mutable bool walking = false;   // set while a table walk reads or writes descriptors (the 68030 walks tables as supervisor data)
+ 
+     /// CPU root pointer
+     u64 crp = 0;
+-- 
+2.56.1.windows.2
+

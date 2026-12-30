@@ -184,3 +184,25 @@ la instalacion de vcpkg usada.
 
 Verificar `CMAKE_MAKE_PROGRAM` y, si Ninja no existe en esa ruta, buscarlo en la
 instalacion de Visual Studio o agregar su directorio al entorno.
+
+## Building from a fresh clone (checklist)
+
+Everything the build needs is in the repository or is fetched by it:
+
+- **Sources**: this repo plus the `third_party/moira` submodule (the Moira fork, branch `wst-timing-cache-mmu`). `third_party/esp32ste` is a reference only and is not needed to build.
+- **Moira changes WST depends on**: `Cache::timingOnly` and `MMU030::walking` (and the ARM64 `move16Block` rename). They are in the fork commit that the submodule pointer records. If that commit cannot be fetched, apply `patches/moira-arm64-msvc.patch` and then `patches/moira-wst-cache-mmu.patch` on top of upstream Moira `990e3d5` (see [moira-arm64.md](moira-arm64.md)).
+- **Libraries**: SDL2, nlohmann-json, cpp-httplib and libslirp come from vcpkg through `vcpkg.json` (pinned baseline). libslirp pulls glib, pcre2, gettext and others and needs meson and msys2, which vcpkg downloads itself. The first configure on a machine with no vcpkg binary cache takes about an hour (glib/gettext); later ones restore from the cache in seconds. The runtime DLLs (`slirp-0.dll`, `glib-2.0-0.dll`, ...) are copied next to the executables by vcpkg.
+- **Tools**: Visual Studio 2022 Build Tools with the ARM64 C++ tools, Windows SDK, CMake and Ninja (the paths in `CMakePresets.json` must match the install), Git.
+- **Not in the repo (copyright)**: TOS ROMs, MagiC, FreeMiNT distributions, disk images. See [roms.md](roms.md) and [config.md](config.md). Unit tests do not need them.
+
+Commands (from a normal `cmd` or PowerShell, no need to load the Visual Studio environment first):
+
+```cmd
+git clone --recurse-submodules <repo-url> WST
+cd WST
+scripts\build-windows.cmd debug          rem configure + build everything (Debug)
+scripts\test-windows.cmd                 rem build Debug and run ctest (16 tests)
+scripts\build-windows.cmd release        rem worker, stexec, wst_frame_dump, wst_mkdisk, wst-tray
+```
+
+`VSDEVCMD` may point to another `VsDevCmd.bat` if Visual Studio is installed elsewhere. If the MSVC version or install folder differs from `CMakePresets.json`, edit the preset (compiler, linker, ninja, vcpkg toolchain paths).
