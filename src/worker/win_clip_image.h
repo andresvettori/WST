@@ -8,7 +8,7 @@ namespace wst {
 unsigned long clipboardSequence();                 // changes whenever any program changes the clipboard
 bool clipboardHasImage();                          // PNG or a bitmap is on the clipboard
 bool getClipboardImage(RgbImage& out);             // transparency is flattened onto white
-// Replaces the clipboard with text (UTF-8, may be empty) and/or a picture (may be null), in one go.
-bool setClipboardContent(const std::string& utf8Text, const RgbImage* image);
+// Replaces the clipboard with text (UTF-8, may be empty), a picture (may be null) and a vector enhanced metafile (may be null), in one go.
+bool setClipboardContent(const std::string& utf8Text, const RgbImage* image, void* emf = nullptr);   // emf: a HENHMETAFILE, owned by the clipboard afterwards
 
 }  // namespace wst

@@ -1,5 +1,6 @@
 #include "natfeats.h"
 #include "gem_img.h"
+#include "gem_meta.h"
 #include "st_machine.h"
 #include "atari_ste_audio.h"
 #include "atari_shifter.h"
@@ -767,12 +768,40 @@ static int testGemImg() {
     return 0;
 }
 
+static int testGemMeta() {
+    using namespace wst;
+    std::vector<std::int16_t> w = {-1, 24, 101, 2, 0, 0, 399, 299, 0, 0, 0, 0, 0, 0, 0};
+    w.resize(24, 0);
+    auto rec = [&](int op, int sub, std::vector<int> pts, std::vector<int> ints) {
+        w.push_back(std::int16_t(op)); w.push_back(std::int16_t(pts.size() / 2)); w.push_back(std::int16_t(ints.size())); w.push_back(std::int16_t(sub));
+        for (int v : pts) w.push_back(std::int16_t(v)); for (int v : ints) w.push_back(std::int16_t(v));
+    };
+    rec(17, 0, {}, {2});
+    rec(6, 0, {10, 10, 100, 40}, {});
+    rec(8, 0, {5, 6}, {'H', 'i'});
+    w.push_back(-1);
+    std::vector<std::uint8_t> b; for (auto v : w) { b.push_back(std::uint8_t(v & 255)); b.push_back(std::uint8_t((v >> 8) & 255)); }
+    GemMeta m; std::string err;
+    if (!parseGemMeta(b.data(), b.size(), m, &err) || m.recs.size() != 3 || m.recs[1].pts.size() != 4 || m.recs[1].pts[2] != 100 || m.recs[2].ints.size() != 2 || m.coords != 2 || m.xmax != 399 || !gemMetaHasDrawing(m)) { std::fprintf(stderr, "GEMMETA: parse failed %s\n", err.c_str()); return 1; }
+    for (std::size_t n = 0; n < b.size(); ++n) { GemMeta t; parseGemMeta(b.data(), n, t); }           // every cut parses or fails cleanly
+    // a Paint-style wrapper: escape 23 with the .IMG name, no drawing
+    w.assign({-1, 24, 101, 2}); w.resize(24, 0);
+    std::vector<int> ints = {0, 0, 0, 0, 0}; for (char c : std::string("SCRAP.IMG")) ints.push_back(c);
+    rec(5, 23, {0, 0, 639, 399}, ints); w.push_back(-1);
+    std::vector<std::uint8_t> pb; for (auto v : w) { pb.push_back(std::uint8_t(v & 255)); pb.push_back(std::uint8_t((v >> 8) & 255)); }
+    GemMeta pm;
+    if (!parseGemMeta(pb.data(), pb.size(), pm) || gemMetaHasDrawing(pm) || gemMetaBitmapName(pm) != "SCRAP.IMG") { std::fprintf(stderr, "GEMMETA: wrapper misread\n"); return 1; }
+    std::fprintf(stderr, "GEMMETA: ok\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;
     if (int rc = testHostFs()) return rc;
     if (int rc = testGemImg()) return rc;
+    if (int rc = testGemMeta()) return rc;
     if (int rc = testDmaSound()) return rc;
     if (int rc = testDmaRates()) return rc;
     if (int rc = testBlitter()) return rc;

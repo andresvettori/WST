@@ -151,8 +151,8 @@ bool getClipboardImage(RgbImage& out) {
     return false;
 }
 
-bool setClipboardContent(const std::string& utf8Text, const RgbImage* image) {
-    Clip c; if (!c.open) return false;
+bool setClipboardContent(const std::string& utf8Text, const RgbImage* image, void* emf) {
+    Clip c; if (!c.open) { if (emf) DeleteEnhMetaFile(static_cast<HENHMETAFILE>(emf)); return false; }
     EmptyClipboard();
     bool any = false;
     if (!utf8Text.empty()) {
@@ -164,6 +164,7 @@ bool setClipboardContent(const std::string& utf8Text, const RgbImage* image) {
             }
         }
     }
+    if (emf) { if (SetClipboardData(CF_ENHMETAFILE, static_cast<HENHMETAFILE>(emf))) any = true; else DeleteEnhMetaFile(static_cast<HENHMETAFILE>(emf)); }
     if (image && !image->empty()) {
         if (HGLOBAL g = makeDib(*image)) { if (SetClipboardData(CF_DIB, g)) any = true; else GlobalFree(g); }
         if (HGLOBAL g = makePng(*image)) { if (!SetClipboardData(pngFormat(), g)) GlobalFree(g); }

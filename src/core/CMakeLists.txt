@@ -7,6 +7,7 @@ add_library(wst_core STATIC
     natfeats.cpp
     hostfs.cpp
     gem_img.cpp
+    gem_meta.cpp
     slirp_backend.cpp
     atari_ikbd.cpp
     atari_dma_fdc.cpp

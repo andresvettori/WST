@@ -27,6 +27,7 @@
 #include "clip_text.h"
 #include "gem_img.h"
 #include "win_clip_image.h"
+#include "win_gem_player.h"
 
 namespace {
 
@@ -518,7 +519,7 @@ int main(int argc, char** argv) {
         struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; bool boot = false; } swapJob;
         std::vector<std::string> dropList;
         // Paste: the host clipboard text is typed into the guest as key events (two per VBL, ~25 characters a second).
-        std::uint64_t clipLastVbl = 0; std::size_t clipHostHash = 0; std::int64_t clipScrapStamp = 0, clipScrapSize = -1, clipImgStamp = 0, clipImgSize = -1; unsigned long clipSeq = wst::clipboardSequence();
+        std::uint64_t clipLastVbl = 0; std::size_t clipHostHash = 0; std::int64_t clipScrapStamp = 0, clipScrapSize = -1, clipImgStamp = 0, clipImgSize = -1, clipGemStamp = 0, clipGemSize = -1; unsigned long clipSeq = wst::clipboardSequence();
         std::vector<wst::KeyEv> pasteQueue; std::size_t pastePos = 0;
         int pasteHeldVbls = 0; int pasteWait = 0; const int pasteGap = std::getenv("WST_PASTE_GAP") ? std::max(1, std::atoi(std::getenv("WST_PASTE_GAP"))) : 2;   // VBLs between key events (FreeMiNT drops keys sent faster)
         auto startPaste = [&]() {
@@ -801,7 +802,7 @@ int main(int argc, char** argv) {
                     clipLastVbl = machine.vblCount();
                     namespace fs = std::filesystem;
                     std::error_code ec;
-                    const fs::path dir = clipDir / "CLIPBRD", scrap = dir / "SCRAP.TXT", scrapImg = dir / "SCRAP.IMG";
+                    const fs::path dir = clipDir / "CLIPBRD", scrap = dir / "SCRAP.TXT", scrapImg = dir / "SCRAP.IMG", scrapGem = dir / "SCRAP.GEM";
                     auto sig = [&](const fs::path& p, std::int64_t& stamp, std::int64_t& size) {
                         std::error_code e; const bool ex = fs::exists(p, e);
                         stamp = ex ? fs::last_write_time(p, e).time_since_epoch().count() : 0; size = ex ? std::int64_t(fs::file_size(p, e)) : -1;
@@ -843,16 +844,27 @@ int main(int argc, char** argv) {
                             }
                         }
                     }
-                    if (wroteScrap) { sig(scrap, clipScrapStamp, clipScrapSize); sig(scrapImg, clipImgStamp, clipImgSize); }
-                    // Atari -> Windows: a program wrote SCRAP.TXT and/or SCRAP.IMG (SCRAP.GEM is left alone, for the guest's own programs)
-                    std::int64_t ts, tz, is, iz; sig(scrap, ts, tz); sig(scrapImg, is, iz);
-                    if (ts != clipScrapStamp || tz != clipScrapSize || is != clipImgStamp || iz != clipImgSize) {
-                        const bool imgChanged = is != clipImgStamp || iz != clipImgSize;
-                        clipScrapStamp = ts; clipScrapSize = tz; clipImgStamp = is; clipImgSize = iz;
+                    if (wroteScrap) { sig(scrap, clipScrapStamp, clipScrapSize); sig(scrapImg, clipImgStamp, clipImgSize); sig(scrapGem, clipGemStamp, clipGemSize); }
+                    // Atari -> Windows: a program wrote SCRAP.TXT, SCRAP.IMG and/or SCRAP.GEM. A metafile that draws (not just the wrapper GEM Paint writes
+                    // around its IMG) goes to Windows as a vector enhanced metafile plus its raster; otherwise the IMG, otherwise the text.
+                    std::int64_t ts, tz, is, iz, gs, gz; sig(scrap, ts, tz); sig(scrapImg, is, iz); sig(scrapGem, gs, gz);
+                    if (ts != clipScrapStamp || tz != clipScrapSize || is != clipImgStamp || iz != clipImgSize || gs != clipGemStamp || gz != clipGemSize) {
+                        const bool imgChanged = is != clipImgStamp || iz != clipImgSize, gemChanged = gs != clipGemStamp || gz != clipGemSize;
+                        clipScrapStamp = ts; clipScrapSize = tz; clipImgStamp = is; clipImgSize = iz; clipGemStamp = gs; clipGemSize = gz;
                         const std::string text = tz > 0 ? wst::atariToUtf8(readAll(scrap)) : std::string();
+                        bool done = false;
+                        if (gz > 0 && gemChanged && !(imgChanged && is > gs)) {
+                            const std::string raw = readAll(scrapGem);
+                            wst::GemMeta meta; wst::RgbImage ras; void* emf = nullptr;
+                            if (wst::parseGemMeta(reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size(), meta) && wst::gemMetaHasDrawing(meta) && wst::renderGemMeta(meta, ras, &emf)) {
+                                clipHostHash = text.empty() ? 0 : std::hash<std::string>{}(text);
+                                if (wst::setClipboardContent(text, &ras, emf)) { clipSeq = wst::clipboardSequence(); setNotice("Copied a drawing (" + std::to_string(meta.recs.size()) + " GEM records) from the guest"); done = true; }
+                            }
+                        }
                         wst::RgbImage im; bool haveImg = false;
-                        if (iz > 0) { const std::string raw = readAll(scrapImg); haveImg = wst::decodeGemImg(reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size(), im); }
-                        if (haveImg && (imgChanged || text.empty())) {
+                        if (!done && iz > 0) { const std::string raw = readAll(scrapImg); haveImg = wst::decodeGemImg(reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size(), im); }
+                        if (done) {
+                        } else if (haveImg && (imgChanged || text.empty())) {
                             clipHostHash = text.empty() ? 0 : std::hash<std::string>{}(text);
                             if (wst::setClipboardContent(text, &im)) { clipSeq = wst::clipboardSequence(); setNotice("Copied a " + std::to_string(im.w) + "x" + std::to_string(im.h) + " picture from the guest"); }
                         } else if (!text.empty()) {

@@ -1067,3 +1067,13 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Profile key `clipboard.folder` (one letter): the worker creates `%TEMP%\wst-clip-<pid>\CLIPBRD`, adds it to the HOSTFS mounts (read and write) and uses it as `clipDir` of the existing SCRAP.TXT / SCRAP.IMG sync; the GEMDOS-bridge clipboard is skipped when it is on. A letter used by `storage.hostfs` is refused with a message. Tray: Clipboard group.
 - Verified in FreeMiNT: text both ways, and a picture copied in AniPlayer pasted into Windows Paint. Windows to guest picture: the generated XIMG (1280x358, 8 planes) opens correctly in zView; no guest program with Paste of pictures tried yet.
 - Verified (AniPlayer, TT, FreeMiNT): a colour JPG copied in the guest arrives in Windows with its colours when the profile monitor is `color`; with `monitor: mono` the guest's palette is a grey ramp, so the exported XIMG (and the Windows picture) is grey. The converter is faithful to the file.
+
+## Clipboard drawings: SCRAP.GEM (GEM VDI metafile) to Windows
+
+- Reference: Seasip, "Format of GEM metafile (.GEM)" (https://www.seasip.info/Gem/ff_gem.html): 24-word little-endian header (-1, length, version, coords 0 = NDC / 2 = raster, extents, page size in 0.1 mm, flags), records `command, n_points, n_integers, subcommand` + points + integers, ended by -1; the escape 5/23 wrapper GEM Paint writes around an IMG.
+- `src/core/gem_meta.{h,cpp}` (portable): `parseGemMeta` (a cut file keeps the records that arrived), `gemMetaHasDrawing`, `gemMetaBitmapName`.
+- `src/worker/win_gem_player.{h,cpp}`: plays the records through GDI into an enhanced metafile (frame from the display's real size) and a raster of it (1x to 4x). Supported: v_pline, v_pmarker, v_gtext, v_fillarea, GDP bar/arc/pie/circle/ellipse/elliptic arc and pie/rounded rectangle/justified text, vr_recfl, vs_color, line type/width/colour, marker type/height/colour, text height/point/rotation/font/colour/effects/alignment, fill interior/style/colour/perimeter, vs_clip.
+- Worker sync: a changed `SCRAP.GEM` that draws something wins over `SCRAP.IMG` unless the IMG is newer; the clipboard gets text + EMF + DIB + PNG in one transaction.
+- Tools: `wst_gem_render in.gem out.png` renders a metafile with the same player (checked visually with a synthetic file: polyline, filled triangle, hatched bar, dithered circle, ellipse, arc, normal and bold text).
+- Test `phase_g` `testGemMeta`: parse, every cut of the file, Paint wrapper with its IMG name.
+- Not verified with a real guest program writing SCRAP.GEM yet.
