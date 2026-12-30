@@ -39,6 +39,10 @@ public:
     virtual void setText(const std::string& utf8) = 0; // the guest copied something
 };
 
+// A host folder offered to FreeMiNT as a drive of the HOSTFS feature (u:\<letter>).
+struct HostMount { char letter = 'H'; std::string path; bool readOnly = false; };
+class HostFs;
+
 // Guest memory access used by the NatFeats calls (supervisor view, no side effects expected).
 struct NfMemory {
     std::function<std::uint8_t(std::uint32_t)> rd8;
@@ -52,18 +56,21 @@ struct NfMemory {
 // The guest reaches them through a stub `dc.w $730x ; rts` called with a normal subroutine call, so the return address
 // is at the stack pointer and the arguments follow it as 32-bit longs. Ids are (index + 1) << 20 in registration order.
 // Features: NF_NAME, NF_VERSION, NF_SHUTDOWN, NF_STDERR and, when given, ETHERNET
-// and CLIPBRD (the ARAnyM clipboard feature the FreeMiNT aranym.xfs driver uses: u:\host\clipbrd\scrap.txt), in that order
+// CLIPBRD (the ARAnyM clipboard feature the FreeMiNT aranym.xfs driver uses: u:\host\clipbrd\scrap.txt) and HOSTFS (host folders for hostfs.xfx), in that order
 // (the FreeMiNT nfeth.xif / ARAnyM protocol, API version 5, one unit, interrupt level 3).
 class NatFeats {
 public:
     static constexpr std::uint32_t kEthApiVersion = 5;
     static constexpr unsigned kIntLevel = 3;
 
-    explicit NatFeats(NfMemory mem) : mem_(std::move(mem)) {}
+    explicit NatFeats(NfMemory mem);
+    ~NatFeats();
     void setNetwork(std::unique_ptr<NetBackend> net) { net_ = std::move(net); }
     bool hasNetwork() const { return net_ != nullptr; }
     void setClipboard(std::unique_ptr<ClipboardHost> c) { clip_ = std::move(c); }
     bool hasClipboard() const { return clip_ != nullptr; }
+    void setHostFs(std::vector<HostMount> mounts);   // HOSTFS: host folders as FreeMiNT drives (needs hostfs.xfx in the guest)
+    bool hasHostFs() const { return hostfs_ != nullptr; }
 
     std::uint32_t nfId(std::uint32_t sp);     // opcode $7300 -> D0
     std::uint32_t nfCall(std::uint32_t sp);   // opcode $7301 -> D0
@@ -77,7 +84,7 @@ private:
     enum EthFn { kGetVersion = 0, kIntLevelFn, kIrq, kStart, kStop, kReadLength, kReadBlock, kWriteBlock, kGetMac, kGetIpHost, kGetIpAtari, kGetNetmask };
     std::uint32_t ethCall(unsigned sub, std::uint32_t sp);
     std::uint32_t clipCall(unsigned sub, std::uint32_t sp);
-    enum class Feature { None, Name, Version, Shutdown, Stderr, Ethernet, Clipbrd };
+    enum class Feature { None, Name, Version, Shutdown, Stderr, Ethernet, Clipbrd, Hostfs };
     Feature featureAt(unsigned index) const;                // index 1..: registration order
     std::string readString(std::uint32_t addr, std::size_t max = 255) const;
     std::uint32_t putString(std::uint32_t buf, std::uint32_t maxlen, const std::string& s);
@@ -86,6 +93,7 @@ private:
     NfMemory mem_;
     std::unique_ptr<NetBackend> net_;
     std::unique_ptr<ClipboardHost> clip_;
+    std::unique_ptr<HostFs> hostfs_;
     std::string clipBuf_;                // CLIPBRD: the text being read by the guest (ST charset) or collected from it
     bool clipRead_ = true, clipDirty_ = false;
     std::vector<std::uint8_t> packet_;   // the received frame waiting to be read (one slot, as in ARAnyM)

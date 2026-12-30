@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "clip_text.h"
+#include "hostfs.h"
 
 namespace wst {
 
@@ -37,20 +38,26 @@ std::uint32_t NatFeats::putString(std::uint32_t buf, std::uint32_t maxlen, const
     return std::uint32_t(s.size());
 }
 
+NatFeats::NatFeats(NfMemory mem) : mem_(std::move(mem)) {}
+NatFeats::~NatFeats() = default;
+
+void NatFeats::setHostFs(std::vector<HostMount> mounts) { hostfs_ = std::make_unique<HostFs>(mem_, std::move(mounts)); }
+
 NatFeats::Feature NatFeats::featureAt(unsigned index) const {
     // Registration order: the four base features, then ETHERNET if there is a network, then CLIPBRD if there is a clipboard.
     static const Feature base[] = {Feature::Name, Feature::Version, Feature::Shutdown, Feature::Stderr};
     if (index >= 1 && index <= 4) return base[index - 1];
     unsigned next = 5;
     if (net_) { if (index == next) return Feature::Ethernet; ++next; }
-    if (clip_ && index == next) return Feature::Clipbrd;
+    if (clip_) { if (index == next) return Feature::Clipbrd; ++next; }
+    if (hostfs_ && index == next) return Feature::Hostfs;
     return Feature::None;
 }
 
 std::uint32_t NatFeats::nfId(std::uint32_t sp) {
     static const bool trace = std::getenv("WST_NFTRACE") != nullptr;
     const std::string name = readString(mem_.rd32(sp + 4), 79);
-    static const char* const names[] = {"", "NF_NAME", "NF_VERSION", "NF_SHUTDOWN", "NF_STDERR", "ETHERNET", "CLIPBRD"};
+    static const char* const names[] = {"", "NF_NAME", "NF_VERSION", "NF_SHUTDOWN", "NF_STDERR", "ETHERNET", "CLIPBRD", "HOSTFS"};
     std::uint32_t id = 0;
     for (unsigned i = 1; i <= 8 && !id; ++i) {
         const Feature f = featureAt(i);
@@ -82,6 +89,7 @@ std::uint32_t NatFeats::nfCall(std::uint32_t sp) {
         return std::uint32_t(t.size());
     }
     case Feature::Clipbrd: return clipCall(sub, sp);
+    case Feature::Hostfs: return hostfs_->call(sub, sp);
     default: return ethCall(sub, sp);
     }
 }

@@ -154,3 +154,18 @@ Guest setup (the files come from the FreeMiNT snapshot `freemint-latest-aranym.z
 - the kernel must be built with NatFeats: the stock `mint030.prg` is not (`aranym.xfs` is silently skipped and `u:\host` never appears). Use `mint030h.prg` under the name `mint030.prg` (see the network section above). Verified: with it `u:\host\clipbrd` exists and text copies both ways between QED and Windows.
 
 Writes from the guest reach the Windows clipboard when the guest closes the file; reads fetch the Windows clipboard when the guest opens it. The window title shows "Copied N characters from the guest".
+
+## Host folders as FreeMiNT drives (`storage.hostfs`, NatFeats HOSTFS)
+
+`storage.hostfs` (profile, default none): a list of `{ "letter": "H", "path": "C:\\Users\\me\\Atari", "mode": "direct" | "readonly" }`. Each entry becomes `u:\h` (the letter, lower case) in FreeMiNT, with the folder's files and subfolders readable and writable from MiNT programs, long names included. It is the ARAnyM HOSTFS protocol (API version 4) answered by WST through the NatFeat `HOSTFS`, so it needs the FreeMiNT driver `hostfs.xfx` (see below) and a kernel with NatFeats (`mint030h.prg` under the name `mint030.prg`, as for `clipboard.nf`).
+
+```json
+"storage": { "hostfs": [ { "letter": "H", "path": "C:\\Users\\me\\Atari\\shared", "mode": "direct" } ] }
+```
+
+- The host folder is always taken from the profile, never from the guest: the guest only picks a letter that exists in the list.
+- `readonly`: every write (create, delete, rename, attributes, times) is refused with a "write protected" error. `overlay` is not available for HOSTFS and is treated as `readonly`.
+- Names: MiNT shows long names; in the TOS domain (a TOS program, or a drive MiNT mounts with TOS name rules) the names are shortened to 8+3 with a `~XX` hash and found again from that short name. Names with `\ / : * ? " < > |`, trailing dots or spaces and the Windows device names (`CON`, `NUL`, ...) are refused.
+- Files are marked executable when their extension is `.prg .app .tos .ttp .gtp .acc .sh`. Owner and group are 0, permissions follow the host read-only attribute. There are no symbolic or hard links.
+- Guest setup: copy `hostfs.xfx` (from the FreeMiNT snapshot `freemint-latest-aranym.zip`, folder `aranym/`; version 0.04) into the MiNT system folder, with the NatFeats kernel; MiNT then offers the drive as `u:\h`.
+- Diagnostics: `WST_HOSTFS_TRACE=1` prints every HOSTFS sub-function and its result.

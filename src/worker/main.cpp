@@ -277,6 +277,15 @@ int main(int argc, char** argv) {
             machine.natFeats()->setClipboard(std::move(c));
             std::fprintf(stderr, "Clipboard: NatFeats CLIPBRD (load aranym.xfs in FreeMiNT, XaAES clipboard = u:\\host\\clipbrd\\)\n");
         }
+        if (prof.hostfs && !prof.hostfs->empty()) {      // NatFeats HOSTFS: host folders as FreeMiNT drives (hostfs.xfx in the guest)
+            if (!machine.natFeats()) machine.enableNatFeats(nullptr);
+            std::vector<wst::HostMount> hm;
+            for (const auto& d : *prof.hostfs) {
+                hm.push_back({d.letter, d.path, d.readOnly});
+                std::fprintf(stderr, "HOSTFS: %c: = %s (%s)\n", d.letter, d.path.c_str(), d.readOnly ? "read only" : "read and write");
+            }
+            machine.natFeats()->setHostFs(std::move(hm));
+        }
         if (prof.cpuCaches && !*prof.cpuCaches) { machine.iCache.setEmulated(false); machine.dCache.setEmulated(false); std::fprintf(stderr, "CPU caches: off\n"); }
         machine.setMonochrome(prof.monitor && *prof.monitor == "mono");
         machine.reset();

@@ -43,6 +43,7 @@ struct Profile {
     std::optional<FloppySlot> floppyA, floppyB;
     std::optional<std::vector<DriveMap>> drives;   // a layer replaces the whole list
     std::optional<std::vector<HardDisk>> hardDisks;   // a layer replaces the whole list
+    std::optional<std::vector<DriveMap>> hostfs;     // NatFeats HOSTFS: host folders as FreeMiNT drives (u:\<letter>, letter A..Z); modes direct | readonly
     std::optional<bool> autorunFloppies;           // floppy images (.st/.msa) boot at once (default true); false: desktop first, the disk inserted after it is up
     std::optional<bool> gemdos;                    // true: GEMDOS bridge (host folders as drives); unset/false: simple floppy of the program folder
     std::optional<std::string> onFolderChange;     // simple floppy mode, folder changed since the cache was made: "update" (default) | "ask" | "ignore"

@@ -5,6 +5,7 @@ add_library(wst_core STATIC
     atari_acia.cpp
     atari_scc.cpp
     natfeats.cpp
+    hostfs.cpp
     slirp_backend.cpp
     atari_ikbd.cpp
     atari_dma_fdc.cpp

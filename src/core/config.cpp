@@ -31,7 +31,7 @@ std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(),
 Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches);
-    over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
+    over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hostfs, o.hostfs); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
     over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.networkHostAccess, o.networkHostAccess); over(r.clipboardSync, o.clipboardSync); over(r.clipboardNf, o.clipboardNf); over(r.autorunFloppies, o.autorunFloppies);
     return r;
 }
@@ -68,6 +68,20 @@ Profile profileFromJson(const std::string& text, std::string& error) {
                     if (!h.path.empty()) v.push_back(h);
                 }
                 p.hardDisks = std::move(v);
+            }
+            if (s->contains("hostfs") && (*s)["hostfs"].is_array()) {
+                std::vector<DriveMap> v;
+                for (const auto& d : (*s)["hostfs"]) {
+                    DriveMap m;
+                    const std::string l = d.value("letter", "H");
+                    m.letter = l.empty() ? 'H' : static_cast<char>(std::toupper(static_cast<unsigned char>(l[0])));
+                    if (m.letter < 'A' || m.letter > 'Z') continue;
+                    m.path = d.value("path", "");
+                    m.mode = modeFrom(lower(d.value("mode", "direct")));
+                    m.readOnly = m.mode != DiskMode::Direct;      // overlay is not available for HOSTFS: treated as read only
+                    if (!m.path.empty()) v.push_back(m);
+                }
+                p.hostfs = std::move(v);
             }
             if (s->contains("drives")) {
                 std::vector<DriveMap> v;
@@ -126,6 +140,11 @@ std::string profileToJson(const Profile& p) {
         json arr = json::array();
         for (const auto& h : *p.hardDisks) arr.push_back({{"bus", h.bus}, {"unit", h.unit}, {"path", h.path}, {"mode", modeName(h.mode)}});
         s["hardDisks"] = arr;
+    }
+    if (p.hostfs) {
+        json arr = json::array();
+        for (const auto& d : *p.hostfs) arr.push_back({{"letter", std::string(1, d.letter)}, {"path", d.path}, {"mode", modeName(d.mode)}});
+        s["hostfs"] = arr;
     }
     if (p.drives) {
         json arr = json::array();

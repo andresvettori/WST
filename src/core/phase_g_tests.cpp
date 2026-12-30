@@ -4,6 +4,9 @@
 #include "atari_shifter.h"
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -332,6 +335,131 @@ static int testWideLeftSte(const char* rom) {
     return 0;
 }
 
+
+// HOSTFS against a temporary host folder, through the same sub-functions the FreeMiNT hostfs.xfx driver calls.
+static int testHostFs() {
+    namespace fsx = std::filesystem;
+    const fsx::path base = fsx::temp_directory_path() / ("wst_hostfs_test_" + std::to_string(std::uint64_t(std::chrono::steady_clock::now().time_since_epoch().count())));
+    fsx::create_directories(base / "Sub");
+    { std::ofstream f(base / "Long File Name.txt", std::ios::binary); f << "hello"; }
+
+    std::vector<std::uint8_t> mem(0x10000, 0);
+    wst::NfMemory nm;
+    nm.rd8 = [&](std::uint32_t a) { return mem[a & 0xFFFF]; };
+    nm.wr8 = [&](std::uint32_t a, std::uint8_t v) { mem[a & 0xFFFF] = v; };
+    auto put32 = [&](std::uint32_t a, std::uint32_t v) { for (int i = 0; i < 4; ++i) mem[a + i] = std::uint8_t(v >> (24 - 8 * i)); };
+    auto put16 = [&](std::uint32_t a, std::uint32_t v) { mem[a] = std::uint8_t(v >> 8); mem[a + 1] = std::uint8_t(v); };
+    auto get32 = [&](std::uint32_t a) { return (std::uint32_t(mem[a]) << 24) | (std::uint32_t(mem[a + 1]) << 16) | (std::uint32_t(mem[a + 2]) << 8) | mem[a + 3]; };
+    auto get16 = [&](std::uint32_t a) { return std::uint32_t(mem[a] << 8 | mem[a + 1]); };
+    auto putStr = [&](std::uint32_t a, const std::string& s) { for (char c : s) mem[a++] = std::uint8_t(c); mem[a] = 0; };
+    auto getStr = [&](std::uint32_t a) { std::string s; while (mem[a]) s.push_back(char(mem[a++])); return s; };
+    const std::uint32_t sp = 0x1000, kNames = 0x2000;
+    const std::uint32_t kFs = 0x4000, kFsDev = 0x4100, kRoot = 0x5000, kRes = 0x5010, kX = 0x6000, kFp = 0x7000, kBuf = 0x8000, kDir = 0x9000, kEnt = 0xA000;
+    wst::NatFeats nf(nm);
+    nf.setHostFs({{'h', base.string(), false}});
+    putStr(kNames, "HOSTFS"); put32(sp + 4, kNames);
+    const std::uint32_t id = nf.nfId(sp);
+    REQUIRE(id == 0x500000);
+    auto hcall = [&](unsigned sub, std::uint32_t a0 = 0, std::uint32_t a1 = 0, std::uint32_t a2 = 0, std::uint32_t a3 = 0, std::uint32_t a4 = 0, std::uint32_t a5 = 0) {
+        put32(sp, 0); put32(sp + 4, id + sub);
+        const std::uint32_t a[6] = {a0, a1, a2, a3, a4, a5};
+        for (int i = 0; i < 6; ++i) put32(sp + 8 + 4 * i, a[i]);
+        return std::int32_t(nf.nfCall(sp));
+    };
+    auto nameAt = [&](std::uint32_t a, const std::string& s) { putStr(a, s); return a; };
+    REQUIRE(hcall(0) == 4);
+    REQUIRE(hcall(1) == (1 << 7));
+    REQUIRE(hcall(2, 7, nameAt(kNames + 0x100, "u:\\h"), 0, 1, kFs, kFsDev) == 0);      // XFS_INIT
+    REQUIRE(hcall(2, 8, nameAt(kNames + 0x100, "u:\\z"), 0, 1, kFs, kFsDev) == -34);    // not in the profile: refused
+    REQUIRE(hcall(3, 7, kRoot) == 0 && get32(kRoot) == kFs && get16(kRoot + 4) == 7 && get32(kRoot + 8) != 0);   // XFS_ROOT
+    // lookup + xattr of a directory (any case) and a long file name
+    REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, "SUB"), kRes) == 0);
+    REQUIRE(hcall(7, kRes, kX) == 0 && (get16(kX) & 0170000) == 040000);
+    REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, "Long File Name.txt"), kRes) == 0);
+    REQUIRE(hcall(7, kRes, kX) == 0 && get32(kX + 16) == 5 && (get16(kX) & 0170000) == 0100000);
+    REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, "missing"), kRes) == -33);
+    REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, "..\\x"), kRes) == -33 && hcall(4, kRoot, nameAt(kNames + 0x100, "a:b"), kRes) == -33);   // no way out of the folder
+    REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, ".."), kRes) == -200);             // the root has no parent: the kernel crosses the mount point
+    // open, read, seek, close
+    for (int i = 0; i < 12; ++i) mem[kFp + 12 + i] = mem[kRes + i];
+    put16(kFp, 0); put16(kFp + 2, 0);                                                  // links 0 (closes at once), O_RDONLY
+    REQUIRE(hcall(34, kFp) == 0);
+    REQUIRE(hcall(36, kFp, kBuf, 100) == 5 && std::string(reinterpret_cast<char*>(&mem[kBuf]), 5) == "hello");
+    REQUIRE(hcall(37, kFp, 1, 0) == 1 && hcall(36, kFp, kBuf, 100) == 4 && mem[kBuf] == 'e');
+    REQUIRE(hcall(37, kFp, 0, 2) == 5);
+    REQUIRE(hcall(40, kFp, 0) == 0);
+    // create, write, rename, remove
+    REQUIRE(hcall(5, kRoot, nameAt(kNames + 0x100, "NEW.TXT"), 0644, 0, kRes) == 0);   // XFS_CREATE: an all-capitals TOS name is stored in lower case
+    REQUIRE(fsx::exists(base / "new.txt"));
+    for (int i = 0; i < 12; ++i) mem[kFp + 12 + i] = mem[kRes + i];
+    put16(kFp, 0); put16(kFp + 2, 0x201);                                              // O_WRONLY | O_CREAT
+    REQUIRE(hcall(34, kFp) == 0);
+    putStr(kBuf, "abc");
+    REQUIRE(hcall(35, kFp, kBuf, 3) == 3 && hcall(40, kFp, 0) == 0);
+    { std::ifstream f(base / "new.txt", std::ios::binary); std::string s((std::istreambuf_iterator<char>(f)), {}); REQUIRE(s == "abc"); }
+    REQUIRE(hcall(15, kRoot, nameAt(kNames + 0x100, "NEW.TXT"), kRoot, nameAt(kNames + 0x180, "moved.txt")) == 0);   // XFS_RENAME
+    REQUIRE(!fsx::exists(base / "new.txt") && fsx::exists(base / "moved.txt"));
+    REQUIRE(hcall(11, kRoot, nameAt(kNames + 0x100, "dir2"), 0755) == 0 && fsx::is_directory(base / "dir2"));          // XFS_MKDIR
+    REQUIRE(hcall(11, kRoot, nameAt(kNames + 0x100, "dir2"), 0755) == -85);
+    REQUIRE(hcall(12, kRoot, nameAt(kNames + 0x100, "moved.txt")) == -36);              // rmdir of a file
+    REQUIRE(hcall(13, kRoot, nameAt(kNames + 0x100, "dir2")) == -36);                   // unlink of a directory
+    REQUIRE(hcall(13, kRoot, nameAt(kNames + 0x100, "moved.txt")) == 0 && !fsx::exists(base / "moved.txt"));
+    REQUIRE(hcall(12, kRoot, nameAt(kNames + 0x100, "dir2")) == 0 && !fsx::exists(base / "dir2"));
+    // directory listing, long names (flags 0) and the TOS domain (flags 1)
+    for (std::uint32_t flags : {0u, 1u}) {
+        for (int i = 0; i < 12; ++i) mem[kDir + i] = mem[kRoot + i];
+        REQUIRE(hcall(16, kDir, flags) == 0);
+        std::vector<std::string> names;
+        for (int guard = 0; guard < 20; ++guard) {
+            const std::int32_t r = hcall(17, kDir, kEnt, 64, kRes);
+            if (r == -49) break;
+            REQUIRE(r == 0);
+            names.push_back(flags ? getStr(kEnt) : getStr(kEnt + 4));
+            if (flags) {                                                               // the 8+3 name finds the same file again
+                REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, names.back()), kX + 0x100) == 0);
+            }
+        }
+        std::sort(names.begin(), names.end());
+        REQUIRE(names.size() == 2);
+        if (!flags) REQUIRE(names[0] == "Long File Name.txt" && names[1] == "Sub");
+        else REQUIRE(names[0].size() == 12 && names[0].compare(0, 6, "LONG_~") == 0 && names[0].compare(8, 4, ".TXT") == 0 && names[1] == "SUB");
+        REQUIRE(hcall(18, kDir) == 0);                                                 // rewind
+        REQUIRE(hcall(17, kDir, kEnt, 64, kRes) == 0);
+        REQUIRE(hcall(19, kDir) == 0);
+    }
+    // names relative to the root, parent of a subdirectory, free space, pathconf
+    REQUIRE(hcall(4, kRoot, nameAt(kNames + 0x100, "Sub"), kRes) == 0);
+    REQUIRE(hcall(14, kRoot, kRes, kBuf, 64) == 0 && getStr(kBuf) == "\\Sub");
+    REQUIRE(hcall(14, kRoot, kRes, kBuf, 3) == -64);
+    REQUIRE(hcall(4, kRes, nameAt(kNames + 0x100, ".."), kX + 0x100) == 0 && hcall(14, kRoot, kX + 0x100, kBuf, 64) == 0 && getStr(kBuf).empty());
+    REQUIRE(hcall(21, kRoot, kBuf) == 0 && get32(kBuf + 4) > 0 && get32(kBuf + 8) == 4096);
+    REQUIRE(hcall(20, kRoot, 3) == 255 && hcall(20, kRoot, -1 & 0xFFFF) == 9);
+    REQUIRE(hcall(23, kRoot, kBuf, 32) == 0 && !getStr(kBuf).empty());                 // the volume label is the folder's name
+    REQUIRE(hcall(30, kX + 0x100, kRes) == 0 && get32(kX + 0x100 + 8) != get32(kRes + 8));   // XFS_DUPCOOKIE: a new node for the same place
+    REQUIRE(hcall(29, kX + 0x100) == 0);                                              // release
+    // read-only drive
+    {
+        wst::NatFeats ro(nm);
+        ro.setHostFs({{'R', base.string(), true}});
+        putStr(kNames, "HOSTFS"); put32(sp + 4, kNames);
+        const std::uint32_t rid = ro.nfId(sp);
+        auto rcall = [&](unsigned sub, std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t a4, std::uint32_t a5) {
+            put32(sp, 0); put32(sp + 4, rid + sub);
+            const std::uint32_t a[6] = {a0, a1, a2, a3, a4, a5};
+            for (int i = 0; i < 6; ++i) put32(sp + 8 + 4 * i, a[i]);
+            return std::int32_t(ro.nfCall(sp));
+        };
+        REQUIRE(rcall(2, 3, nameAt(kNames + 0x100, "u:\\r"), 0, 1, kFs, kFsDev) == 0);
+        REQUIRE(rcall(3, 3, kRoot, 0, 0, 0, 0) == 0);
+        REQUIRE(rcall(11, kRoot, nameAt(kNames + 0x100, "nope"), 0755, 0, 0, 0) == -13);
+        REQUIRE(rcall(5, kRoot, nameAt(kNames + 0x100, "nope.txt"), 0644, 0, kRes, 0) == -13);
+        REQUIRE(!fsx::exists(base / "nope") && !fsx::exists(base / "nope.txt"));
+    }
+    std::error_code ec;
+    fsx::remove_all(base, ec);
+    return 0;
+}
+
 // NatFeats and the ETHERNET feature against the loopback backend, through the same calls the FreeMiNT nfeth driver makes.
 static int testNatFeats() {
     std::vector<std::uint8_t> mem(0x10000, 0);
@@ -596,6 +724,7 @@ int main(int argc, char** argv) {
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;
+    if (int rc = testHostFs()) return rc;
     if (int rc = testDmaSound()) return rc;
     if (int rc = testDmaRates()) return rc;
     if (int rc = testBlitter()) return rc;
