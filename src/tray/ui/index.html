@@ -97,6 +97,11 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
    <table id="pdr"><thead><tr><th>Drive</th><th>Folder</th><th>Writes</th><th></th></tr></thead><tbody></tbody></table>
    <button class="b" id="pdradd">Add folder</button>
   </fieldset>
+  <fieldset><legend>Host folders for FreeMiNT (NatFeats HOSTFS)</legend>
+   <table id="phf"><thead><tr><th>Drive</th><th>Folder</th><th>Writes</th><th></th></tr></thead><tbody></tbody></table>
+   <button class="b" id="phfadd">Add folder</button>
+   <div class="set" style="margin-top:6px">Needs the NatFeats kernel and <code>hostfs.xfs</code> in the MiNT folder (see docs/config.md). Appears as <code>u:\x</code>.</div>
+  </fieldset>
   <div id="pmsg"></div>
  </div>
 </div>
@@ -240,7 +245,15 @@ function renderProf(){
   const br=el('button',{className:'b',textContent:'Browse'});br.onclick=()=>pickInto(path,'folder','');
   const mode=mkSel([['direct','Direct'],['overlay','Overlay (safe)'],['readonly','Read-only']],d.mode||'direct',e=>d.mode=e.target.value);
   const del=el('button',{className:'b',textContent:'Remove'});del.onclick=()=>{pcur.storage.drives.splice(i,1);if(!pcur.storage.drives.length)delete pcur.storage.drives;renderProf()};
-  [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));db.append(tr)})}
+  [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));db.append(tr)})
+ const hb=$('#phf tbody');hb.innerHTML='';
+ (get(pcur,'storage.hostfs')||[]).forEach((d,i)=>{const tr=el('tr');
+  const l=el('input',{value:d.letter||'',maxLength:1});l.style.width='50px';l.oninput=()=>d.letter=l.value.toUpperCase();
+  const path=el('input',{value:d.path||''});path.oninput=()=>d.path=path.value;
+  const br=el('button',{className:'b',textContent:'Browse'});br.onclick=()=>pickInto(path,'folder','');
+  const mode=mkSel([['direct','Direct'],['readonly','Read-only']],d.mode||'direct',e=>d.mode=e.target.value);
+  const del=el('button',{className:'b',textContent:'Remove'});del.onclick=()=>{pcur.storage.hostfs.splice(i,1);if(!pcur.storage.hostfs.length)delete pcur.storage.hostfs;renderProf()};
+  [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));hb.append(tr)})}
 function collectProf(){
  $$('#pform [data-pf]').forEach(e=>{let v=e.value;if(v!==''){if(e.dataset.t==='num'){v=Number(v);if(Number.isNaN(v))v=undefined}else if(e.dataset.t==='sel'&&(v==='true'||v==='false'))v=v==='true'}set(pcur,e.dataset.pf,v)});
  ['storage.floppyA','storage.floppyB'].forEach(k=>{const f=get(pcur,k);if(f&&!f.path&&!f.mode)set(pcur,k,undefined)});
@@ -248,10 +261,12 @@ function collectProf(){
  return pcur}
 $('#phdadd').onclick=()=>{collectProf();const a=get(pcur,'storage.hardDisks')||[];const used=a.filter(h=>(h.bus||'acsi')==='acsi').map(h=>h.unit);
  let u=0;while(used.includes(u)&&u<7)u++;a.push({bus:'acsi',unit:u,path:'',mode:'overlay'});set(pcur,'storage.hardDisks',a);renderProf()};
+$('#phfadd').onclick=()=>{collectProf();const a=get(pcur,'storage.hostfs')||[];const used=a.map(x=>x.letter);const l='FGHIJKLMNOPQRSTUVWXYZ'.split('').find(c=>!used.includes(c))||'F';a.push({letter:l,path:'',mode:'readonly'});set(pcur,'storage.hostfs',a);renderProf()};
 $('#pdradd').onclick=()=>{collectProf();const a=get(pcur,'storage.drives')||[];const used=a.map(x=>x.letter);
  const l='CDEFGHIJKLMNOP'.split('').find(c=>!used.includes(c))||'C';a.push({letter:l,path:'',mode:'direct'});set(pcur,'storage.drives',a);renderProf()};
 $('#psave').onclick=async()=>{collectProf();
  const bad=(get(pcur,'storage.hardDisks')||[]).find(h=>!h.path);if(bad){pmsg('A hard disk has no image.',1);return}
+ const badh=(get(pcur,'storage.hostfs')||[]).find(h=>!h.path||!/^[A-Z]$/.test(h.letter||''));if(badh){pmsg('A host folder needs a drive letter and a folder.',1);return}
  try{const r=await api('PUT','/api/profiles/item'+pq(pname),pcur);pmsg(r.running?'Saved. The running instance keeps its old settings until it is restarted.':'Saved.',0)}catch(e){pmsg(e.message,1)}};
 $('#pback').onclick=()=>{showProfTab(true);loadProfiles()};
 $('nav [data-tab=profiles]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='profiles'));showProfTab(true);loadProfiles()};

@@ -157,7 +157,7 @@ Writes from the guest reach the Windows clipboard when the guest closes the file
 
 ## Host folders as FreeMiNT drives (`storage.hostfs`, NatFeats HOSTFS)
 
-`storage.hostfs` (profile, default none): a list of `{ "letter": "H", "path": "C:\\Users\\me\\Atari", "mode": "direct" | "readonly" }`. Each entry becomes `u:\h` (the letter, lower case) in FreeMiNT, with the folder's files and subfolders readable and writable from MiNT programs, long names included. It is the ARAnyM HOSTFS protocol (API version 4) answered by WST through the NatFeat `HOSTFS`, so it needs the FreeMiNT driver `hostfs.xfx` (see below) and a kernel with NatFeats (`mint030h.prg` under the name `mint030.prg`, as for `clipboard.nf`).
+`storage.hostfs` (profile, default none): a list of `{ "letter": "H", "path": "C:\\Users\\me\\Atari", "mode": "direct" | "readonly" }`. Each entry becomes `u:\h` (the letter, lower case) in FreeMiNT, with the folder's files and subfolders readable and writable from MiNT programs, long names included. It is the ARAnyM HOSTFS protocol (API version 4) answered by WST through the NatFeat `HOSTFS`, so it needs the FreeMiNT driver `hostfs.xfx` (see below) and a kernel with NatFeats (`mint030h.prg` under the name `mint030.prg`, as for `clipboard.nf`). In the tray, edit it under Profiles → "Host folders for FreeMiNT".
 
 ```json
 "storage": { "hostfs": [ { "letter": "H", "path": "C:\\Users\\me\\Atari\\shared", "mode": "direct" } ] }
