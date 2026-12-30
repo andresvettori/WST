@@ -271,6 +271,8 @@ int main(int argc, char** argv) {
         }
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
         }
+        std::filesystem::path clipDir;                         // clipboard folder (SCRAP.TXT / SCRAP.IMG), synced with the Windows clipboard: a hidden GEMDOS drive or a HOSTFS drive
+        struct RemoveDir { std::filesystem::path& p; ~RemoveDir() { if (!p.empty()) { std::error_code ec; std::filesystem::remove_all(p, ec); } } } removeClipDir{clipDir};
         SdlClipboard* sdlClip = nullptr;
         if (prof.clipboardNf && *prof.clipboardNf) {      // NatFeats CLIPBRD: the host clipboard for the FreeMiNT aranym.xfs driver
             if (!machine.natFeats()) machine.enableNatFeats(nullptr);
@@ -279,12 +281,26 @@ int main(int argc, char** argv) {
             machine.natFeats()->setClipboard(std::move(c));
             std::fprintf(stderr, "Clipboard: NatFeats CLIPBRD (load aranym.xfs in FreeMiNT, XaAES clipboard = u:\\host\\clipbrd\\)\n");
         }
-        if (prof.hostfs && !prof.hostfs->empty()) {      // NatFeats HOSTFS: host folders as FreeMiNT drives (hostfs.xfx in the guest)
+        if ((prof.hostfs && !prof.hostfs->empty()) || prof.clipboardFolder) {      // NatFeats HOSTFS: host folders as FreeMiNT drives (hostfs.xfs in the guest)
             if (!machine.natFeats()) machine.enableNatFeats(nullptr);
             std::vector<wst::HostMount> hm;
-            for (const auto& d : *prof.hostfs) {
+            if (prof.hostfs) for (const auto& d : *prof.hostfs) {
                 hm.push_back({d.letter, d.path, d.readOnly});
                 std::fprintf(stderr, "HOSTFS: %c: = %s (%s)\n", d.letter, d.path.c_str(), d.readOnly ? "read only" : "read and write");
+            }
+            if (prof.clipboardFolder) {                   // the clipboard folder as a drive (XaAES clipboard = u:/<letter>/clipbrd/)
+                const char l = (*prof.clipboardFolder)[0];
+                const bool taken = std::any_of(hm.begin(), hm.end(), [&](const wst::HostMount& m) { return std::toupper(static_cast<unsigned char>(m.letter)) == l; });
+                std::error_code ec;
+                const std::filesystem::path d = std::filesystem::temp_directory_path() / ("wst-clip-" + std::to_string(GetCurrentProcessId()));
+                std::filesystem::create_directories(d / "CLIPBRD", ec);
+                if (taken) std::fprintf(stderr, "Clipboard: drive %c is already a host folder, clipboard.folder ignored\n", l);
+                else if (ec) std::fprintf(stderr, "Clipboard: cannot create %s: %s\n", d.string().c_str(), ec.message().c_str());
+                else {
+                    clipDir = d;
+                    hm.push_back({l, d.string(), false});
+                    std::fprintf(stderr, "Clipboard: folder drive %c: (XaAES clipboard = u:\\%c\\clipbrd\\), text and pictures shared with Windows\n", l, char(std::tolower(l)));
+                }
             }
             machine.natFeats()->setHostFs(std::move(hm));
         }
@@ -330,8 +346,6 @@ int main(int argc, char** argv) {
 
         // GEMDOS bridge: configured drive folders, plus the program's own folder when it is not under one.
         std::unique_ptr<wst::GemdosBridge> bridge;
-        std::filesystem::path clipDir;                         // GEM clipboard folder (hidden drive), synced with the Windows clipboard
-        struct RemoveDir { std::filesystem::path& p; ~RemoveDir() { if (!p.empty()) { std::error_code ec; std::filesystem::remove_all(p, ec); } } } removeClipDir{clipDir};
         {
             namespace fs = std::filesystem;
             // Simple mode (default): the program's folder is packed into a 720K floppy in A:, changes kept aside.
@@ -416,7 +430,7 @@ int main(int argc, char** argv) {
                     return 1;
                 }
             }
-            if (prof.clipboardSync && *prof.clipboardSync && !imageProgram) {
+            if (prof.clipboardSync && *prof.clipboardSync && !imageProgram && clipDir.empty()) {
                 clipDir = fs::temp_directory_path() / ("wst-clip-" + std::to_string(GetCurrentProcessId()));
                 if (!bridge) { bridge = std::make_unique<wst::GemdosBridge>(machine); bridge->configure({}); }
                 const std::string err = bridge->enableClipboard(clipDir);

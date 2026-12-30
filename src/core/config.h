@@ -60,6 +60,7 @@ struct Profile {
     std::optional<bool> networkHostAccess;      // slirp: the guest may reach services on the host through 10.0.2.2 (default off)
     std::optional<bool> clipboardSync;          // GEM clipboard (scrp_*) shared with the Windows clipboard (default off for now)
     std::optional<bool> clipboardNf;            // NatFeats CLIPBRD for the FreeMiNT aranym.xfs driver (u:\host\clipbrd), default off
+    std::optional<std::string> clipboardFolder; // FreeMiNT: the clipboard folder (SCRAP.TXT, SCRAP.IMG) offered as a HOSTFS drive with this letter, synced with Windows (text and pictures)
 };
 
 // Later layers win field by field.

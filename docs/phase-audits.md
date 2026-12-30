@@ -1060,3 +1060,9 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Worker sync loop (`clipboard.sync` folder): handles `SCRAP.TXT` and `SCRAP.IMG` in both directions; `SCRAP.GEM` is never touched.
 - Test `phase_g` `testGemImg`: black/white round trip identical, every prefix of a file decodes or fails cleanly, hand-made XIMG (palette, literal, solid, pattern run), colour round trip (exact) and a gradient (quantized), `fitWithin` size.
 - Not verified yet with a real guest program; the Windows side (PNG/DIB) has no automated test because it would overwrite the user's clipboard.
+
+## `clipboard.folder`: the FreeMiNT clipboard as a HOSTFS drive
+
+- Reason: ARAnyM's `aranym.xfs` is the RAM filesystem plus a `scrap.txt` pipe (wiki gem_clipbrd: "all other files in the clipbrd folder are written/read from RAMdisk space"), so pictures never reach the host through CLIPBRD.
+- Profile key `clipboard.folder` (one letter): the worker creates `%TEMP%\wst-clip-<pid>\CLIPBRD`, adds it to the HOSTFS mounts (read and write) and uses it as `clipDir` of the existing SCRAP.TXT / SCRAP.IMG sync; the GEMDOS-bridge clipboard is skipped when it is on. A letter used by `storage.hostfs` is refused with a message. Tray: Clipboard group.
+- Not verified in a real FreeMiNT guest yet.

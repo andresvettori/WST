@@ -155,6 +155,18 @@ Guest setup (the files come from the FreeMiNT snapshot `freemint-latest-aranym.z
 
 Writes from the guest reach the Windows clipboard when the guest closes the file; reads fetch the Windows clipboard when the guest opens it. The window title shows "Copied N characters from the guest".
 
+## FreeMiNT clipboard as a host folder (`clipboard.folder`, text and pictures)
+
+`clipboard.nf` only carries text: `aranym.xfs` keeps every file of `u:\host\clipbrd\` except `scrap.txt` in guest RAM. `clipboard.folder` (profile, a drive letter, default none) is the alternative that also shares pictures: the worker creates a private temporary folder (`%TEMP%\wst-clip-<pid>`, removed on exit), offers it to FreeMiNT as a HOSTFS drive with that letter, and syncs `SCRAP.TXT` and `SCRAP.IMG` in it with the Windows clipboard exactly as `clipboard.sync` does (see above).
+
+Setup: `hostfs.xfs` in the MiNT folder and a NatFeats kernel (see the HOSTFS section), then in `xaaes.cnf` (and the `SCRAPDIR` / `CLIPBRD` environment variables if you use them):
+
+```
+CLIPBOARD = u:\v\clipbrd\
+```
+
+for letter `V`. Do not load `aranym.xfs` for this (it would create its own `u:\host\clipbrd`). The letter must not be one of the `storage.hostfs` drives. Do not combine it with `clipboard.sync` (the GEMDOS bridge folder is skipped when this one is on). In the tray: Profiles, Clipboard group.
+
 ## Host folders as FreeMiNT drives (`storage.hostfs`, NatFeats HOSTFS)
 
 `storage.hostfs` (profile, default none): a list of `{ "letter": "H", "path": "C:\\Users\\me\\Atari", "mode": "direct" | "readonly" }`. Each entry becomes `u:\h` (the letter, lower case) in FreeMiNT, with the folder's files and subfolders readable and writable from MiNT programs, long names included. It is the ARAnyM HOSTFS protocol (API version 4) answered by WST through the NatFeat `HOSTFS`, so it needs the FreeMiNT driver `hostfs.xfx` (see below) and a kernel with NatFeats (`mint030h.prg` under the name `mint030.prg`, as for `clipboard.nf`). In the tray, edit it under Profiles → "Host folders for FreeMiNT".

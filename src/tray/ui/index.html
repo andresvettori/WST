@@ -180,7 +180,8 @@ const PF=[
   ['network.backend','Backend','sel',[['','(loopback)'],['slirp','NAT (libslirp)'],['loopback','Loopback test']]],
   ['network.hostAccess','Guest can reach services on this PC (10.0.2.2)','sel',YN]]],
  ['Clipboard',[['clipboard.sync','Share the GEM clipboard with Windows (experimental)','sel',YN],
-  ['clipboard.nf','FreeMiNT clipboard (NatFeats CLIPBRD, needs aranym.xfs)','sel',YN]]],
+  ['clipboard.nf','FreeMiNT clipboard (NatFeats CLIPBRD, needs aranym.xfs)','sel',YN],
+  ['clipboard.folder','FreeMiNT clipboard as a host folder drive (a letter such as V; text and pictures, needs hostfs.xfs)','text']]],
 ];
 let pname='',pcur={};
 const pq=n=>'?name='+encodeURIComponent(n);
