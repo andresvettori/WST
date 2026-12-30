@@ -1052,3 +1052,11 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Wiring: `NatFeats` registers `HOSTFS` after `CLIPBRD`; profile `storage.hostfs`; worker message `HOSTFS: H: = <path>`.
 - Test `phase_g` `testHostFs` (temporary folder): version, drive bits, init (a letter outside the profile is refused), root, lookup in any case and with the long name, escapes refused, parent of the root, open/read/seek/close, create/write/rename/remove/mkdir/rmdir with the right errors, directory listing with long and 8+3 names (found again by the short name), getname, dfree, pathconf, label, dupcookie/release and a read-only drive.
 - Verified in a real FreeMiNT guest (readonly drive F: listed and readable). Gotcha: `hostfs.xfx` must be renamed to `hostfs.xfs` or MiNT never loads it (no `NF id "HOSTFS"` in the trace). Direct (write) mode not yet tested. Tray Profiles editor now has a "Host folders for FreeMiNT" table (letter, folder, Direct|Read-only).
+
+## Clipboard pictures: SCRAP.IMG (GEM Bit Image / XIMG)
+
+- `src/core/gem_img.{h,cpp}` (portable): `decodeGemImg` reads IMG/XIMG (1-8 planes; pattern runs, solid runs, literal strings, vertical replication `00 00 FF n`; XIMG RGB palette 0..1000, black/white for 1 plane, the 16 standard VDI pens otherwise, grey ramp above; size limits; a cut file keeps its decoded lines), `encodeGemImgMono` writes a 1-plane IMG (Floyd-Steinberg, repeated lines folded), `fitWithin` shrinks with a box filter.
+- `src/worker/win_clip_image.{h,cpp}` (Windows only): reads `PNG` (WIC, alpha flattened on white) or `CF_DIB` (GDI `StretchDIBits` into a 32 bit section, so every depth and BITFIELDS work); writes `CF_UNICODETEXT` + `CF_DIB` (24 bit, bottom-up, rows padded to 4) + `PNG` in one clipboard transaction; `GetClipboardSequenceNumber` detects changes (the worker's own writes are remembered so a picture is never bounced back).
+- Worker sync loop (`clipboard.sync` folder): handles `SCRAP.TXT` and `SCRAP.IMG` in both directions; `SCRAP.GEM` is never touched.
+- Test `phase_g` `testGemImg`: black/white round trip identical, every prefix of a file decodes or fails cleanly, hand-made XIMG (palette, literal, solid, pattern run), `fitWithin` size.
+- Not verified yet with a real guest program; the Windows side (PNG/DIB) has no automated test because it would overwrite the user's clipboard.

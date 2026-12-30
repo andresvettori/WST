@@ -1,4 +1,5 @@
 #include "natfeats.h"
+#include "gem_img.h"
 #include "st_machine.h"
 #include "atari_ste_audio.h"
 #include "atari_shifter.h"
@@ -720,11 +721,43 @@ static int testSlirpNet() {
     return 0;
 }
 
+static int testGemImg() {
+    using namespace wst;
+    // black / white picture with repeated lines: dithering is exact, so the round trip must be identical
+    RgbImage a; a.w = 37; a.h = 9; a.rgb.assign(std::size_t(a.w) * a.h * 3, 255);
+    for (int y = 0; y < a.h; ++y) for (int x = 0; x < a.w; ++x) {
+        const bool black = (y < 3) ? (x % 5 == 0) : (y < 6 ? false : ((x + y) % 3 == 0));
+        if (black) for (int c = 0; c < 3; ++c) a.rgb[(std::size_t(y) * a.w + x) * 3 + c] = 0;
+    }
+    const auto enc = encodeGemImgMono(a);
+    RgbImage b; std::string err;
+    if (enc.size() < 16 || !decodeGemImg(enc.data(), enc.size(), b, &err) || b.w != a.w || b.h != a.h || b.rgb != a.rgb) { std::fprintf(stderr, "GEMIMG: round trip failed %s\n", err.c_str()); return 1; }
+    // every cut of the file decodes or fails cleanly
+    for (std::size_t n = 0; n < enc.size(); ++n) { RgbImage t; decodeGemImg(enc.data(), n, t); }
+    // XIMG, 2 planes, 8x2: line 1 = literal planes, line 2 = solid + pattern run; palette 0 white, 1 red, 2 green, 3 blue (0..1000)
+    std::vector<std::uint8_t> x = {0,1, 0,17, 0,2, 0,1, 0,85, 0,85, 0,8, 0,2, 'X','I','M','G', 0,0};
+    const int pal[4][3] = {{1000,1000,1000},{1000,0,0},{0,1000,0},{0,0,1000}};
+    for (auto& p : pal) for (int v : p) { x.push_back(std::uint8_t(v >> 8)); x.push_back(std::uint8_t(v)); }
+    x[3] = std::uint8_t(x.size() / 2);                                      // header length in words
+    x.insert(x.end(), {0x80,1,0xF0, 0x81,   0x00,1,0xAA, 0x01});          // line 1: plane0 literal F0, plane1 solid FF; line 2: plane0 pattern AA, plane1 solid 00
+    RgbImage c;
+    if (!decodeGemImg(x.data(), x.size(), c, &err) || c.w != 8 || c.h != 2) { std::fprintf(stderr, "GEMIMG: ximg decode failed %s\n", err.c_str()); return 1; }
+    auto px = [&](int xx, int yy, int ch) { return int(c.rgb[(std::size_t(yy) * 8 + xx) * 3 + ch]); };
+    if (px(0, 0, 2) != 255 || px(0, 0, 0) != 0 || px(4, 0, 1) != 255 || px(4, 0, 0) != 0 || px(1, 1, 1) != 255 || px(0, 1, 0) != 255 || px(0, 1, 1) != 0) { std::fprintf(stderr, "GEMIMG: ximg colours wrong\n"); return 1; }
+    // big pictures shrink to fit
+    RgbImage big; big.w = 4000; big.h = 2000; big.rgb.assign(std::size_t(big.w) * big.h * 3, 200);
+    const RgbImage f = fitWithin(big, 1280, 960);
+    if (f.w != 1280 || f.h != 640) { std::fprintf(stderr, "GEMIMG: fit %dx%d\n", f.w, f.h); return 1; }
+    std::fprintf(stderr, "GEMIMG: ok (%zu bytes for 37x9)\n", enc.size());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;
     if (int rc = testHostFs()) return rc;
+    if (int rc = testGemImg()) return rc;
     if (int rc = testDmaSound()) return rc;
     if (int rc = testDmaRates()) return rc;
     if (int rc = testBlitter()) return rc;

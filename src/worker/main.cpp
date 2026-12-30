@@ -25,6 +25,8 @@
 #include "png_writer.h"
 #include "paste_keys.h"
 #include "clip_text.h"
+#include "gem_img.h"
+#include "win_clip_image.h"
 
 namespace {
 
@@ -502,7 +504,7 @@ int main(int argc, char** argv) {
         struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; bool boot = false; } swapJob;
         std::vector<std::string> dropList;
         // Paste: the host clipboard text is typed into the guest as key events (two per VBL, ~25 characters a second).
-        std::uint64_t clipLastVbl = 0; std::size_t clipHostHash = 0; std::int64_t clipScrapStamp = 0, clipScrapSize = -1;
+        std::uint64_t clipLastVbl = 0; std::size_t clipHostHash = 0; std::int64_t clipScrapStamp = 0, clipScrapSize = -1, clipImgStamp = 0, clipImgSize = -1; unsigned long clipSeq = wst::clipboardSequence();
         std::vector<wst::KeyEv> pasteQueue; std::size_t pastePos = 0;
         int pasteHeldVbls = 0; int pasteWait = 0; const int pasteGap = std::getenv("WST_PASTE_GAP") ? std::max(1, std::atoi(std::getenv("WST_PASTE_GAP"))) : 2;   // VBLs between key events (FreeMiNT drops keys sent faster)
         auto startPaste = [&]() {
@@ -785,35 +787,63 @@ int main(int argc, char** argv) {
                     clipLastVbl = machine.vblCount();
                     namespace fs = std::filesystem;
                     std::error_code ec;
-                    const fs::path scrap = clipDir / "CLIPBRD" / "SCRAP.TXT";
-                    // Windows -> Atari: the clipboard text changed. Older SCRAP.* are removed first (a stale image must not win over the new text);
-                    // the file is written aside and renamed so the guest never reads it half written.
+                    const fs::path dir = clipDir / "CLIPBRD", scrap = dir / "SCRAP.TXT", scrapImg = dir / "SCRAP.IMG";
+                    auto sig = [&](const fs::path& p, std::int64_t& stamp, std::int64_t& size) {
+                        std::error_code e; const bool ex = fs::exists(p, e);
+                        stamp = ex ? fs::last_write_time(p, e).time_since_epoch().count() : 0; size = ex ? std::int64_t(fs::file_size(p, e)) : -1;
+                    };
+                    auto readAll = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+                    // Older SCRAP.* go first (a stale format must not win over the new one); the new file is written aside and renamed so the guest never reads it half written.
+                    auto dropScrap = [&]() {
+                        for (const auto& e : fs::directory_iterator(dir, ec)) {
+                            std::string n = e.path().filename().string(); for (auto& ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                            if (n.rfind("SCRAP.", 0) == 0 && n != "SCRAP.TMP") { std::error_code e2; fs::remove(e.path(), e2); }
+                        }
+                    };
+                    // Windows -> Atari: text (SCRAP.TXT) or, when there is no text, a picture (SCRAP.IMG, 1 plane, dithered)
+                    bool wroteScrap = false;
                     if (SDL_HasClipboardText()) {
                         char* t = SDL_GetClipboardText();
                         const std::string host = t ? t : ""; if (t) SDL_free(t);
                         const std::size_t h = std::hash<std::string>{}(host);
                         if (!host.empty() && h != clipHostHash) {
-                            clipHostHash = h;
-                            const fs::path tmp = clipDir / "CLIPBRD" / "SCRAP.TMP";
+                            clipHostHash = h; clipSeq = wst::clipboardSequence();
+                            const fs::path tmp = dir / "SCRAP.TMP";
                             { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); const std::string a = wst::utf8ToAtari(host); o.write(a.data(), std::streamsize(a.size())); }
-                            for (const auto& e : fs::directory_iterator(clipDir / "CLIPBRD", ec)) {
-                                std::string n = e.path().filename().string(); for (auto& ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-                                if (n.rfind("SCRAP.", 0) == 0 && n != "SCRAP.TMP") { std::error_code e2; fs::remove(e.path(), e2); }
-                            }
+                            dropScrap();
                             fs::rename(tmp, scrap, ec);
-                            clipScrapStamp = fs::exists(scrap, ec) ? fs::last_write_time(scrap, ec).time_since_epoch().count() : 0;
-                            clipScrapSize = fs::exists(scrap, ec) ? std::int64_t(fs::file_size(scrap, ec)) : -1;
+                            wroteScrap = true;
+                        }
+                    } else if (wst::clipboardSequence() != clipSeq) {
+                        clipSeq = wst::clipboardSequence();
+                        wst::RgbImage im;
+                        if (wst::clipboardHasImage() && wst::getClipboardImage(im)) {
+                            const auto img = wst::encodeGemImgMono(im);
+                            if (!img.empty()) {
+                                const fs::path tmp = dir / "SCRAP.TMP";
+                                { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); o.write(reinterpret_cast<const char*>(img.data()), std::streamsize(img.size())); }
+                                dropScrap();
+                                fs::rename(tmp, scrapImg, ec);
+                                clipHostHash = 0; wroteScrap = true;
+                                setNotice("Picture " + std::to_string(im.w) + "x" + std::to_string(im.h) + " sent to the guest (SCRAP.IMG)");
+                            }
                         }
                     }
-                    // Atari -> Windows: a program wrote SCRAP.TXT
-                    if (fs::exists(scrap, ec)) {
-                        const std::int64_t stamp = fs::last_write_time(scrap, ec).time_since_epoch().count(), size = std::int64_t(fs::file_size(scrap, ec));
-                        if (stamp != clipScrapStamp || size != clipScrapSize) {
-                            clipScrapStamp = stamp; clipScrapSize = size;
-                            std::ifstream in(scrap, std::ios::binary);
-                            const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                            const std::string text = wst::atariToUtf8(raw);
-                            if (!text.empty()) { clipHostHash = std::hash<std::string>{}(text); SDL_SetClipboardText(text.c_str()); setNotice("Copied " + std::to_string(text.size()) + " characters from the guest"); }
+                    if (wroteScrap) { sig(scrap, clipScrapStamp, clipScrapSize); sig(scrapImg, clipImgStamp, clipImgSize); }
+                    // Atari -> Windows: a program wrote SCRAP.TXT and/or SCRAP.IMG (SCRAP.GEM is left alone, for the guest's own programs)
+                    std::int64_t ts, tz, is, iz; sig(scrap, ts, tz); sig(scrapImg, is, iz);
+                    if (ts != clipScrapStamp || tz != clipScrapSize || is != clipImgStamp || iz != clipImgSize) {
+                        const bool imgChanged = is != clipImgStamp || iz != clipImgSize;
+                        clipScrapStamp = ts; clipScrapSize = tz; clipImgStamp = is; clipImgSize = iz;
+                        const std::string text = tz > 0 ? wst::atariToUtf8(readAll(scrap)) : std::string();
+                        wst::RgbImage im; bool haveImg = false;
+                        if (iz > 0) { const std::string raw = readAll(scrapImg); haveImg = wst::decodeGemImg(reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size(), im); }
+                        if (haveImg && (imgChanged || text.empty())) {
+                            clipHostHash = text.empty() ? 0 : std::hash<std::string>{}(text);
+                            if (wst::setClipboardContent(text, &im)) { clipSeq = wst::clipboardSequence(); setNotice("Copied a " + std::to_string(im.w) + "x" + std::to_string(im.h) + " picture from the guest"); }
+                        } else if (!text.empty()) {
+                            clipHostHash = std::hash<std::string>{}(text); SDL_SetClipboardText(text.c_str()); clipSeq = wst::clipboardSequence();
+                            setNotice("Copied " + std::to_string(text.size()) + " characters from the guest");
                         }
                     }
                 }
