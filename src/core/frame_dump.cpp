@@ -73,6 +73,7 @@ int main(int argc, char** argv) {
             if (e.cmd == "key") { std::sscanf(rest, "%lx %ld", &a, &b); }
             else if (e.cmd == "mouse") { std::sscanf(rest, "%ld %ld %ld", &a, &b, &c); }
             else if (e.cmd == "joy") { std::sscanf(rest, "%ld %lx", &a, &b); }
+            else if (e.cmd == "insert") { std::sscanf(rest, "%299s", s1); e.file = s1; }
             else if (e.cmd == "shot") { std::sscanf(rest, "%299s", s1); e.file = s1; }
             e.a = a; e.b = b; e.c = c; script.push_back(e);
         }
@@ -84,6 +85,8 @@ int main(int argc, char** argv) {
             if (e.cmd == "key") m.ikbd().keyEvent(std::uint8_t(e.a), e.b != 0);
             else if (e.cmd == "mouse") { m.ikbd().mouseMove(int(e.a), int(e.b)); m.ikbd().mouseButtons((e.c & 1) != 0, (e.c & 2) != 0); }
             else if (e.cmd == "joy") m.ikbd().joystick(unsigned(e.a), std::uint8_t(e.b));
+            else if (e.cmd == "eject") m.fdc().ejectDisk(0);
+            else if (e.cmd == "insert") m.fdc().loadDisk(0, e.file);
             else if (e.cmd == "shot") { const auto& sfb = m.framebuffer(); wst::writePng(e.file.c_str(), sfb.pixels.data(), sfb.width, sfb.height, sfb.stride); }
         }
     };
