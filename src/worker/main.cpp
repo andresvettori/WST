@@ -24,6 +24,7 @@
 #include "st_machine.h"
 #include "png_writer.h"
 #include "paste_keys.h"
+#include "clip_text.h"
 
 namespace {
 
@@ -295,6 +296,8 @@ int main(int argc, char** argv) {
 
         // GEMDOS bridge: configured drive folders, plus the program's own folder when it is not under one.
         std::unique_ptr<wst::GemdosBridge> bridge;
+        std::filesystem::path clipDir;                         // GEM clipboard folder (hidden drive), synced with the Windows clipboard
+        struct RemoveDir { std::filesystem::path& p; ~RemoveDir() { if (!p.empty()) { std::error_code ec; std::filesystem::remove_all(p, ec); } } } removeClipDir{clipDir};
         {
             namespace fs = std::filesystem;
             // Simple mode (default): the program's folder is packed into a 720K floppy in A:, changes kept aside.
@@ -378,8 +381,14 @@ int main(int argc, char** argv) {
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "WST", err.c_str(), nullptr);
                     return 1;
                 }
-                bridge->attach();
             }
+            if (prof.clipboardSync && *prof.clipboardSync && !imageProgram) {
+                clipDir = fs::temp_directory_path() / ("wst-clip-" + std::to_string(GetCurrentProcessId()));
+                if (!bridge) { bridge = std::make_unique<wst::GemdosBridge>(machine); bridge->configure({}); }
+                const std::string err = bridge->enableClipboard(clipDir);
+                if (!err.empty()) { std::fprintf(stderr, "Clipboard: %s\n", err.c_str()); clipDir.clear(); }
+            }
+            if (bridge) bridge->attach();
         }
 
         SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");   // native pixels: no Windows bitmap scaling (blurry at 200%)
@@ -460,6 +469,7 @@ int main(int argc, char** argv) {
         struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; bool boot = false; } swapJob;
         std::vector<std::string> dropList;
         // Paste: the host clipboard text is typed into the guest as key events (two per VBL, ~25 characters a second).
+        std::uint64_t clipLastVbl = 0; std::size_t clipHostHash = 0; std::int64_t clipScrapStamp = 0, clipScrapSize = -1;
         std::vector<wst::KeyEv> pasteQueue; std::size_t pastePos = 0;
         auto startPaste = [&]() {
             char* t = SDL_GetClipboardText();
@@ -730,6 +740,42 @@ int main(int argc, char** argv) {
                 if (fms < 5.0 || fms > 40.0) fms = frameMs;
                 nextFrameAt = std::max(nextFrameAt + fms, now - 4 * fms);
                 if (diskPending && machine.vblCount() >= 500) { diskPending = false; loadA(); }   // desktop is up: insert the image
+                if (!clipDir.empty() && (machine.vblCount() % 25) == 0 && machine.vblCount() != clipLastVbl) {
+                    clipLastVbl = machine.vblCount();
+                    namespace fs = std::filesystem;
+                    std::error_code ec;
+                    const fs::path scrap = clipDir / "CLIPBRD" / "SCRAP.TXT";
+                    // Windows -> Atari: the clipboard text changed. Older SCRAP.* are removed first (a stale image must not win over the new text);
+                    // the file is written aside and renamed so the guest never reads it half written.
+                    if (SDL_HasClipboardText()) {
+                        char* t = SDL_GetClipboardText();
+                        const std::string host = t ? t : ""; if (t) SDL_free(t);
+                        const std::size_t h = std::hash<std::string>{}(host);
+                        if (!host.empty() && h != clipHostHash) {
+                            clipHostHash = h;
+                            const fs::path tmp = clipDir / "CLIPBRD" / "SCRAP.TMP";
+                            { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); const std::string a = wst::utf8ToAtari(host); o.write(a.data(), std::streamsize(a.size())); }
+                            for (const auto& e : fs::directory_iterator(clipDir / "CLIPBRD", ec)) {
+                                std::string n = e.path().filename().string(); for (auto& ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                                if (n.rfind("SCRAP.", 0) == 0 && n != "SCRAP.TMP") { std::error_code e2; fs::remove(e.path(), e2); }
+                            }
+                            fs::rename(tmp, scrap, ec);
+                            clipScrapStamp = fs::exists(scrap, ec) ? fs::last_write_time(scrap, ec).time_since_epoch().count() : 0;
+                            clipScrapSize = fs::exists(scrap, ec) ? std::int64_t(fs::file_size(scrap, ec)) : -1;
+                        }
+                    }
+                    // Atari -> Windows: a program wrote SCRAP.TXT
+                    if (fs::exists(scrap, ec)) {
+                        const std::int64_t stamp = fs::last_write_time(scrap, ec).time_since_epoch().count(), size = std::int64_t(fs::file_size(scrap, ec));
+                        if (stamp != clipScrapStamp || size != clipScrapSize) {
+                            clipScrapStamp = stamp; clipScrapSize = size;
+                            std::ifstream in(scrap, std::ios::binary);
+                            const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                            const std::string text = wst::atariToUtf8(raw);
+                            if (!text.empty()) { clipHostHash = std::hash<std::string>{}(text); SDL_SetClipboardText(text.c_str()); setNotice("Copied " + std::to_string(text.size()) + " characters from the guest"); }
+                        }
+                    }
+                }
                 for (int n = 0; n < 2 && pastePos < pasteQueue.size(); ++n, ++pastePos) machine.ikbd().keyEvent(pasteQueue[pastePos].sc, pasteQueue[pastePos].down);
                 if (pastePos >= pasteQueue.size() && !pasteQueue.empty()) { pasteQueue.clear(); pastePos = 0; }
                 if (swapJob.active && machine.vblCount() >= swapJob.atVbl) {                       // drag and drop: the new disk goes in

@@ -57,6 +57,7 @@ struct Profile {
     std::optional<std::string> networkMode;     // "none" (default) | "nfeth": NatFeats Ethernet (FreeMiNT nfeth.xif driver)
     std::optional<std::string> networkBackend;  // "loopback" (test: answers ARP / ping to 10.0.2.2) | "slirp" (user-mode NAT, libslirp)
     std::optional<bool> networkHostAccess;      // slirp: the guest may reach services on the host through 10.0.2.2 (default off)
+    std::optional<bool> clipboardSync;          // GEM clipboard (scrp_*) shared with the Windows clipboard (default off for now)
 };
 
 // Later layers win field by field.

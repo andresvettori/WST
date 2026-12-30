@@ -1023,3 +1023,12 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - `src/core/paste_keys.h`: `wst::textToKeys` (US layout; Shift wrapped around shifted symbols; CR/LF/CRLF = Return; Tab; non-ASCII skipped, UTF-8 continuation bytes not counted twice). Test: `phase_f` `testPasteKeys`.
 - `worker`: Ctrl+Shift+V or Shift+Insert reads `SDL_GetClipboardText`, queues Ctrl/Shift/Alt releases followed by the keys, and the frame loop sends two events per VBL. The title notice shows the count and skipped characters.
 - Not done: guest-to-host copy; layouts other than US; a progress/abort key.
+
+## GEM clipboard bridge (prototype)
+
+- Reference check: Hatari has no clipboard code; the design follows the GEM convention (`SCRAP.*` in the folder `scrp_read` returns) and the user's idea of answering `scrp_*` in the emulator.
+- `GemdosBridge::enableClipboard(dir)` maps a hidden drive (highest free letter; not in `_drvbits`) to `dir`, and hooks trap #2 through a new cartridge stub (`kCartTrap2`). AES opcodes 80/81/82 are answered from the host (path `X:\CLIPBRD\`, success; 82 removes `SCRAP.*`); everything else, VDI included, continues to the previous vector.
+- Pitfall found: hooking trap #2 before the AES handler exists makes the AES handler (EmuTOS keeps the previous vector and calls it for VDI) chain back into the stub: an endless loop (235k VDI calls, then a reboot). The hook is therefore put over a vector only after a different one has been seen first, and re-checked at each GEMDOS call because EmuTOS rewrites trap #2 when a program starts.
+- `src/core/clip_text.h`: UTF-8 to Atari ST charset (0x80..0xBF and a few above), LF to CR LF, CP/M 0x1A end marker; test `phase_f` `testClipText`.
+- Worker: every 25 VBLs compares the Windows clipboard text and `SCRAP.TXT` (timestamp + size) and copies the one that changed.
+- Verified headless: `scripts/guest-tools/mkcliptest.pl` builds a hand-assembled TOS program (`appl_init`, `scrp_read`, Fcreate/Fwrite) that, run in EmuTOS 1.4 through `wst_frame_dump` with `WST_CLIPDIR`, wrote `<dir>/CLIPBRD/SCRAP.TXT` with the expected bytes. Not yet verified with a real GEM program, with TOS 1.x/2.06 ROMs, or the Windows-to-Atari direction in a guest.

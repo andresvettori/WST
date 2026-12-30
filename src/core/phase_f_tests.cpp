@@ -1,5 +1,6 @@
 #include "atari_dma_fdc.h"
 #include "paste_keys.h"
+#include "clip_text.h"
 #include "atari_ym2149.h"
 
 #include <algorithm>
@@ -224,6 +225,16 @@ static int testEject() {
     return 0;
 }
 
+static int testClipText() {
+    REQUIRE(wst::utf8ToAtari("a\nb\r\nc") == "a\r\nb\r\nc");                // LF and CRLF become CR LF
+    REQUIRE(wst::utf8ToAtari("caf\xC3\xA9 \xC3\x9F \xE2\x82\xAC") == std::string("caf\x82 \x9E ?"));   // e-acute, sharp s, euro (no ST glyph)
+    REQUIRE(wst::atariToUtf8("a\r\nb\rc\nd") == "a\nb\nc\nd");
+    REQUIRE(wst::atariToUtf8("\x84\x81\x1A garbage") == "\xC3\xA4\xC3\xBC");  // a-umlaut u-umlaut, stops at the CP/M end marker
+    const std::string round = "Ma\xC3\xB1" "ana \xC2\xA3 \xC3\x91";
+    REQUIRE(wst::atariToUtf8(wst::utf8ToAtari(round)) == round);
+    return 0;
+}
+
 static int testPasteKeys() {
     std::vector<wst::KeyEv> k;
     REQUIRE(wst::textToKeys("aB 1!\n\tz?~\xC3\xA9", k) == 1);          // the accented letter has no key
@@ -246,6 +257,7 @@ static int testPasteKeys() {
 
 int main() {
     if (int rc = testPasteKeys()) return rc;
+    if (int rc = testClipText()) return rc;
     if (int rc = testEject()) return rc;
     if (int rc = testFdc()) return rc;
     if (int rc = testYm()) return rc;

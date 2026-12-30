@@ -23,14 +23,14 @@ namespace {
 
 constexpr std::uint32_t kCartBase = 0xFA0000;
 constexpr std::uint32_t kCartInit = 0x28, kCartTrap1 = 0x50, kCartRte = 0x52, kCartPexec = 0x54;
-constexpr std::uint32_t kCartPexecLoad = 0x68, kCartPexecFail = 0x6A, kCartSize = 0x86;
+constexpr std::uint32_t kCartPexecLoad = 0x68, kCartPexecFail = 0x6A, kCartTrap2 = 0x86, kCartSize = 0x88;
 
 // GEMDOS errors
 constexpr std::int32_t E_OK = 0, EFILNF = -33, EPTHNF = -34, ENHNDL = -35, EACCDN = -36, EIHNDL = -37,
                        ENSMEM = -39, EIMBA = -40, ENMFIL = -49, EPLFMT = -66, EWRPRO = -13, E_RANGE = -64, EDRIVE = -46;
 
 // TOS system variables / basepage
-constexpr std::uint32_t SV_TRAP1 = 0x84, SV_BOOTDEV = 0x446, SV_DRVBITS = 0x4C2, SV_SYSBASE = 0x4F2;
+constexpr std::uint32_t SV_TRAP1 = 0x84, SV_TRAP2 = 0x88, SV_BOOTDEV = 0x446, SV_DRVBITS = 0x4C2, SV_SYSBASE = 0x4F2;
 constexpr std::uint32_t BP_HITPA = 0x04, BP_TBASE = 0x08, BP_TLEN = 0x0C, BP_DBASE = 0x10, BP_DLEN = 0x14,
                         BP_BBASE = 0x18, BP_BLEN = 0x1C, BP_DTA = 0x20, BP_DEFDRV = 0x37;
 // DTA
@@ -212,6 +212,7 @@ std::vector<std::uint8_t> buildCartridge() {
     for (size_t o = 0x28; o < 0x46; o += 2) w16(o, NOP);   // 0x28: host INSTALL, then falls through to rts
     for (size_t o = 0x46; o <= 0x4E; o += 2) w16(o, RTS);
     w16(kCartTrap1, NOP);                                  // host GEMDOS
+    w16(kCartTrap2, NOP);                                  // host AES (scrap calls only)
     w16(kCartRte, RTE);
     // pexec: move.l a1,-(sp); move.l a0,-(sp); clr.l -(sp); move.w #5,-(sp); move.w #$4b,-(sp); trap #1; lea 16(sp),sp
     static const unsigned pexec[] = {0x2F09, 0x2F08, 0x42A7, 0x3F3C, 0x0005, 0x3F3C, 0x004B, 0x4E41, 0x4FEF, 0x0010};
@@ -255,6 +256,9 @@ struct GemdosBridge::Impl {
     std::array<Drive, 16> drives{};
     int bootDrive = -1;
     std::uint32_t oldTrap1 = 0;
+    std::uint32_t oldTrap2 = 0;
+    std::uint32_t trap2First = 0;
+    int clipDrive = -1;                    // hidden drive that holds the GEM clipboard (scrp_read answers with its CLIPBRD folder)
     std::array<HostFile, MAX_FILES> files{};
     std::array<Search, MAX_SEARCHES> searches{};
     int nextSearch = 0;
@@ -817,7 +821,7 @@ struct GemdosBridge::Impl {
         const std::uint32_t trap1 = p32(SV_TRAP1);
         if (trap1 != kCartBase + kCartTrap1) { oldTrap1 = trap1; w32(SV_TRAP1, kCartBase + kCartTrap1); }
         std::uint32_t bits = p32(SV_DRVBITS);
-        for (int i = 0; i < 16; ++i) if (drives[i].mapped) bits |= 1u << i;
+        for (int i = 0; i < 16; ++i) if (drives[i].mapped && i != clipDrive) bits |= 1u << i;
         w32(SV_DRVBITS, bits);
         // A disk in A: boots from there (games); otherwise the first mapped drive is the boot drive.
         if (bootDrive >= 0 && !m.fdc().disk(0).present()) {
@@ -827,7 +831,52 @@ struct GemdosBridge::Impl {
         }
     }
 
+    // AES init (ROM, or MiNT/MagiC later) sets the trap #2 vector after our cartridge ran, so the hook is put on top of whatever
+    // vector is there whenever a GEMDOS call arrives (cheap check). Only scrap calls are answered here.
+    void hookAes() {
+        if (clipDrive < 0) return;
+        // ROM TOS and EmuTOS first install the VDI handler and later the AES one on top of it; that AES handler keeps the previous
+        // vector and calls it for VDI. Hooking before the AES one exists would put us under it, and it would chain back into us (a
+        // loop), so the first vector seen is left alone and we hook over any different vector that follows. The AES init rewrites the
+        // vector later too (per program start), so this is checked on every GEMDOS call.
+        const std::uint32_t v = p32(SV_TRAP2);
+        if (v < 0x400 || v == kCartBase + kCartTrap2) return;
+        if (!trap2First) { trap2First = v; return; }
+        if (v == trap2First) return;
+        oldTrap2 = v; w32(SV_TRAP2, kCartBase + kCartTrap2);
+    }
+
+    // scrp_read (80) / scrp_write (81) / scrp_clear (82): answered from the host, the guest always sees <clip drive>:\CLIPBRD\.
+    void nativeAes() {
+        if (std::uint16_t(m.getD(0)) == 200) {
+            const std::uint32_t pb = m.getD(1);
+            if (ramRange(pb, 24)) {
+                const std::uint32_t control = p32(pb), intOut = p32(pb + 12), addrIn = p32(pb + 16);
+                const std::uint16_t op = p16(control);
+                if (op == 80 || op == 81 || op == 82) {
+                    if (op == 80) {
+                        const std::string path = std::string(1, char('A' + clipDrive)) + ":\\CLIPBRD\\";
+                        const std::uint32_t buf = p32(addrIn);
+                        if (ramRange(buf, 128)) { for (size_t i = 0; i <= path.size(); ++i) w8(buf + std::uint32_t(i), i < path.size() ? std::uint8_t(path[i]) : 0); }
+                    } else if (op == 82) {
+                        std::error_code ec;
+                        for (const auto& e : fs::directory_iterator(drives[clipDrive].root / "CLIPBRD", ec)) {
+                            std::string n = e.path().filename().string();
+                            for (auto& c : n) c = char(std::toupper(static_cast<unsigned char>(c)));
+                            if (n.rfind("SCRAP.", 0) == 0) { std::error_code e2; fs::remove(e.path(), e2); }
+                        }
+                    }
+                    w16(intOut, 1);
+                    m.jump(kCartBase + kCartRte);
+                    return;
+                }
+            }
+        }
+        m.jump(oldTrap2);
+    }
+
     void nativeGemdos() {
+        hookAes();
         const std::uint32_t sp = m.getSP();
         const std::uint16_t sr = p16(sp);
         const std::uint32_t args = (sr & 0x2000) ? sp + 6 : m.getUSP();
@@ -858,6 +907,7 @@ struct GemdosBridge::Impl {
         switch (pc) {
         case kCartBase + kCartInit: nativeInstall(); mm.jump(pc + 2); return true;
         case kCartBase + kCartTrap1: nativeGemdos(); return true;
+        case kCartBase + kCartTrap2: nativeAes(); return true;
         case kCartBase + kCartPexecLoad: nativePexecLoad(); return true;
         default: return false;
         }
@@ -927,6 +977,19 @@ std::string GemdosBridge::setAutorun(const fs::path& program) {
     std::ofstream o(impl_->virtualInf, std::ios::binary | std::ios::trunc);
     o << impl_->autorunInf;
     return o ? std::string() : "cannot write " + impl_->virtualInf.string();
+}
+
+std::string GemdosBridge::enableClipboard(const fs::path& dir) {
+    int i = 15;
+    while (i >= 2 && impl_->drives[i].mapped) --i;
+    if (i < 2) return "no free drive letter for the clipboard";
+    std::error_code ec;
+    fs::create_directories(dir / "CLIPBRD", ec);
+    if (ec) return "cannot create " + (dir / "CLIPBRD").string() + ": " + ec.message();
+    impl_->drives[i].mapped = true;
+    impl_->drives[i].root = fs::absolute(dir).lexically_normal();
+    impl_->clipDrive = i;
+    return {};
 }
 
 void GemdosBridge::attach() {

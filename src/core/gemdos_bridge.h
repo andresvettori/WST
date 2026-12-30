@@ -34,6 +34,9 @@ public:
     // Make the desktop start `program` (a host file on one of the drives) once GEM is up.
     // Returns an error if it is not under a configured drive.
     std::string setAutorun(const std::filesystem::path& program);
+    // The GEM clipboard (scrp_read/scrp_write/scrp_clear): the guest is told its scrap folder is <hidden drive>:\CLIPBRD\, which is
+    // `dir`\CLIPBRD on the host (the worker syncs SCRAP.TXT with the Windows clipboard). Call after configure(), before attach().
+    std::string enableClipboard(const std::filesystem::path& dir);
     // Install the cartridge and PC hook into the machine.
     void attach();
 

@@ -133,3 +133,12 @@ Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
 ## Paste text (host clipboard to the guest)
 
 **Ctrl+Shift+V** (or **Shift+Insert**) in the emulator window types the Windows clipboard text into the guest as keystrokes (two key events per VBL, about 25 characters a second; at most 20000 characters). It works in any program that takes keyboard input (GEM text fields, editors, shells, terminals) with no help from the guest. Keys held for the shortcut (Ctrl, Shift, Alt) are released first. Limits: the characters are sent as US-layout scancodes, so the guest's keyboard table decides what appears (a non-US TOS/keymap gives different symbols); characters with no key (accents, non-ASCII) are skipped and counted in the title notice. Copying from the guest to Windows is not available yet: it needs the guest's GEM clipboard (`SCRAP.TXT`) or a guest-side helper.
+
+## GEM clipboard shared with Windows (`clipboard.sync`, experimental)
+
+`clipboard.sync` (profile, default `false`): the GEM clipboard (`scrp_read` / `scrp_write` / `scrp_clear`, the `SCRAP.*` files) is shared with the Windows clipboard, with no folder to mount. The worker answers the three AES scrap calls itself: the guest is always told its scrap folder is `<hidden drive>:\CLIPBRD\` (the highest free letter, not shown on the desktop), which is a private temporary folder of the worker (`%TEMP%\wst-clip-<pid>`, removed on exit). It needs the GEMDOS bridge cartridge, which is added even when the profile has no host drives, so it is off by default and ignored for floppy-image programs (games).
+
+- Windows to Atari: when the clipboard text changes, `SCRAP.TXT` is written (UTF-8 to the Atari ST character set, LF to CR LF, written aside and renamed) and every other `SCRAP.*` is removed so a stale image or metafile cannot win.
+- Atari to Windows: when a program writes `SCRAP.TXT`, it is converted back and put on the Windows clipboard (the title shows "Copied N characters from the guest"). The files are checked about every half second.
+- Other formats (`SCRAP.GEM`, `SCRAP.IMG`, `SCRAP.RTF`...) are kept for copy and paste between Atari programs and are not converted yet.
+- Works with ROM TOS and EmuTOS (tested with EmuTOS 1.4). MagiC and FreeMiNT/XaAES have their own AES and are not verified; the hook goes over whatever trap #2 vector is current.

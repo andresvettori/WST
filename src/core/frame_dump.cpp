@@ -3,10 +3,12 @@
 #include "st_machine.h"
 #include "png_writer.h"
 #include "host_floppy.h"
+#include "gemdos_bridge.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <cstdlib>
 #include <string>
 #include <filesystem>
@@ -29,6 +31,12 @@ int main(int argc, char** argv) {
     if (const char* c = std::getenv("WST_MHZ")) m.setCpuSpeed(std::atof(c) / 8.0);
     if (std::getenv("WST_NOCACHE")) { m.iCache.setEmulated(false); m.dCache.setEmulated(false); }
     if (std::getenv("WST_FPU")) m.setCPModel(moira::CPModel::M68882);   // 68882 coprocessor (TT)
+    std::unique_ptr<wst::GemdosBridge> clipBridge;
+    if (const char* cd = std::getenv("WST_CLIPDIR")) {   // GEM clipboard bridge (scrp_* answered by the host), scrap folder <dir>/CLIPBRD
+        clipBridge = std::make_unique<wst::GemdosBridge>(m); clipBridge->configure({});
+        const std::string e = clipBridge->enableClipboard(cd); if (!e.empty()) { std::fprintf(stderr, "clip: %s\n", e.c_str()); return 1; }
+        clipBridge->attach();
+    }
     m.reset();
     if (const char* dsk = std::getenv("WST_DISK")) { if (!m.fdc().loadDisk(0, dsk)) { std::fprintf(stderr, "bad disk\n"); return 1; } }
     for (unsigned n = 0; n < 8; n++) { char nm[16]; std::snprintf(nm, sizeof nm, "WST_ACSI%u", n); if (const char* v = std::getenv(nm)) if (!m.fdc().acsi().attach(n, v, !std::getenv("WST_HDW"))) { std::fprintf(stderr, "bad acsi image %s\n", v); return 1; } }
