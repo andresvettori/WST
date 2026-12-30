@@ -485,9 +485,25 @@ int main(int argc, char** argv) {
                 if (!built) { setNotice("Cannot build the floppy: " + err); return; }
                 what = items.size() == 1 ? fs::path(items[0]).filename().string() : std::to_string(items.size()) + " items";
             }
+            bool boot = (SDL_GetModState() & KMOD_CTRL) != 0;      // Ctrl: boot from the dropped disk without asking
+            if (!path.empty() && !boot) {
+                // A game or demo disk boots from its own sector but cannot be read as a data disk from a running desktop,
+                // so ask what to do (this blocks the window until answered).
+                const SDL_MessageBoxButtonData btn[] = {
+                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Restart and boot from it"},
+                    {0, 1, "Insert in A: only"},
+                    {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 2, "Cancel"}};
+                const std::string msg = what + "\n\nRestarting boots the disk like a real machine would (games and demos need this). "
+                                        "Inserting only swaps the disk in A: and leaves the running session untouched (data disks); "
+                                        "a boot disk may show 'may be damaged' on the desktop.";
+                const SDL_MessageBoxData mb = {SDL_MESSAGEBOX_INFORMATION, window, "Floppy image dropped", msg.c_str(), 3, btn, nullptr};
+                int choice = 2;
+                if (SDL_ShowMessageBox(&mb, &choice) < 0) choice = 2;
+                if (choice == 2) { setNotice("Drop cancelled"); return; }
+                boot = choice == 0;
+            }
             machine.fdc().ejectDisk(0);                                    // flushes the previous disk; the drive now reads write protected
             swapJob.active = true; swapJob.image = std::move(image); swapJob.path = path; swapJob.side = side; swapJob.wp = wp;
-            const bool boot = (SDL_GetModState() & KMOD_CTRL) != 0;      // Ctrl: boot from the dropped disk
             swapJob.boot = boot;
             swapJob.atVbl = boot ? 0 : machine.vblCount() + 40;
             setNotice(boot ? "Booting from " + what : "A: changing disk (" + what + ")");
