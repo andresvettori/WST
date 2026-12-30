@@ -59,7 +59,7 @@ A floppy image (.st/.msa) boots on a clean machine: the GEMDOS bridge (drive C: 
 
 ## Drag and drop
 
-Drop files on the emulator window: a single `.st`/`.msa` replaces the disk in floppy A: (mode from `storage.floppyA.mode`; overlay if the profile sets none, so the original is never modified). Anything else (files, folders, several items) is packed into a 720K FAT12 floppy kept in memory and inserted in A: (8.3 names; refused above about 700 KB). The old disk is ejected first and the new one goes in about 0.8 s later so TOS notices the change; the result is shown for a few seconds in the window title. The transfer floppy is not written back.
+Drop files on the emulator window: a single `.st`/`.msa` replaces the disk in floppy A: (mode from `storage.floppyA.mode`; overlay if the profile sets none, so the original is never modified). Anything else (files, folders, several items) is packed into a 720K FAT12 floppy kept in memory and inserted in A: (8.3 names; refused above about 700 KB). The old disk is ejected first and the new one goes in about 0.8 s later so TOS notices the change; the result is shown for a few seconds in the window title. With **Ctrl held while dropping**, the disk goes in at once and the machine is reset, so a game or demo boots from it (a boot disk is not readable as a data disk from a running desktop: EmuTOS says "may be damaged"). The transfer floppy is not written back.
 
 ## IKBD joystick wiring
 

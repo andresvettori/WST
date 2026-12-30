@@ -456,7 +456,7 @@ int main(int argc, char** argv) {
         // Drag and drop onto the window: a .st/.msa image replaces the floppy in A:; anything else (files, folders) is packed
         // into a 720K transfer floppy in A:. The drive reads "empty" (write protect set) for a while first, which is how TOS
         // notices that the disk was changed (the WP signal is what it watches; see Hatari's floppy transition).
-        struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; } swapJob;
+        struct SwapJob { bool active = false; std::vector<std::uint8_t> image; std::string path, side; bool wp = false; std::uint64_t atVbl = 0; bool boot = false; } swapJob;
         std::vector<std::string> dropList;
         auto handleDrop = [&](const std::vector<std::string>& items) {
             namespace fs = std::filesystem;
@@ -487,8 +487,10 @@ int main(int argc, char** argv) {
             }
             machine.fdc().ejectDisk(0);                                    // flushes the previous disk; the drive now reads write protected
             swapJob.active = true; swapJob.image = std::move(image); swapJob.path = path; swapJob.side = side; swapJob.wp = wp;
-            swapJob.atVbl = machine.vblCount() + 40;
-            setNotice("A: changing disk (" + what + ")");
+            const bool boot = (SDL_GetModState() & KMOD_CTRL) != 0;      // Ctrl: boot from the dropped disk
+            swapJob.boot = boot;
+            swapJob.atVbl = boot ? 0 : machine.vblCount() + 40;
+            setNotice(boot ? "Booting from " + what : "A: changing disk (" + what + ")");
         };
         instanceLock.tag(window);
         capture(prof.captureMouse && *prof.captureMouse);
@@ -680,7 +682,8 @@ int main(int argc, char** argv) {
                 if (swapJob.active && machine.vblCount() >= swapJob.atVbl) {                       // drag and drop: the new disk goes in
                     swapJob.active = false;
                     const bool ok = swapJob.path.empty() ? machine.fdc().insertDisk(0, std::move(swapJob.image)) : machine.fdc().loadDisk(0, swapJob.path, swapJob.wp, swapJob.side);
-                    setNotice(ok ? "A: new disk inserted" : "Cannot load that disk image");
+                    if (ok && swapJob.boot) machine.reset();
+                    setNotice(ok ? (swapJob.boot ? "Rebooted from the new disk" : "A: new disk inserted") : "Cannot load that disk image");
                 }
                 if (!notice.empty() && SDL_GetTicks64() > noticeUntil) { notice.clear(); refreshTitle(); }
             }
