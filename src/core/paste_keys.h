@@ -2,6 +2,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ inline bool findKeyLayout(const std::uint8_t* rom, std::size_t size, KeyLayout& 
         int caps = 0;
         for (int sc = 0x10; sc <= 0x32; ++sc) if (s[sc] >= 'A' && s[sc] <= 'Z') ++caps;
         if (caps < 24) continue;                          // the shifted table has the 26 letters in capitals
-        for (int i = 0; i < 128; ++i) { out.unshift[i] = t[i]; out.shift[i] = s[i]; }
+        std::memcpy(out.unshift, t, 128); std::memcpy(out.shift, s, 128);
         out.valid = true;
         return true;
     }

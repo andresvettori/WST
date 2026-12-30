@@ -1,5 +1,8 @@
 #include "atari_acia.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 namespace wst {
 
 void AtariAcia::reset() {
@@ -19,6 +22,7 @@ std::uint8_t AtariAcia::read(std::uint32_t a) {
     Acia6850& d = (a & 4) ? midi_ : kbd_;
     if ((a & 2) == 0) return d.status();
     const std::uint8_t v = d.rx;
+    { static const bool tr = std::getenv("WST_ACIA_TRACE") != nullptr; if (tr && &d == &kbd_) std::fprintf(stderr, "ACIA kbd rx %02X\n", v); }
     d.rdrf = false;
     d.overrun = false;
     return v;

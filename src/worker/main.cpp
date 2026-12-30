@@ -495,16 +495,19 @@ int main(int argc, char** argv) {
         // Paste: the host clipboard text is typed into the guest as key events (two per VBL, ~25 characters a second).
         std::uint64_t clipLastVbl = 0; std::size_t clipHostHash = 0; std::int64_t clipScrapStamp = 0, clipScrapSize = -1;
         std::vector<wst::KeyEv> pasteQueue; std::size_t pastePos = 0;
+        int pasteHeldVbls = 0; int pasteWait = 0; const int pasteGap = std::getenv("WST_PASTE_GAP") ? std::max(1, std::atoi(std::getenv("WST_PASTE_GAP"))) : 2;   // VBLs between key events (FreeMiNT drops keys sent faster)
         auto startPaste = [&]() {
             char* t = SDL_GetClipboardText();
             std::string text = t ? t : ""; if (t) SDL_free(t);
             if (text.empty()) { setNotice("Clipboard has no text"); return; }
             if (text.size() > 20000) { text.resize(20000); }
             pasteQueue.clear(); pastePos = 0;
+            pasteHeldVbls = 0;
             for (std::uint8_t m : {std::uint8_t(0x1D), std::uint8_t(0x2A), std::uint8_t(0x36), std::uint8_t(0x38)}) pasteQueue.push_back({m, false});   // let go of Ctrl/Shift/Alt held for the shortcut
             static wst::KeyLayout layout; static bool layoutTried = false;
             if (!layoutTried) { layoutTried = true; wst::findKeyLayout(machine.romImage().data(), machine.romImage().size(), layout); }   // the ROM's own keyboard tables
             const unsigned skipped = wst::textToKeys(text, pasteQueue, layout.valid ? &layout : nullptr);
+            if (std::getenv("WST_PASTE_TRACE")) { std::fprintf(stderr, "PASTE text %zu chars, layout %d, rom %zu bytes, skipped %u, queue %zu; unshift 1E=%02X 30=%02X 2E=%02X 39=%02X; text:", text.size(), int(layout.valid), machine.romImage().size(), skipped, pasteQueue.size(), layout.unshift[0x1E], layout.unshift[0x30], layout.unshift[0x2E], layout.unshift[0x39]); for (std::size_t i = 0; i < text.size() && i < 24; ++i) std::fprintf(stderr, " %02X", unsigned(static_cast<unsigned char>(text[i]))); std::fprintf(stderr, "\n"); }
             setNotice("Pasting " + std::to_string(text.size()) + " characters" + (skipped ? " (" + std::to_string(skipped) + " without a key skipped)" : ""));
         };
         // A "boot disk" starts a game or demo by itself: an executable boot sector (words add up to 0x1234) or an AUTO folder in
@@ -629,6 +632,10 @@ int main(int argc, char** argv) {
                     break;
                 case SDL_KEYDOWN: case SDL_KEYUP: {
                     const bool down = e.type == SDL_KEYDOWN;
+                    if (pastePos < pasteQueue.size()) {   // typing the clipboard: host keys (the user letting go of Ctrl/Shift) must not mix with the pasted ones; Esc aborts
+                        if (down && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) { pasteQueue.clear(); pastePos = 0; for (std::uint8_t m : {std::uint8_t(0x1D), std::uint8_t(0x2A), std::uint8_t(0x36), std::uint8_t(0x38)}) machine.ikbd().keyEvent(m, false); setNotice("Paste cancelled"); }
+                        break;
+                    }
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F12) { capture(!captured); break; }
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
                         const bool fs = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
@@ -639,8 +646,7 @@ int main(int argc, char** argv) {
                         kbJoy = !kbJoy; joyState = 0; kpad = 0; pushJoy(); capture(captured);
                         break;
                     }
-                    if (down && !e.key.repeat && ((e.key.keysym.scancode == SDL_SCANCODE_V && (e.key.keysym.mod & KMOD_CTRL) && (e.key.keysym.mod & KMOD_SHIFT)) ||
-                                                  (e.key.keysym.scancode == SDL_SCANCODE_INSERT && (e.key.keysym.mod & KMOD_SHIFT)))) { startPaste(); break; }
+                    if (e.key.keysym.scancode == SDL_SCANCODE_F9) { if (down && !e.key.repeat) startPaste(); break; }   // F9: type the Windows clipboard into the guest (a system key, like F8: nothing reaches the guest, so no Ctrl/Shift state to untangle)
                     if (kbJoy) {
                         std::uint8_t bit = 0;
                         switch (e.key.keysym.scancode) {
@@ -802,7 +808,8 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
-                for (int n = 0; n < 2 && pastePos < pasteQueue.size(); ++n, ++pastePos) machine.ikbd().keyEvent(pasteQueue[pastePos].sc, pasteQueue[pastePos].down);
+                const bool pasteHeld = pastePos == 0 && (SDL_GetModState() & (KMOD_CTRL | KMOD_SHIFT | KMOD_ALT | KMOD_GUI)) && ++pasteHeldVbls < 150;   // wait (3 s at most) until the user lets go of the shortcut keys
+                if (pastePos < pasteQueue.size() && !pasteHeld && ++pasteWait >= pasteGap) { pasteWait = 0; { static const bool ptr = std::getenv("WST_PASTE_TRACE") != nullptr; if (ptr) std::fprintf(stderr, "PASTE send %02X %s\n", pasteQueue[pastePos].sc, pasteQueue[pastePos].down ? "down" : "up"); } machine.ikbd().keyEvent(pasteQueue[pastePos].sc, pasteQueue[pastePos].down); ++pastePos; }   // one key event every pasteGap VBLs: a key stays down for a whole gap, as a real keypress does
                 if (pastePos >= pasteQueue.size() && !pasteQueue.empty()) { pasteQueue.clear(); pastePos = 0; }
                 if (swapJob.active && machine.vblCount() >= swapJob.atVbl) {                       // drag and drop: the new disk goes in
                     swapJob.active = false;
