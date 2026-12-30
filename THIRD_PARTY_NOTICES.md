@@ -44,3 +44,13 @@ ARM64 compatibility branch are documented in `docs/moira-arm64.md`.
 ASE is GPLv3 and is used only as an architecture/behavior reference unless
 and until WST separately adopts compatible code through an explicit review.
 GPLv3 ASE source is not incorporated into WST under the WST MIT license.
+
+## Libraries fetched by vcpkg
+
+- SDL2 (zlib license): window, video, audio and input.
+- nlohmann/json (MIT) and cpp-httplib (MIT): configuration files and the loopback configuration UI.
+- libslirp (BSD-3-Clause) and its dependencies glib (LGPL-2.1+), pcre2 (BSD), libiconv (LGPL), gettext/libintl (LGPL) and libffi (MIT): the user-mode NAT network backend. They are used as shared libraries (DLLs) built by vcpkg; replace them by rebuilding with vcpkg.
+
+## References (no code copied)
+
+Hatari (GPL) and ASE (GPLv3) were read for hardware behaviour and architecture only; their code is not part of WST. FreeMiNT (GPL) and ARAnyM sources were read for the NatFeats / `nfeth` protocol.
