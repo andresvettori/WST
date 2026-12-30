@@ -1065,5 +1065,5 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 
 - Reason: ARAnyM's `aranym.xfs` is the RAM filesystem plus a `scrap.txt` pipe (wiki gem_clipbrd: "all other files in the clipbrd folder are written/read from RAMdisk space"), so pictures never reach the host through CLIPBRD.
 - Profile key `clipboard.folder` (one letter): the worker creates `%TEMP%\wst-clip-<pid>\CLIPBRD`, adds it to the HOSTFS mounts (read and write) and uses it as `clipDir` of the existing SCRAP.TXT / SCRAP.IMG sync; the GEMDOS-bridge clipboard is skipped when it is on. A letter used by `storage.hostfs` is refused with a message. Tray: Clipboard group.
-- Verified in FreeMiNT: text both ways, and a picture copied in AniPlayer pasted into Windows Paint. Windows to guest pictures: pending.
+- Verified in FreeMiNT: text both ways, and a picture copied in AniPlayer pasted into Windows Paint. Windows to guest picture: the generated XIMG (1280x358, 8 planes) opens correctly in zView; no guest program with Paste of pictures tried yet.
 - Verified (AniPlayer, TT, FreeMiNT): a colour JPG copied in the guest arrives in Windows with its colours when the profile monitor is `color`; with `monitor: mono` the guest's palette is a grey ramp, so the exported XIMG (and the Windows picture) is grey. The converter is faithful to the file.
