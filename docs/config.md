@@ -85,6 +85,7 @@ Relative paths in `machine.rom`, `storage.floppyA/B`, `storage.drives[].path` an
 folder, so a profile can be a self-contained directory (ROM copy, GEMDOS drive folders, disk images). Hard-disk overlay side files go
 to `<profile folder>\overlays`.
 
+- The settings page of the tray has a **Profiles** tab to create (from a template), edit, duplicate, start and delete profiles; delete goes to the Recycle Bin. Renaming a profile is not offered (overlay names depend on the image path): duplicate and delete instead.
 - The tray icon has a **Start profile** submenu with the same folders; a running profile is ticked and starting it again raises its window (one instance per profile, so two machines never share a disk image).
 - `worker --profile-name Games` loads the folder (merged after `--profile`, before command-line flags).
 - `stexec` with no arguments, with `--profiles`, or opened on an `ATARI.PRG` / `DESKTOP.PRG` stub of at most 64 bytes shows a native

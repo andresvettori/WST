@@ -4,6 +4,7 @@
 #include "webui.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -70,6 +71,50 @@ int main() {
         auto d = c.Post("/api/overlay/discard?" + qp, tok, "", "text/plain");
         REQUIRE(d && (d->status == 200 || d->status == 409));
         if (d->status == 200) REQUIRE(!fs::exists(ov));
+    }
+
+    // Named profiles: names, templates, save with relative paths, duplicate, info. (Delete moves to the Recycle Bin: checked by hand.)
+    {
+        using J = nlohmann::json;
+        REQUIRE(c.Get("/api/profiles")->status == 403);
+        for (const char* bad : {"..", "a%2Fb", "CON", "x.", "%20lead", "a%3Fb", "nul.txt"})
+            REQUIRE(c.Post(std::string("/api/profiles"), tok, std::string("{\"name\":\"") + (std::string(bad).find('%') == std::string::npos ? bad : (std::string(bad) == "a%2Fb" ? "a/b" : std::string(bad) == "%20lead" ? " lead" : "a?b")) + "\"}", "application/json")->status == 400);
+        REQUIRE(c.Post("/api/profiles", tok, R"({"name":"Box","template":"nope"})", "application/json")->status == 400);
+        REQUIRE(c.Post("/api/profiles", tok, R"({"name":"My TT","template":"tt030-freemint"})", "application/json")->status == 200);
+        REQUIRE(fs::exists(root / "cfg" / "profiles" / "My TT" / "profile.json"));
+        REQUIRE(c.Post("/api/profiles", tok, R"({"name":"my tt","template":"st"})", "application/json")->status == 409);   // same name, other case
+        auto it = J::parse(c.Get("/api/profiles/item?name=My%20TT", tok)->body);
+        REQUIRE(it["profile"]["machine"]["cpu"] == "68030mmu" && it["profile"]["network"]["mode"] == "nfeth" && it["profile"]["input"]["joystick"] == false);
+        // Saving turns paths inside the profile folder into relative ones and keeps outside ones absolute.
+        const fs::path folder = root / "cfg" / "profiles" / "My TT";
+        const std::string inside = (folder / "disk.img").generic_string(), outside = (root / "elsewhere.img").generic_string();
+        J upd = it["profile"];
+        upd["storage"]["hardDisks"] = J::array({J{{"bus", "acsi"}, {"unit", 0}, {"path", inside}, {"mode", "overlay"}}, J{{"bus", "acsi"}, {"unit", 1}, {"path", outside}, {"mode", "readonly"}}});
+        REQUIRE(c.Put("/api/profiles/item?name=My%20TT", tok, upd.dump(), "application/json")->status == 200);
+        auto back = J::parse(c.Get("/api/profiles/item?name=My%20TT", tok)->body)["profile"]["storage"]["hardDisks"];
+        REQUIRE(back[0]["path"] == "disk.img" && back[1]["path"] == outside && back[1]["mode"] == "readonly");
+        REQUIRE(c.Put("/api/profiles/item?name=My%20TT", tok, "{broken", "application/json")->status == 400);
+        REQUIRE(c.Put("/api/profiles/item?name=Nope", tok, "{}", "application/json")->status == 404);
+        // Duplicate: the copy points at the same images by absolute path and has no overlays of its own.
+        REQUIRE(c.Post("/api/profiles", tok, R"({"name":"Copy","from":"My TT"})", "application/json")->status == 200);
+        auto cp = J::parse(c.Get("/api/profiles/item?name=Copy", tok)->body)["profile"];
+        REQUIRE(fs::path(cp["storage"]["hardDisks"][0]["path"].get<std::string>()).lexically_normal() == fs::path(inside).lexically_normal() && cp["machine"]["ttRamKb"] == 65536);
+        REQUIRE(c.Post("/api/profiles", tok, R"({"name":"Ghost","from":"Missing"})", "application/json")->status == 404);
+        auto list = J::parse(c.Get("/api/profiles", tok)->body);
+        REQUIRE(list.size() == 2 && list[0]["running"] == false);
+        { std::ofstream(folder / "big.bin") << "x"; }
+        auto inf = J::parse(c.Get("/api/profiles/info?name=My%20TT", tok)->body);
+        REQUIRE(inf["files"] == 2 && inf["bytes"].get<int>() > 0 && inf["big"].empty());
+        REQUIRE(c.Get("/api/profiles/info?name=Missing", tok)->status == 404);
+        REQUIRE(c.Post("/api/profiles/delete?name=Missing", tok, "", "text/plain")->status == 404);
+        REQUIRE(c.Post("/api/profiles/start?name=Missing", tok, "", "text/plain")->status == 404);
+        REQUIRE(c.Post("/api/profiles/delete?name=..", tok, "", "text/plain")->status == 400);
+        if (std::getenv("WST_TEST_RECYCLE")) {   // real Recycle Bin move of the duplicate (leaves one tiny item in the bin)
+            auto d1 = c.Post("/api/profiles/delete?name=Copy", tok, "", "text/plain");
+            REQUIRE(d1 && d1->status == 200 && !fs::exists(root / "cfg" / "profiles" / "Copy"));
+            REQUIRE(J::parse(c.Get("/api/profiles", tok)->body).size() == 1);
+            std::puts("recycle ok");
+        }
     }
 
     web.stop();

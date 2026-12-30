@@ -160,6 +160,8 @@ A TT030 running FreeMiNT with networking looks like this:
 }
 ```
 
+Profiles are created and edited from the tray: **Settings > Profiles** (new from a template, edit, duplicate, start, delete to the Recycle Bin) and started from **Start profile** in the tray menu.
+
 Main options: `machine` (model, ROM, ST-RAM, CPU, clock, TT-RAM, CPU caches), `storage` (floppies, GEMDOS drives, hard disks), `video` (scale, fullscreen, monitor), `audio` (volume), `input` (mouse capture, joystick, double-click assist) and `network`. The complete reference is [docs/config.md](docs/config.md); example profiles are in [docs/profiles/](docs/profiles/).
 
 ## Hard disks, overlays and host folders

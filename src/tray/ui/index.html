@@ -36,6 +36,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
 <button data-scope="tos">TOS programs (.tos / .ttp)</button>
 <button data-scope="folder">A folder…</button>
 <button data-scope="program">One program…</button>
+<h2>Machines</h2><button data-tab="profiles">Profiles</button>
 <h2>Running</h2><button data-tab="instances">Instances</button>
 </nav>
 <section>
@@ -69,6 +70,35 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   <label>Mouse<select data-f="input.captureMouse" data-bool="1"><option value="">(inherit)</option><option value="false">Integrated (host pointer, F12 captures)</option><option value="true">Captured at start (relative, F12 releases)</option></select></label>
  </fieldset>
  <div id="msg"></div>
+</div>
+<div class="tab" data-tab="profiles">
+ <div id="pl">
+  <fieldset><legend>Machine profiles</legend>
+   <div class="set" style="margin-bottom:8px">Each profile is a folder in <code>%APPDATA%\WST\profiles</code> (ROM, disk images and settings of one machine). It also appears in the tray menu, under <b>Start profile</b>.</div>
+   <table id="ptab"><thead><tr><th>Name</th><th>Machine</th><th></th></tr></thead><tbody></tbody></table>
+   <div id="pempty" class="set" style="display:none">No profiles yet. Create one below.</div>
+  </fieldset>
+  <fieldset><legend>New profile</legend>
+   <label>Name<input id="pnew" maxlength="64" placeholder="My TT"></label>
+   <label>Start from<select id="ptpl"><option value="ste">STE (EmuTOS or your TOS)</option><option value="st">ST</option><option value="tt030">TT030 (68030, 32 MHz, 16 MB TT-RAM)</option><option value="tt030-freemint">TT030 for FreeMiNT with network</option><option value="blank">Empty</option></select></label>
+   <button class="b pri" id="pcreate">Create</button> <span id="pmsg0"></span>
+  </fieldset>
+ </div>
+ <div id="pe" style="display:none">
+  <div class="row" style="align-items:center;margin-bottom:12px"><button class="b" id="pback">&larr; All profiles</button><h3 id="ptitle" style="margin:0 0 0 8px;flex:1"></h3><button class="b pri" id="psave">Save</button></div>
+  <div id="pwarn" class="bad" style="display:none;margin-bottom:8px">This profile is running: changes apply the next time it starts.</div>
+  <div id="pform"></div>
+  <fieldset><legend>Hard disks</legend>
+   <table id="phd"><thead><tr><th>Bus</th><th>Unit</th><th>Image</th><th>Writes</th><th></th></tr></thead><tbody></tbody></table>
+   <button class="b" id="phdadd">Add hard disk</button>
+   <div class="set" style="margin-top:6px">Overlay keeps the image untouched and stores changes aside; Direct writes into the image. Images inside the profile folder are saved as relative paths.</div>
+  </fieldset>
+  <fieldset><legend>Drive folders (GEMDOS)</legend>
+   <table id="pdr"><thead><tr><th>Drive</th><th>Folder</th><th>Writes</th><th></th></tr></thead><tbody></tbody></table>
+   <button class="b" id="pdradd">Add folder</button>
+  </fieldset>
+  <div id="pmsg"></div>
+ </div>
 </div>
 <div class="tab" data-tab="instances"><fieldset><legend>Running programs</legend><div id="insts"></div></fieldset></div>
 </section></main>
@@ -128,5 +158,101 @@ async function refreshInst(){const a=await api('GET','/api/instances');const b=$
   d.innerHTML=`<span class="n">${i.name.replace(/</g,'&lt;')}${i.paused?' <span class="set">(paused)</span>':''}</span>
   <button class="b" data-inst="${i.pid}/${i.paused?'resume':'pause'}">${i.paused?'Resume':'Pause'}</button>
   <button class="b" data-inst="${i.pid}/reset">Reset</button><button class="b" data-inst="${i.pid}/close">Close</button>`;b.appendChild(d)})}
+// ---- Profiles tab ----
+const MODES=[['','(overlay)'],['overlay','Overlay (safe)'],['direct','Direct'],['readonly','Read-only']];
+const YN=[['','(default)'],['true','Yes'],['false','No']];
+const PF=[
+ ['Machine',[['machine.model','Model','sel',[['','(default)'],['st','ST'],['ste','STE / TT']]],['machine.rom','TOS / EmuTOS ROM','path','rom'],
+  ['machine.ramKb','ST-RAM (KB)','num'],['machine.cpu','CPU','sel',[['','(68000)'],['68000','68000'],['68010','68010'],['68020','68020'],['68030','68030 (no MMU)'],['68030mmu','68030 with MMU (TT)'],['68040','68040']]],
+  ['machine.cpuMHz','CPU MHz (8 to 128)','num'],['machine.ttRamKb','TT-RAM (KB, needs 68020 or later)','num'],['machine.cpuCaches','CPU caches','sel',YN]]],
+ ['Floppies',[['storage.floppyA.path','Floppy A','path','disk'],['storage.floppyA.mode','Writes to A','sel',MODES],
+  ['storage.floppyB.path','Floppy B','path','disk'],['storage.floppyB.mode','Writes to B','sel',MODES],
+  ['storage.gemdos','GEMDOS bridge (host folders as drives)','sel',YN],['storage.autorunFloppies','Boot floppy images at once','sel',YN]]],
+ ['Video',[['video.monitor','Monitor','sel',[['','(color)'],['color','Color'],['mono','Monochrome']]],['video.scale','Window scale','num'],['video.fullscreen','Fullscreen','sel',YN]]],
+ ['Audio and input',[['audio.volume','Volume (0 to 100)','num'],['input.joystick','Keyboard joystick at start','sel',YN],
+  ['input.captureMouse','Capture the mouse at start','sel',YN],['input.doubleClickAssist','Double-click assist','sel',YN]]],
+ ['Network',[['network.mode','Network','sel',[['','(none)'],['none','None'],['nfeth','NatFeats Ethernet (FreeMiNT nfeth)']]],
+  ['network.backend','Backend','sel',[['','(loopback)'],['slirp','NAT (libslirp)'],['loopback','Loopback test']]],
+  ['network.hostAccess','Guest can reach services on this PC (10.0.2.2)','sel',YN]]],
+];
+let pname='',pcur={};
+const pq=n=>'?name='+encodeURIComponent(n);
+function pmsg(t,bad,id){const m=$(id||'#pmsg');m.textContent=t;m.className=bad?'bad':'ok'}
+function el(tag,props,kids){const e=document.createElement(tag);Object.assign(e,props||{});(kids||[]).forEach(k=>e.append(k));return e}
+function mkSel(opts,val,on){const s=el('select');opts.forEach(([v,l])=>s.append(el('option',{value:v,textContent:l})));s.value=val;if(on)s.onchange=on;return s}
+function showProfTab(list){$('#pl').style.display=list?'':'none';$('#pe').style.display=list?'none':''}
+async function pickInto(inp,type,kind){const r=await api('POST','/api/pick?type='+type+'&kind='+kind);if(r.path){inp.value=r.path;inp.dispatchEvent(new Event('input'))}}
+async function loadProfiles(){
+ try{const a=await api('GET','/api/profiles');const tb=$('#ptab tbody');tb.innerHTML='';$('#pempty').style.display=a.length?'none':'';
+  a.forEach(p=>{const tr=el('tr');
+   tr.append(el('td',{textContent:p.name+(p.running?'  (running)':'')}));
+   const bits=[p.error?'unreadable: '+p.error:(p.cpu+(p.mhz?' @ '+p.mhz+' MHz':'')+(p.ttRamKb?', TT-RAM '+Math.round(p.ttRamKb/1024)+' MB':'')+', '+p.disks+' disk(s)'+(p.network&&p.network!=='none'?', network':''))];
+   tr.append(el('td',{className:'set',textContent:bits[0]}));
+   const td=el('td');td.style.whiteSpace='nowrap';
+   [['Start',()=>startProf(p.name)],['Edit',()=>editProf(p.name)],['Duplicate',()=>dupProf(p.name)],['Delete',()=>delProf(p.name,p.running)]].forEach(([t,f])=>{const b=el('button',{className:'b',textContent:t});b.onclick=f;td.append(b,' ')});
+   tr.append(td);tb.append(tr)})}
+ catch(e){pmsg(e.message,1,'#pmsg0')}}
+async function startProf(n){try{await api('POST','/api/profiles/start'+pq(n));pmsg('Starting '+n+'…',0,'#pmsg0');setTimeout(loadProfiles,1500)}catch(e){pmsg(e.message,1,'#pmsg0')}}
+async function dupProf(n){const to=prompt('Name of the copy of "'+n+'".\nThe copy uses the same disk images; its changes (overlays) start empty.',n+' copy');if(!to)return;
+ try{await api('POST','/api/profiles',{name:to,from:n});pmsg('Created "'+to+'".',0,'#pmsg0');loadProfiles()}catch(e){pmsg(e.message,1,'#pmsg0')}}
+async function delProf(n,running){
+ if(running){alert('"'+n+'" is running. Close it first.');return}
+ try{const i=await api('GET','/api/profiles/info'+pq(n));
+  let t='Move the profile "'+n+'" to the Recycle Bin?\n\nThe folder holds '+i.files+' file(s), '+Math.ceil(i.bytes/1048576)+' MB.';
+  if(i.overlayBytes)t+='\nSaved disk changes (overlays): '+Math.ceil(i.overlayBytes/1048576)+' MB. They go with it.';
+  if(i.big.length)t+='\n\nLarge files in the folder (disk images stored inside it go too):\n'+i.big.map(b=>'  '+b.file+'  '+Math.ceil(b.bytes/1048576)+' MB').join('\n');
+  t+='\n\nImages kept elsewhere are not touched. Windows will warn you if the folder is too big for the Recycle Bin.';
+  if(!confirm(t))return;
+  await api('POST','/api/profiles/delete'+pq(n));pmsg('"'+n+'" moved to the Recycle Bin.',0,'#pmsg0');loadProfiles()}
+ catch(e){pmsg(e.message,1,'#pmsg0')}}
+$('#pcreate').onclick=async()=>{const name=$('#pnew').value.trim();if(!name){pmsg('Type a name.',1,'#pmsg0');return}
+ try{await api('POST','/api/profiles',{name,template:$('#ptpl').value});$('#pnew').value='';pmsg('Created "'+name+'". Press Edit to choose its ROM and disks.',0,'#pmsg0');loadProfiles()}catch(e){pmsg(e.message,1,'#pmsg0')}};
+function normP(p){const f=get(p,'storage.floppyA'),g=get(p,'storage.floppyB');if(typeof f==='string')set(p,'storage.floppyA',{path:f});if(typeof g==='string')set(p,'storage.floppyB',{path:g});return p}
+async function editProf(n){
+ try{const r=await api('GET','/api/profiles/item'+pq(n));pname=n;pcur=normP(r.profile||{});
+  $('#ptitle').textContent=n;$('#pwarn').style.display=r.running?'':'none';$('#pmsg').textContent='';renderProf();showProfTab(false)}
+ catch(e){pmsg(e.message,1,'#pmsg0')}}
+function renderProf(){
+ const f=$('#pform');f.innerHTML='';
+ PF.forEach(([title,rows])=>{const fs=el('fieldset',{},[el('legend',{textContent:title})]);
+  rows.forEach(([path,label,type,x])=>{const v=get(pcur,path);const cur=v===undefined?'':String(v);let inp;
+   if(type==='sel')inp=mkSel(x,cur);else inp=el('input',{value:cur,type:type==='num'?'number':'text'});
+   inp.dataset.pf=path;inp.dataset.t=type;
+   const lab=el('label',{},[document.createTextNode(label)]);
+   if(type==='path'){const b=el('button',{className:'b',textContent:'Browse'});b.type='button';b.onclick=()=>pickInto(inp,'file',x);const row=el('div',{className:'row'},[inp,b]);lab.append(row)}
+   else lab.append(inp);
+   fs.append(lab)});f.append(fs)});
+ const hb=$('#phd tbody');hb.innerHTML='';
+ (get(pcur,'storage.hardDisks')||[]).forEach((h,i)=>{const tr=el('tr');
+  const bus=mkSel([['acsi','ACSI'],['ide','IDE']],h.bus||'acsi',e=>h.bus=e.target.value);
+  const unit=el('input',{type:'number',min:0,max:7,value:h.unit??0});unit.style.width='60px';unit.oninput=()=>h.unit=Number(unit.value);
+  const path=el('input',{value:h.path||''});path.oninput=()=>h.path=path.value;
+  const br=el('button',{className:'b',textContent:'Browse'});br.onclick=()=>pickInto(path,'file','hd');
+  const mode=mkSel(MODES,h.mode||'',e=>{if(e.target.value)h.mode=e.target.value;else delete h.mode});
+  const del=el('button',{className:'b',textContent:'Remove'});del.onclick=()=>{pcur.storage.hardDisks.splice(i,1);if(!pcur.storage.hardDisks.length)delete pcur.storage.hardDisks;renderProf()};
+  [bus,unit,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));hb.append(tr)});
+ const db=$('#pdr tbody');db.innerHTML='';
+ (get(pcur,'storage.drives')||[]).forEach((d,i)=>{const tr=el('tr');
+  const l=el('input',{value:d.letter||'',maxLength:1});l.style.width='50px';l.oninput=()=>d.letter=l.value.toUpperCase();
+  const path=el('input',{value:d.path||''});path.oninput=()=>d.path=path.value;
+  const br=el('button',{className:'b',textContent:'Browse'});br.onclick=()=>pickInto(path,'folder','');
+  const mode=mkSel([['direct','Direct'],['overlay','Overlay (safe)'],['readonly','Read-only']],d.mode||'direct',e=>d.mode=e.target.value);
+  const del=el('button',{className:'b',textContent:'Remove'});del.onclick=()=>{pcur.storage.drives.splice(i,1);if(!pcur.storage.drives.length)delete pcur.storage.drives;renderProf()};
+  [l,el('div',{className:'row'},[path,br]),mode,del].forEach(c=>tr.append(el('td',{},[c])));db.append(tr)})}
+function collectProf(){
+ $$('#pform [data-pf]').forEach(e=>{let v=e.value;if(v!==''){if(e.dataset.t==='num'){v=Number(v);if(Number.isNaN(v))v=undefined}else if(e.dataset.t==='sel'&&(v==='true'||v==='false'))v=v==='true'}set(pcur,e.dataset.pf,v)});
+ ['storage.floppyA','storage.floppyB'].forEach(k=>{const f=get(pcur,k);if(f&&!f.path&&!f.mode)set(pcur,k,undefined)});
+ ['machine','storage','video','audio','input','network'].forEach(k=>{if(pcur[k]&&!Object.keys(pcur[k]).length)delete pcur[k]});
+ return pcur}
+$('#phdadd').onclick=()=>{collectProf();const a=get(pcur,'storage.hardDisks')||[];const used=a.filter(h=>(h.bus||'acsi')==='acsi').map(h=>h.unit);
+ let u=0;while(used.includes(u)&&u<7)u++;a.push({bus:'acsi',unit:u,path:'',mode:'overlay'});set(pcur,'storage.hardDisks',a);renderProf()};
+$('#pdradd').onclick=()=>{collectProf();const a=get(pcur,'storage.drives')||[];const used=a.map(x=>x.letter);
+ const l='CDEFGHIJKLMNOP'.split('').find(c=>!used.includes(c))||'C';a.push({letter:l,path:'',mode:'direct'});set(pcur,'storage.drives',a);renderProf()};
+$('#psave').onclick=async()=>{collectProf();
+ const bad=(get(pcur,'storage.hardDisks')||[]).find(h=>!h.path);if(bad){pmsg('A hard disk has no image.',1);return}
+ try{const r=await api('PUT','/api/profiles/item'+pq(pname),pcur);pmsg(r.running?'Saved. The running instance keeps its old settings until it is restarted.':'Saved.',0)}catch(e){pmsg(e.message,1)}};
+$('#pback').onclick=()=>{showProfTab(true);loadProfiles()};
+$('nav [data-tab=profiles]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='profiles'));showProfTab(true);loadProfiles()};
+$('nav').addEventListener('click',()=>{const on=$('nav button.on');const pr=on&&on.dataset.tab==='profiles';$('#save').style.display=pr?'none':'';$('#scopeLabel').style.display=pr?'none':''});
 load();
 </script></body></html>
