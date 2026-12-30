@@ -800,7 +800,7 @@ int main(int argc, char** argv) {
                             if (n.rfind("SCRAP.", 0) == 0 && n != "SCRAP.TMP") { std::error_code e2; fs::remove(e.path(), e2); }
                         }
                     };
-                    // Windows -> Atari: text (SCRAP.TXT) or, when there is no text, a picture (SCRAP.IMG, 1 plane, dithered)
+                    // Windows -> Atari: text (SCRAP.TXT) or, when there is no text, a picture (SCRAP.IMG, colour XIMG)
                     bool wroteScrap = false;
                     if (SDL_HasClipboardText()) {
                         char* t = SDL_GetClipboardText();
@@ -818,7 +818,7 @@ int main(int argc, char** argv) {
                         clipSeq = wst::clipboardSequence();
                         wst::RgbImage im;
                         if (wst::clipboardHasImage() && wst::getClipboardImage(im)) {
-                            const auto img = wst::encodeGemImgMono(im);
+                            const auto img = wst::encodeGemImg(im);
                             if (!img.empty()) {
                                 const fs::path tmp = dir / "SCRAP.TMP";
                                 { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); o.write(reinterpret_cast<const char*>(img.data()), std::streamsize(img.size())); }

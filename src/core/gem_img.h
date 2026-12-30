@@ -15,8 +15,9 @@ struct RgbImage {
 // Decodes IMG / XIMG (1..8 planes; XIMG RGB palette, else black/white or the standard 16-pen VDI palette). false + err when unreadable.
 bool decodeGemImg(const std::uint8_t* data, std::size_t size, RgbImage& out, std::string* err = nullptr);
 
-// Encodes a classic 1-plane IMG (black = 1), dithering the picture (Floyd-Steinberg) after shrinking it to fit maxW x maxH.
-std::vector<std::uint8_t> encodeGemImgMono(const RgbImage& in, int maxW = 1280, int maxH = 960);
+// Encodes the picture as XIMG: every colour when there are 256 or fewer, else a 256-colour median-cut (no dithering: the guest AES reduces it if its screen needs it);
+// 1, 2, 4 or 8 planes. A pure black and white picture becomes a plain IMG. Shrunk first to fit maxW x maxH.
+std::vector<std::uint8_t> encodeGemImg(const RgbImage& in, int maxW = 1280, int maxH = 960);
 
 // Box-filter shrink so the picture fits within maxW x maxH (never enlarges).
 RgbImage fitWithin(const RgbImage& in, int maxW, int maxH);

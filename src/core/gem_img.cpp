@@ -63,7 +63,7 @@ bool decodeGemImg(const std::uint8_t* data, std::size_t size, RgbImage& out, std
     if (headLen >= 11 && std::memcmp(data + 16, "XIMG", 4) == 0 && be16(data + 20) == 0) {
         const int entries = std::min((headLen - 11) / 3, 1 << planes);
         for (int i = 0; i < entries; ++i)
-            for (int c = 0; c < 3; ++c) pal.push_back(std::uint8_t(std::min(1000, be16(data + 22 + (i * 3 + c) * 2)) * 255 / 1000));
+            for (int c = 0; c < 3; ++c) pal.push_back(std::uint8_t((std::min(1000, be16(data + 22 + (i * 3 + c) * 2)) * 255 + 500) / 1000));
     }
     auto color = [&](int idx, std::uint8_t* px) {
         if (std::size_t(idx) * 3 + 2 < pal.size()) { px[0] = pal[idx * 3]; px[1] = pal[idx * 3 + 1]; px[2] = pal[idx * 3 + 2]; return; }
@@ -120,52 +120,112 @@ RgbImage fitWithin(const RgbImage& in, int maxW, int maxH) {
     return o;
 }
 
-std::vector<std::uint8_t> encodeGemImgMono(const RgbImage& src, int maxW, int maxH) {
+namespace {
+
+struct Box { std::vector<int> bins; };   // indexes into the 5-bit histogram
+
+// Appends one compressed scan line (all planes) preceded by the vertical-replication marker when it repeats.
+void emitLine(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& line, int planes, int rowBytes, int times) {
+    if (times > 1) { out.push_back(0); out.push_back(0); out.push_back(0xFF); out.push_back(std::uint8_t(times)); }
+    for (int p = 0; p < planes; ++p) {
+        const std::uint8_t* l = line.data() + std::size_t(p) * std::size_t(rowBytes);
+        for (int i = 0; i < rowBytes;) {
+            const std::uint8_t b = l[i];
+            if (b == 0x00 || b == 0xFF) {
+                int n = 1; while (i + n < rowBytes && n < 127 && l[i + n] == b) ++n;
+                out.push_back(std::uint8_t((b ? 0x80 : 0x00) | n)); i += n;
+            } else {
+                int n = 1; while (i + n < rowBytes && n < 255 && l[i + n] != 0x00 && l[i + n] != 0xFF) ++n;
+                out.push_back(0x80); out.push_back(std::uint8_t(n));
+                out.insert(out.end(), l + i, l + i + n); i += n;
+            }
+        }
+    }
+}
+
+}  // namespace
+
+std::vector<std::uint8_t> encodeGemImg(const RgbImage& src, int maxW, int maxH) {
     std::vector<std::uint8_t> out;
     if (src.empty()) return out;
     const RgbImage in = fitWithin(src, maxW, maxH);
     const int w = in.w, h = in.h, rowBytes = (w + 7) / 8;
-    auto put16 = [&](int v) { out.push_back(std::uint8_t(v >> 8)); out.push_back(std::uint8_t(v)); };
-    put16(1); put16(8); put16(1); put16(1); put16(85); put16(85); put16(w); put16(h);   // version, header words, planes, pattern length, pixel size (microns), size
+    const std::size_t npx = std::size_t(w) * std::size_t(h);
+    auto key = [&](std::size_t i) { return (std::uint32_t(in.rgb[i * 3]) << 16) | (std::uint32_t(in.rgb[i * 3 + 1]) << 8) | in.rgb[i * 3 + 2]; };
 
-    // Floyd-Steinberg on the luminance, black = 1
-    std::vector<int> err0(std::size_t(w) + 2, 0), err1(std::size_t(w) + 2, 0);
-    std::vector<std::uint8_t> prev;
-    std::vector<std::uint8_t> row(static_cast<std::size_t>(rowBytes));
-    int sameCount = 0;                                                 // lines equal to `prev` not yet written
-    auto flushLine = [&](const std::vector<std::uint8_t>& l, int times) {
-        if (times > 1) { out.push_back(0); out.push_back(0); out.push_back(0xFF); out.push_back(std::uint8_t(times)); }
-        for (int i = 0; i < rowBytes;) {
-            const std::uint8_t b = l[std::size_t(i)];
-            if (b == 0x00 || b == 0xFF) {
-                int n = 1; while (i + n < rowBytes && n < 127 && l[std::size_t(i + n)] == b) ++n;
-                out.push_back(std::uint8_t((b ? 0x80 : 0x00) | n)); i += n;
-            } else {
-                int n = 1; while (i + n < rowBytes && n < 255 && l[std::size_t(i + n)] != 0x00 && l[std::size_t(i + n)] != 0xFF) ++n;
-                out.push_back(0x80); out.push_back(std::uint8_t(n));
-                out.insert(out.end(), l.begin() + i, l.begin() + i + n); i += n;
-            }
-        }
-    };
-    for (int y = 0; y < h; ++y) {
-        std::fill(row.begin(), row.end(), std::uint8_t(0));
-        std::fill(err1.begin(), err1.end(), 0);
-        for (int x = 0; x < w; ++x) {
-            const std::uint8_t* p = &in.rgb[(std::size_t(y) * std::size_t(w) + std::size_t(x)) * 3];
-            int v = (p[0] * 299 + p[1] * 587 + p[2] * 114) / 1000 + err0[std::size_t(x) + 1] / 16;
-            v = std::clamp(v, -255, 510);
-            const int q = v < 128 ? 0 : 255;
-            if (q == 0) row[std::size_t(x >> 3)] |= std::uint8_t(0x80 >> (x & 7));
-            const int e = v - q;
-            err0[std::size_t(x) + 2] += e * 7;
-            err1[std::size_t(x)] += e * 3; err1[std::size_t(x) + 1] += e * 5; err1[std::size_t(x) + 2] += e;
-        }
-        err0.swap(err1);
-        if (!prev.empty() && prev == row && sameCount < 255) { ++sameCount; continue; }
-        if (!prev.empty()) flushLine(prev, sameCount);
-        prev = row; sameCount = 1;
+    // Palette: every colour of the picture when there are 256 or fewer, else a median-cut of a 5-bit histogram.
+    std::vector<std::uint32_t> pal;
+    for (std::size_t i = 0; i < npx && pal.size() <= 256; ++i) {
+        const std::uint32_t k = key(i);
+        if (std::find(pal.begin(), pal.end(), k) == pal.end()) pal.push_back(k);
     }
-    if (!prev.empty()) flushLine(prev, sameCount);
+    const bool exact = pal.size() <= 256;
+    std::vector<std::uint8_t> index(npx);
+    if (exact) {
+        std::sort(pal.begin(), pal.end());
+        for (std::size_t i = 0; i < npx; ++i) index[i] = std::uint8_t(std::lower_bound(pal.begin(), pal.end(), key(i)) - pal.begin());
+    } else {
+        struct Bin { std::uint32_t n = 0, r = 0, g = 0, b = 0; };
+        std::vector<Bin> hist(32768);
+        auto bin = [&](std::size_t i) { return (in.rgb[i * 3] >> 3) << 10 | (in.rgb[i * 3 + 1] >> 3) << 5 | (in.rgb[i * 3 + 2] >> 3); };
+        for (std::size_t i = 0; i < npx; ++i) { Bin& b = hist[std::size_t(bin(i))]; ++b.n; b.r += in.rgb[i * 3]; b.g += in.rgb[i * 3 + 1]; b.b += in.rgb[i * 3 + 2]; }
+        std::vector<Box> boxes(1);
+        for (int i = 0; i < 32768; ++i) if (hist[std::size_t(i)].n) boxes[0].bins.push_back(i);
+        auto chan = [](int bn, int c) { return c == 0 ? (bn >> 10) & 31 : c == 1 ? (bn >> 5) & 31 : bn & 31; };
+        while (boxes.size() < 256) {
+            std::size_t best = 0, bestScore = 0; int bestC = 0;
+            for (std::size_t k = 0; k < boxes.size(); ++k) {
+                if (boxes[k].bins.size() < 2) continue;
+                std::size_t pop = 0; int lo[3] = {31, 31, 31}, hi[3] = {0, 0, 0};
+                for (int bn : boxes[k].bins) { pop += hist[std::size_t(bn)].n; for (int c = 0; c < 3; ++c) { lo[c] = std::min(lo[c], chan(bn, c)); hi[c] = std::max(hi[c], chan(bn, c)); } }
+                for (int c = 0; c < 3; ++c) { const std::size_t score = pop * std::size_t(hi[c] - lo[c] + 1); if (score > bestScore) { bestScore = score; best = k; bestC = c; } }
+            }
+            if (bestScore == 0) break;
+            auto& bs = boxes[best].bins;
+            std::sort(bs.begin(), bs.end(), [&](int a, int b) { return chan(a, bestC) < chan(b, bestC); });
+            std::size_t total = 0; for (int bn : bs) total += hist[std::size_t(bn)].n;
+            std::size_t acc = 0, cut = 1;
+            for (std::size_t j = 0; j < bs.size(); ++j) { acc += hist[std::size_t(bs[j])].n; if (acc * 2 >= total) { cut = std::min(j + 1, bs.size() - 1); break; } }
+            Box nb; nb.bins.assign(bs.begin() + std::ptrdiff_t(cut), bs.end()); bs.resize(cut);
+            boxes.push_back(std::move(nb));
+        }
+        pal.clear();
+        std::vector<std::uint8_t> binToIdx(32768, 0);
+        for (std::size_t k = 0; k < boxes.size(); ++k) {
+            std::uint64_t n = 0, r = 0, g = 0, b = 0;
+            for (int bn : boxes[k].bins) { const Bin& e = hist[std::size_t(bn)]; n += e.n; r += e.r; g += e.g; b += e.b; binToIdx[std::size_t(bn)] = std::uint8_t(k); }
+            pal.push_back(n ? (std::uint32_t(r / n) << 16) | (std::uint32_t(g / n) << 8) | std::uint32_t(b / n) : 0);
+        }
+        for (std::size_t i = 0; i < npx; ++i) index[i] = binToIdx[std::size_t(bin(i))];
+    }
+
+    const int planes = pal.size() <= 2 ? 1 : pal.size() <= 4 ? 2 : pal.size() <= 16 ? 4 : 8;
+    pal.resize(std::size_t(1) << planes, 0xFFFFFF);                     // unused entries: white
+    auto luma = [](std::uint32_t c) { return int(((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114); };
+    if (planes == 1 && luma(pal[0]) < luma(pal[1])) { std::swap(pal[0], pal[1]); for (auto& v : index) v ^= 1; }   // 1 = the darker colour, as in a plain IMG
+    const bool plainBw = planes == 1 && pal[0] == 0xFFFFFF && pal[1] == 0x000000;
+
+    auto put16 = [&](int v) { out.push_back(std::uint8_t(v >> 8)); out.push_back(std::uint8_t(v)); };
+    const int headWords = plainBw ? 8 : 11 + 3 * (1 << planes);
+    put16(1); put16(headWords); put16(planes); put16(1); put16(85); put16(85); put16(w); put16(h);   // version, header words, planes, pattern length, pixel size (microns), size
+    if (!plainBw) {
+        out.insert(out.end(), {'X', 'I', 'M', 'G'}); put16(0);          // colour model: RGB
+        for (std::uint32_t c : pal) for (int s = 16; s >= 0; s -= 8) put16((int((c >> s) & 255) * 1000 + 127) / 255);
+    }
+
+    std::vector<std::uint8_t> prev, line(std::size_t(planes) * std::size_t(rowBytes));
+    int same = 0;
+    for (int y = 0; y < h; ++y) {
+        std::fill(line.begin(), line.end(), std::uint8_t(0));
+        for (int x = 0; x < w; ++x) {
+            const int idx = index[std::size_t(y) * std::size_t(w) + std::size_t(x)];
+            for (int p = 0; p < planes; ++p) if ((idx >> p) & 1) line[std::size_t(p) * std::size_t(rowBytes) + std::size_t(x >> 3)] |= std::uint8_t(0x80 >> (x & 7));
+        }
+        if (!prev.empty() && prev == line && same < 255) { ++same; continue; }
+        if (!prev.empty()) emitLine(out, prev, planes, rowBytes, same);
+        prev = line; same = 1;
+    }
+    if (!prev.empty()) emitLine(out, prev, planes, rowBytes, same);
     return out;
 }
 

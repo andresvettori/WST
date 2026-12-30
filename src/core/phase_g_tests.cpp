@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <thread>
 #include <algorithm>
@@ -729,7 +730,7 @@ static int testGemImg() {
         const bool black = (y < 3) ? (x % 5 == 0) : (y < 6 ? false : ((x + y) % 3 == 0));
         if (black) for (int c = 0; c < 3; ++c) a.rgb[(std::size_t(y) * a.w + x) * 3 + c] = 0;
     }
-    const auto enc = encodeGemImgMono(a);
+    const auto enc = encodeGemImg(a);
     RgbImage b; std::string err;
     if (enc.size() < 16 || !decodeGemImg(enc.data(), enc.size(), b, &err) || b.w != a.w || b.h != a.h || b.rgb != a.rgb) { std::fprintf(stderr, "GEMIMG: round trip failed %s\n", err.c_str()); return 1; }
     // every cut of the file decodes or fails cleanly
@@ -744,6 +745,20 @@ static int testGemImg() {
     if (!decodeGemImg(x.data(), x.size(), c, &err) || c.w != 8 || c.h != 2) { std::fprintf(stderr, "GEMIMG: ximg decode failed %s\n", err.c_str()); return 1; }
     auto px = [&](int xx, int yy, int ch) { return int(c.rgb[(std::size_t(yy) * 8 + xx) * 3 + ch]); };
     if (px(0, 0, 2) != 255 || px(0, 0, 0) != 0 || px(4, 0, 1) != 255 || px(4, 0, 0) != 0 || px(1, 1, 1) != 255 || px(0, 1, 0) != 255 || px(0, 1, 1) != 0) { std::fprintf(stderr, "GEMIMG: ximg colours wrong\n"); return 1; }
+    // colour: 3 colours -> 2 planes, exact round trip; a gradient (>256 colours) -> 8 planes, close to the original
+    {
+        RgbImage k; k.w = 21; k.h = 5; k.rgb.resize(std::size_t(k.w) * k.h * 3);
+        const std::uint8_t cols[3][3] = {{200, 30, 30}, {20, 128, 250}, {255, 255, 255}};
+        for (int i = 0; i < k.w * k.h; ++i) std::memcpy(&k.rgb[std::size_t(i) * 3], cols[(i / 3 + i / 21) % 3], 3);
+        const auto e = encodeGemImg(k); RgbImage d2;
+        if (!decodeGemImg(e.data(), e.size(), d2, &err) || d2.rgb != k.rgb || e[5] != 2) { std::fprintf(stderr, "GEMIMG: colour round trip failed (planes %d) %s\n", e.size() > 5 ? e[5] : -1, err.c_str()); return 1; }
+        RgbImage g; g.w = 300; g.h = 40; g.rgb.resize(std::size_t(g.w) * g.h * 3);
+        for (int y = 0; y < g.h; ++y) for (int xx = 0; xx < g.w; ++xx) { std::uint8_t* q = &g.rgb[(std::size_t(y) * g.w + xx) * 3]; q[0] = std::uint8_t(xx * 255 / 299); q[1] = std::uint8_t(y * 6); q[2] = std::uint8_t(255 - xx * 255 / 299); }
+        const auto e2 = encodeGemImg(g); RgbImage d3;
+        if (!decodeGemImg(e2.data(), e2.size(), d3, &err) || d3.w != g.w || d3.h != g.h || e2[5] != 8) { std::fprintf(stderr, "GEMIMG: gradient failed %s\n", err.c_str()); return 1; }
+        long worst = 0; for (std::size_t i = 0; i < g.rgb.size(); ++i) worst = (std::max)(worst, long(std::abs(int(g.rgb[i]) - int(d3.rgb[i]))));
+        if (worst > 40) { std::fprintf(stderr, "GEMIMG: gradient error %ld\n", worst); return 1; }
+    }
     // big pictures shrink to fit
     RgbImage big; big.w = 4000; big.h = 2000; big.rgb.assign(std::size_t(big.w) * big.h * 3, 200);
     const RgbImage f = fitWithin(big, 1280, 960);
