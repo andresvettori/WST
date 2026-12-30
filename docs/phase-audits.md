@@ -1065,4 +1065,4 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 
 - Reason: ARAnyM's `aranym.xfs` is the RAM filesystem plus a `scrap.txt` pipe (wiki gem_clipbrd: "all other files in the clipbrd folder are written/read from RAMdisk space"), so pictures never reach the host through CLIPBRD.
 - Profile key `clipboard.folder` (one letter): the worker creates `%TEMP%\wst-clip-<pid>\CLIPBRD`, adds it to the HOSTFS mounts (read and write) and uses it as `clipDir` of the existing SCRAP.TXT / SCRAP.IMG sync; the GEMDOS-bridge clipboard is skipped when it is on. A letter used by `storage.hostfs` is refused with a message. Tray: Clipboard group.
-- Not verified in a real FreeMiNT guest yet.
+- Verified in FreeMiNT: text both ways, and a picture copied in AniPlayer pasted into Windows Paint. Windows to guest pictures: pending.
