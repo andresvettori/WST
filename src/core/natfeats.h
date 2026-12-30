@@ -31,6 +31,14 @@ std::unique_ptr<NetBackend> makeLoopbackBackend();
 // NAT to the host network through libslirp; returns nullptr when WST was built without libslirp or it fails to start.
 std::unique_ptr<NetBackend> makeSlirpBackend(bool hostAccess = false);
 
+// Host side of the GEM clipboard (what the FreeMiNT aranym.xfs driver reaches through the CLIPBRD feature): the text on the host.
+class ClipboardHost {
+public:
+    virtual ~ClipboardHost() = default;
+    virtual bool getText(std::string& utf8) = 0;       // false: no text on the clipboard
+    virtual void setText(const std::string& utf8) = 0; // the guest copied something
+};
+
 // Guest memory access used by the NatFeats calls (supervisor view, no side effects expected).
 struct NfMemory {
     std::function<std::uint8_t(std::uint32_t)> rd8;
@@ -43,7 +51,8 @@ struct NfMemory {
 // Atari NatFeats (Native Features): opcodes $7300 (get id) and $7301 (call), both illegal on a real machine.
 // The guest reaches them through a stub `dc.w $730x ; rts` called with a normal subroutine call, so the return address
 // is at the stack pointer and the arguments follow it as 32-bit longs. Ids are (index + 1) << 20 in registration order.
-// Features: NF_NAME, NF_VERSION, NF_SHUTDOWN, NF_STDERR and, when a network backend is given, ETHERNET
+// Features: NF_NAME, NF_VERSION, NF_SHUTDOWN, NF_STDERR and, when given, ETHERNET
+// and CLIPBRD (the ARAnyM clipboard feature the FreeMiNT aranym.xfs driver uses: u:\host\clipbrd\scrap.txt), in that order
 // (the FreeMiNT nfeth.xif / ARAnyM protocol, API version 5, one unit, interrupt level 3).
 class NatFeats {
 public:
@@ -53,6 +62,8 @@ public:
     explicit NatFeats(NfMemory mem) : mem_(std::move(mem)) {}
     void setNetwork(std::unique_ptr<NetBackend> net) { net_ = std::move(net); }
     bool hasNetwork() const { return net_ != nullptr; }
+    void setClipboard(std::unique_ptr<ClipboardHost> c) { clip_ = std::move(c); }
+    bool hasClipboard() const { return clip_ != nullptr; }
 
     std::uint32_t nfId(std::uint32_t sp);     // opcode $7300 -> D0
     std::uint32_t nfCall(std::uint32_t sp);   // opcode $7301 -> D0
@@ -65,12 +76,18 @@ public:
 private:
     enum EthFn { kGetVersion = 0, kIntLevelFn, kIrq, kStart, kStop, kReadLength, kReadBlock, kWriteBlock, kGetMac, kGetIpHost, kGetIpAtari, kGetNetmask };
     std::uint32_t ethCall(unsigned sub, std::uint32_t sp);
+    std::uint32_t clipCall(unsigned sub, std::uint32_t sp);
+    enum class Feature { None, Name, Version, Shutdown, Stderr, Ethernet, Clipbrd };
+    Feature featureAt(unsigned index) const;                // index 1..: registration order
     std::string readString(std::uint32_t addr, std::size_t max = 255) const;
     std::uint32_t putString(std::uint32_t buf, std::uint32_t maxlen, const std::string& s);
     std::uint32_t arg(std::uint32_t sp, unsigned i) const { return mem_.rd32(sp + 8 + 4 * i); }
 
     NfMemory mem_;
     std::unique_ptr<NetBackend> net_;
+    std::unique_ptr<ClipboardHost> clip_;
+    std::string clipBuf_;                // CLIPBRD: the text being read by the guest (ST charset) or collected from it
+    bool clipRead_ = true, clipDirty_ = false;
     std::vector<std::uint8_t> packet_;   // the received frame waiting to be read (one slot, as in ARAnyM)
     unsigned pending_ = 0;               // bit n: unit n has an interrupt pending
     std::string stderrLog_;

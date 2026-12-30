@@ -28,6 +28,21 @@
 
 namespace {
 
+// The Windows clipboard seen by the guest through the CLIPBRD native feature (FreeMiNT aranym.xfs: u:\host\clipbrd\scrap.txt).
+struct SdlClipboard : wst::ClipboardHost {
+    std::function<void(const std::string&)> onSet;
+    bool getText(std::string& t) override {
+        if (!SDL_HasClipboardText()) return false;
+        char* s = SDL_GetClipboardText();
+        t = s ? s : ""; if (s) SDL_free(s);
+        return !t.empty();
+    }
+    void setText(const std::string& t) override {
+        SDL_SetClipboardText(t.c_str());
+        if (onSet) onSet(t);
+    }
+};
+
 // SDL (USB HID) scancode -> Atari ST keyboard scancode (0 = unmapped).
 std::uint8_t toStScancode(SDL_Scancode sc) {
     switch (sc) {
@@ -254,6 +269,14 @@ int main(int argc, char** argv) {
         }
             if (c != "68000" || (prof.cpuMhz && *prof.cpuMhz != 8)) std::fprintf(stderr, "CPU: %s at %u MHz\n", c.c_str(), prof.cpuMhz ? *prof.cpuMhz : 8u);
         }
+        SdlClipboard* sdlClip = nullptr;
+        if (prof.clipboardNf && *prof.clipboardNf) {      // NatFeats CLIPBRD: the host clipboard for the FreeMiNT aranym.xfs driver
+            if (!machine.natFeats()) machine.enableNatFeats(nullptr);
+            auto c = std::make_unique<SdlClipboard>();
+            sdlClip = c.get();
+            machine.natFeats()->setClipboard(std::move(c));
+            std::fprintf(stderr, "Clipboard: NatFeats CLIPBRD (load aranym.xfs in FreeMiNT, XaAES clipboard = u:\\host\\clipbrd\\)\n");
+        }
         if (prof.cpuCaches && !*prof.cpuCaches) { machine.iCache.setEmulated(false); machine.dCache.setEmulated(false); std::fprintf(stderr, "CPU caches: off\n"); }
         machine.setMonochrome(prof.monitor && *prof.monitor == "mono");
         machine.reset();
@@ -455,6 +478,7 @@ int main(int argc, char** argv) {
             SDL_SetWindowTitle(window, (baseTitle + (captured ? "  [mouse captured - F12 releases]" : "  [F12 captures mouse]") + (kbJoy ? "  [joystick: arrows + Ctrl/Space - F8 off]" : "  [F8 = joystick]") + (notice.empty() ? "" : "  [" + notice + "]")).c_str());
         };
         auto setNotice = [&](const std::string& t) { notice = t; noticeUntil = SDL_GetTicks64() + 6000; refreshTitle(); };
+        if (sdlClip) sdlClip->onSet = [&](const std::string& t) { setNotice("Copied " + std::to_string(t.size()) + " characters from the guest"); };
         auto capture = [&](bool on) {
             captured = on;
             SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);

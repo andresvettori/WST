@@ -6,6 +6,8 @@
 #include <deque>
 #include <cstdlib>
 
+#include "clip_text.h"
+
 namespace wst {
 
 namespace {
@@ -18,7 +20,6 @@ bool iequals(const std::string& a, const char* b) {
     for (; i < a.size() && b[i]; ++i) if (std::toupper((unsigned char)a[i]) != std::toupper((unsigned char)b[i])) return false;
     return i == a.size() && b[i] == 0;
 }
-const char* const kNames[] = {"NF_NAME", "NF_VERSION", "NF_SHUTDOWN", "NF_STDERR", "ETHERNET"};
 }  // namespace
 
 std::string NatFeats::readString(std::uint32_t addr, std::size_t max) const {
@@ -36,12 +37,25 @@ std::uint32_t NatFeats::putString(std::uint32_t buf, std::uint32_t maxlen, const
     return std::uint32_t(s.size());
 }
 
+NatFeats::Feature NatFeats::featureAt(unsigned index) const {
+    // Registration order: the four base features, then ETHERNET if there is a network, then CLIPBRD if there is a clipboard.
+    static const Feature base[] = {Feature::Name, Feature::Version, Feature::Shutdown, Feature::Stderr};
+    if (index >= 1 && index <= 4) return base[index - 1];
+    unsigned next = 5;
+    if (net_) { if (index == next) return Feature::Ethernet; ++next; }
+    if (clip_ && index == next) return Feature::Clipbrd;
+    return Feature::None;
+}
+
 std::uint32_t NatFeats::nfId(std::uint32_t sp) {
     static const bool trace = std::getenv("WST_NFTRACE") != nullptr;
     const std::string name = readString(mem_.rd32(sp + 4), 79);
-    const unsigned count = net_ ? 5u : 4u;
+    static const char* const names[] = {"", "NF_NAME", "NF_VERSION", "NF_SHUTDOWN", "NF_STDERR", "ETHERNET", "CLIPBRD"};
     std::uint32_t id = 0;
-    for (unsigned i = 0; i < count; ++i) if (iequals(name, kNames[i])) { id = (i + 1) << 20; break; }
+    for (unsigned i = 1; i <= 8 && !id; ++i) {
+        const Feature f = featureAt(i);
+        if (f != Feature::None && iequals(name, names[int(f)])) id = i << 20;
+    }
     if (trace) std::fprintf(stderr, "NF id \"%s\" -> %08X\n", name.c_str(), id);
     return id;
 }
@@ -51,23 +65,59 @@ std::uint32_t NatFeats::nfCall(std::uint32_t sp) {
     static const bool trace = std::getenv("WST_NFTRACE") != nullptr;
     if (trace && (fn >> 20) != 5) std::fprintf(stderr, "NF call %08X\n", fn);
     const unsigned index = fn >> 20, sub = fn & 0xFFFFF;
-    const unsigned count = net_ ? 5u : 4u;
-    if (index == 0 || index > count) return 0;
-    switch (index) {
-    case 1: {   // NF_NAME: (buf, maxlen) -> length of the full text
+    const Feature feat = featureAt(index);
+    if (feat == Feature::None) return 0;
+    switch (feat) {
+    case Feature::Name: {   // NF_NAME: (buf, maxlen) -> length of the full text
         static const char* const over = std::getenv("WST_NFNAME");   // diagnostics: pretend to be another emulator (FreeMiNT picks machine folders by this name)
         const std::string t = over ? over : (sub == 0 ? "WST" : "WST - Atari ST/STE/TT emulator");
         return putString(arg(sp, 0), arg(sp, 1), t);
     }
-    case 2: return 0x00010000;                                   // NF_VERSION 1.0
-    case 3: return 0;                                            // NF_SHUTDOWN: ignored
-    case 4: {                                                    // NF_STDERR: (string)
+    case Feature::Version: return 0x00010000;                    // NF_VERSION 1.0
+    case Feature::Shutdown: return 0;                            // NF_SHUTDOWN: ignored
+    case Feature::Stderr: {                                      // NF_STDERR: (string)
         const std::string t = readString(arg(sp, 0), 1024);
         stderrLog_ += t;
         std::fputs(t.c_str(), stderr);
         return std::uint32_t(t.size());
     }
+    case Feature::Clipbrd: return clipCall(sub, sp);
     default: return ethCall(sub, sp);
+    }
+}
+
+// CLIPBRD (ARAnyM nfclipbrd_nfapi.h, version 1): GET_VERSION, OPEN(id, mode), CLOSE(id), READ(id, buf, size, pos), WRITE(id, buf, len, pos).
+// The guest driver opens with mode 1 to read the host text, with anything else to hand text to the host.
+std::uint32_t NatFeats::clipCall(unsigned sub, std::uint32_t sp) {
+    switch (sub) {
+    case 0: return 1;
+    case 1: {
+        clipRead_ = arg(sp, 1) == 1;
+        clipBuf_.clear(); clipDirty_ = false;
+        if (clipRead_ && clip_) { std::string t; if (clip_->getText(t)) clipBuf_ = utf8ToAtari(t, false); }   // LF lines: the MiNT side
+        return 0;
+    }
+    case 2:
+        if (!clipRead_ && clipDirty_ && clip_) clip_->setText(atariToUtf8(clipBuf_));
+        clipBuf_.clear(); clipDirty_ = false;
+        return 0;
+    case 3: {
+        const std::uint32_t buf = arg(sp, 1), size = arg(sp, 2), pos = arg(sp, 3);
+        if (pos >= clipBuf_.size()) return 0;
+        const std::uint32_t n = std::uint32_t(std::min<std::size_t>(size, clipBuf_.size() - pos));
+        for (std::uint32_t i = 0; i < n; ++i) mem_.wr8(buf + i, std::uint8_t(clipBuf_[pos + i]));
+        return n;
+    }
+    case 4: {
+        const std::uint32_t buf = arg(sp, 1), len = arg(sp, 2), pos = arg(sp, 3);
+        if (std::uint64_t(pos) + len > (1u << 24)) return std::uint32_t(-1);          // 16 MB is plenty of clipboard
+        if (clipBuf_.size() < std::size_t(pos) + len) clipBuf_.resize(std::size_t(pos) + len, '\0');
+        for (std::uint32_t i = 0; i < len; ++i) clipBuf_[pos + i] = char(mem_.rd8(buf + i));
+        clipBuf_.resize(std::size_t(pos) + len);                                        // a write ends the text at its own end, as in ARAnyM
+        clipDirty_ = true;
+        return len;
+    }
+    default: return std::uint32_t(-1);
     }
 }
 

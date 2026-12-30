@@ -143,3 +143,14 @@ Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
 - The Settings page has it under Machines > Profiles > Edit > Clipboard.
 - Other formats (`SCRAP.GEM`, `SCRAP.IMG`, `SCRAP.RTF`...) are kept for copy and paste between Atari programs and are not converted yet.
 - Works with ROM TOS and EmuTOS (verified by the user with the QED editor in EmuTOS 1.4: text copied both ways). MagiC and FreeMiNT/XaAES have their own AES and are not verified; the hook goes over whatever trap #2 vector is current.
+
+## FreeMiNT clipboard through NatFeats (`clipboard.nf`, experimental)
+
+`clipboard.nf` (profile, default `false`): enables the NatFeats feature `CLIPBRD` (ARAnyM protocol version 1: `GET_VERSION`, `CLIP_OPEN`, `CLIP_CLOSE`, `CLIP_READ`, `CLIP_WRITE`). It shares the text clipboard with Windows for FreeMiNT, where `clipboard.sync` cannot work (MiNT replaces the GEMDOS vector and XaAES has its own AES). Text is converted between UTF-8 and the Atari ST charset; the guest sees LF line ends, as the ARAnyM driver expects.
+
+Guest setup (the files come from the FreeMiNT snapshot `freemint-latest-aranym.zip`, folder `aranym/`; they are not part of a plain FreeMiNT install):
+- copy `aranym.xfs` into the MiNT system folder (next to the other `.xfs`/`.xfx` modules) so it is loaded at boot; it provides `u:\host\clipbrd\scrap.txt`;
+- in `xaaes.cnf` set `clipboard = u:\host\clipbrd\`;
+- the kernel must support NatFeats (`mint030h.prg`/`mint040.prg` snapshot builds do).
+
+Writes from the guest reach the Windows clipboard when the guest closes the file; reads fetch the Windows clipboard when the guest opens it. The window title shows "Copied N characters from the guest".

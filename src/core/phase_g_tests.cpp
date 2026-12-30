@@ -341,8 +341,8 @@ static int testNatFeats() {
     auto put32 = [&](std::uint32_t a, std::uint32_t v) { for (int i = 0; i < 4; ++i) mem[a + i] = std::uint8_t(v >> (24 - 8 * i)); };
     auto putStr = [&](std::uint32_t a, const char* s) { while ((mem[a++] = std::uint8_t(*s++))) {} };
     const std::uint32_t sp = 0x1000;
-    auto call = [&](wst::NatFeats& nf, std::uint32_t fn, std::uint32_t a0 = 0, std::uint32_t a1 = 0, std::uint32_t a2 = 0) {
-        put32(sp, 0); put32(sp + 4, fn); put32(sp + 8, a0); put32(sp + 12, a1); put32(sp + 16, a2);
+    auto call = [&](wst::NatFeats& nf, std::uint32_t fn, std::uint32_t a0 = 0, std::uint32_t a1 = 0, std::uint32_t a2 = 0, std::uint32_t a3 = 0) {
+        put32(sp, 0); put32(sp + 4, fn); put32(sp + 8, a0); put32(sp + 12, a1); put32(sp + 16, a2); put32(sp + 20, a3);
         return nf.nfCall(sp);
     };
     auto id = [&](wst::NatFeats& nf, const char* n) { putStr(0x2000, n); put32(sp + 4, 0x2000); return nf.nfId(sp); };
@@ -352,6 +352,38 @@ static int testNatFeats() {
     REQUIRE(id(bare, "ETHERNET") == 0 && id(bare, "NOPE") == 0);
     REQUIRE(call(bare, 0x200000) == 0x00010000);
     REQUIRE(call(bare, 0x100000, 0x3000, 8) == 3 && std::string(reinterpret_cast<char*>(&mem[0x3000])) == "WST");   // truncated to 7 + NUL; returns the full length
+
+    // CLIPBRD (the ARAnyM clipboard feature behind FreeMiNT's u:\host\clipbrd): read the host text, hand text to the host.
+    {
+        struct FakeClip : wst::ClipboardHost {
+            std::string text = "caf\xC3\xA9\r\nok"; bool has = true;
+            bool getText(std::string& t) override { if (!has) return false; t = text; return true; }
+            void setText(const std::string& t) override { text = t; has = true; }
+        };
+        auto fake = std::make_unique<FakeClip>(); FakeClip* fc = fake.get();
+        wst::NatFeats cn(nm);
+        cn.setClipboard(std::move(fake));
+        const std::uint32_t clip = id(cn, "clipbrd");
+        REQUIRE(clip == 0x500000 && id(cn, "ETHERNET") == 0);        // no network: CLIPBRD takes the next index
+        REQUIRE(call(cn, clip + 0) == 1);                              // API version
+        REQUIRE(call(cn, clip + 1, 1, 1) == 0);                        // OPEN(id, 1): read the host text
+        REQUIRE(call(cn, clip + 3, 1, 0x3000, 100, 0) == 7);           // READ: LF lines, ST charset: "caf" e-acute "\nok"
+        REQUIRE(mem[0x3003] == 0x82 && mem[0x3004] == '\n' && mem[0x3006] == 'k');
+        REQUIRE(call(cn, clip + 3, 1, 0x3000, 100, 7) == 0);           // at the end
+        REQUIRE(call(cn, clip + 3, 1, 0x3010, 3, 4) == 3 && mem[0x3010] == '\n');   // a slice
+        REQUIRE(call(cn, clip + 2, 1) == 0);                           // CLOSE
+        const char* out = "a\x84\r\nb";                               // a-umlaut, CR LF, b
+        for (int i = 0; i < 5; ++i) mem[0x3100 + i] = std::uint8_t(out[i]);
+        REQUIRE(call(cn, clip + 1, 1, 0) == 0);                        // OPEN(id, 0): write
+        REQUIRE(call(cn, clip + 4, 1, 0x3100, 3, 0) == 3);             // two writes, the second continues at pos 3
+        REQUIRE(call(cn, clip + 4, 1, 0x3103, 2, 3) == 2);
+        REQUIRE(fc->text == std::string("caf\xC3\xA9\r\nok"));        // not handed over before CLOSE
+        REQUIRE(call(cn, clip + 2, 1) == 0);
+        REQUIRE(fc->text == std::string("a\xC3\xA4\nb"));             // UTF-8, LF
+        fc->has = false;
+        REQUIRE(call(cn, clip + 1, 1, 1) == 0 && call(cn, clip + 3, 1, 0x3000, 10, 0) == 0);   // nothing on the host clipboard
+        REQUIRE(call(cn, clip + 9) == 0xFFFFFFFFu);                    // unknown sub-function
+    }
 
     wst::NatFeats nf(nm);
     nf.setNetwork(wst::makeLoopbackBackend());

@@ -33,7 +33,7 @@ inline void putUtf8(std::string& s, std::uint32_t u) {
 }  // namespace cliptext_detail
 
 // UTF-8 with LF or CRLF lines -> Atari text with CR LF lines. Characters the ST set lacks become '?'.
-inline std::string utf8ToAtari(const std::string& in) {
+inline std::string utf8ToAtari(const std::string& in, bool crlf = true) {
     using namespace cliptext_detail;
     std::string out;
     for (std::size_t i = 0; i < in.size();) {
@@ -45,7 +45,7 @@ inline std::string utf8ToAtari(const std::string& in) {
         else if (c >= 0x80) { u = '?'; }
         i += n;
         if (u == '\r') continue;                       // CRLF or a lone CR: the LF below (or nothing) decides
-        if (u == '\n') { out += "\r\n"; continue; }
+        if (u == '\n') { out += crlf ? "\r\n" : "\n"; continue; }
         out += char(unicodeToSt(u));
     }
     return out;
