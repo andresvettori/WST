@@ -151,6 +151,6 @@ Guest side (verified on the TT with the `card.img` FreeMiNT 1.19):
 Guest setup (the files come from the FreeMiNT snapshot `freemint-latest-aranym.zip`, folder `aranym/`; they are not part of a plain FreeMiNT install):
 - copy `aranym.xfs` into the MiNT system folder (next to the other `.xfs`/`.xfx` modules) so it is loaded at boot; it provides `u:\host\clipbrd\scrap.txt`;
 - in `xaaes.cnf` set `clipboard = u:\host\clipbrd\`;
-- the kernel must support NatFeats (`mint030h.prg`/`mint040.prg` snapshot builds do).
+- the kernel must be built with NatFeats: the stock `mint030.prg` is not (`aranym.xfs` is silently skipped and `u:\host` never appears). Use `mint030h.prg` under the name `mint030.prg` (see the network section above). Verified: with it `u:\host\clipbrd` exists and text copies both ways between QED and Windows.
 
 Writes from the guest reach the Windows clipboard when the guest closes the file; reads fetch the Windows clipboard when the guest opens it. The window title shows "Copied N characters from the guest".
