@@ -205,13 +205,17 @@ int main(int argc, char** argv) {
     if (prof.scale) scale = *prof.scale;
     if (prof.rom) romPath = *prof.rom;
     if (prof.floppyA) diskPath = prof.floppyA->path;
-    // One instance per program/image (a bare desktop session is not locked).
+    // One instance per program/image, and one per named profile started without a program (two machines on the same
+    // disk images would corrupt them). A bare session with no profile is not locked.
     wst::InstanceLock instanceLock;
-    const std::string lockTitle = programPath.empty() ? std::string() : std::filesystem::path(programPath).filename().string();
+    const bool bareProfile = programPath.empty() && !profileName.empty();
+    const std::string lockTitle = !programPath.empty() ? std::filesystem::path(programPath).filename().string() : (bareProfile ? profileName : std::string());
     {
-        const std::string lockTarget = programPath;
-        if (!lockTarget.empty() && !instanceLock.acquire(wst::programKey(lockTarget))) {
-            std::fprintf(stderr, "Already running: %s (focused)\n", lockTarget.c_str());
+        std::string lockKey;
+        if (!programPath.empty()) lockKey = wst::programKey(programPath);
+        else if (bareProfile) { lockKey = "profile:" + profileName; for (auto& ch : lockKey) ch = char(std::tolower(static_cast<unsigned char>(ch))); }
+        if (!lockKey.empty() && !instanceLock.acquire(lockKey)) {
+            std::fprintf(stderr, "Already running: %s (focused)\n", lockTitle.c_str());
             return 0;
         }
     }
