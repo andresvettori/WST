@@ -52,7 +52,7 @@ std::string pickPath(bool folder, const std::string& kind) {
         dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : 0));
         if (!folder) {
             static const COMDLG_FILTERSPEC rom[] = {{L"TOS / EmuTOS ROM (*.img;*.rom;*.bin)", L"*.img;*.rom;*.bin"}, {L"All files", L"*.*"}};
-            static const COMDLG_FILTERSPEC disk[] = {{L"Atari disk images (*.st;*.msa;*.stx)", L"*.st;*.msa;*.stx"}, {L"All files", L"*.*"}};
+            static const COMDLG_FILTERSPEC disk[] = {{L"Atari disk images (*.st;*.msa;*.stx;*.zip)", L"*.st;*.msa;*.stx;*.zip"}, {L"All files", L"*.*"}};
             static const COMDLG_FILTERSPEC hd[] = {{L"Hard-disk images (*.img;*.hd;*.hdf;*.vhd)", L"*.img;*.hd;*.hdf;*.vhd"}, {L"All files", L"*.*"}};
             static const COMDLG_FILTERSPEC anyimg[] = {{L"Disk images (*.st;*.img;*.hd;*.hdf;*.vhd;*.msa;*.stx)", L"*.st;*.img;*.hd;*.hdf;*.vhd;*.msa;*.stx"}, {L"All files", L"*.*"}};
             if (kind == "rom") dlg->SetFileTypes(2, rom); else if (kind == "disk") dlg->SetFileTypes(2, disk); else if (kind == "hd") dlg->SetFileTypes(2, hd); else if (kind == "image") dlg->SetFileTypes(2, anyimg);

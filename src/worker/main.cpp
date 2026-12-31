@@ -21,6 +21,7 @@
 #include "pointer_sync.h"
 #include "gemdos_bridge.h"
 #include "host_floppy.h"
+#include "zip_archive.h"
 #include "st_machine.h"
 #include "png_writer.h"
 #include "paste_keys.h"
@@ -202,7 +203,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-autorun") noAutorun = true;
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (lowerExt() == ".img") cli.rom = a;
-        else if (lowerExt() == ".st" || lowerExt() == ".msa" || lowerExt() == ".stx") programPath = a;   // floppy image to boot
+        else if (lowerExt() == ".st" || lowerExt() == ".msa" || lowerExt() == ".stx" || lowerExt() == ".zip") programPath = a;   // floppy image to boot
         else programPath = a;
     }
     // Layers: global < kind < program < --profile file < command line.
@@ -347,7 +348,8 @@ int main(int argc, char** argv) {
         const bool skipAutorun = imageProgram && (noAutorun || (prof.autorunFloppies && !*prof.autorunFloppies));
         bool diskPending = false;
         auto loadA = [&]() -> bool {
-            const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Direct;
+            wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Direct;
+            { std::string za, ze; if (dm == wst::DiskMode::Direct && wst::splitZipPath(diskPath, za, ze)) dm = wst::DiskMode::Overlay; }   // an image from a ZIP is never written back: changes go to an overlay
             const std::string side = dm == wst::DiskMode::Overlay ? (cfgDir / "overlays" / (wst::programKey(diskPath) + ".st")).string() : "";
             if (dm == wst::DiskMode::Overlay) std::filesystem::create_directories(cfgDir / "overlays");
             if (!machine.fdc().loadDisk(0, diskPath, dm == wst::DiskMode::ReadOnly, side)) { std::fprintf(stderr, "Cannot load disk '%s'\n", diskPath.c_str()); return false; }
@@ -581,9 +583,9 @@ int main(int argc, char** argv) {
             if (items.empty()) return;
             auto lowerExt = [](const std::string& p) { std::string x = fs::path(p).extension().string(); for (auto& ch : x) ch = char(std::tolower(static_cast<unsigned char>(ch))); return x; };
             std::vector<std::uint8_t> image; std::string path, side, what; bool wp = false;
-            if (items.size() == 1 && (lowerExt(items[0]) == ".st" || lowerExt(items[0]) == ".msa" || lowerExt(items[0]) == ".stx")) {
-                const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay;   // safe unless the profile says otherwise
-                path = items[0]; wp = dm == wst::DiskMode::ReadOnly;
+            if (items.size() == 1 && (lowerExt(items[0]) == ".st" || lowerExt(items[0]) == ".msa" || lowerExt(items[0]) == ".stx" || (lowerExt(items[0]) == ".zip" && !wst::zipDiskNames(items[0]).empty()))) {
+                wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay;   // safe unless the profile says otherwise
+                path = items[0]; { std::string za, ze; if (dm == wst::DiskMode::Direct && wst::splitZipPath(path, za, ze)) dm = wst::DiskMode::Overlay; } wp = dm == wst::DiskMode::ReadOnly;
                 if (dm == wst::DiskMode::Overlay) { side = (cfgDir / "overlays" / (wst::programKey(path) + ".st")).string(); std::error_code ec; fs::create_directories(cfgDir / "overlays", ec); }
                 what = fs::path(path).filename().string();
             } else {
@@ -625,6 +627,25 @@ int main(int argc, char** argv) {
             swapJob.boot = boot;
             swapJob.atVbl = boot ? 0 : machine.vblCount() + 40;
             setNotice(boot ? "Booting from " + what : "A: changing disk (" + what + ")");
+        };
+        // Ctrl+PageDown / Ctrl+PageUp: next / previous floppy image of the ZIP that A: came from (multi-disk games).
+        auto cycleZipDisk = [&](int dir) {
+            namespace fs = std::filesystem;
+            std::string za, ze;
+            if (!wst::splitZipPath(machine.fdc().disk(0).path, za, ze)) { setNotice("The disk in A: does not come from a ZIP"); return; }
+            const std::vector<std::string> names = wst::zipDiskNames(za);
+            if (names.size() < 2) { setNotice("The ZIP has a single disk image"); return; }
+            std::size_t idx = 0;
+            for (std::size_t i = 0; i < names.size(); ++i) if (names[i] == ze) idx = i;
+            const std::size_t next = (idx + names.size() + (dir > 0 ? 1 : names.size() - 1)) % names.size();
+            const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay;
+            const std::string path = za + "|" + names[next];
+            std::string side;
+            if (dm != wst::DiskMode::ReadOnly) { side = (cfgDir / "overlays" / (wst::programKey(path) + ".st")).string(); std::error_code ec; fs::create_directories(cfgDir / "overlays", ec); }
+            machine.fdc().ejectDisk(0);
+            swapJob.active = true; swapJob.image.clear(); swapJob.path = path; swapJob.side = side; swapJob.wp = dm == wst::DiskMode::ReadOnly; swapJob.boot = false;
+            swapJob.atVbl = machine.vblCount() + 40;
+            setNotice("A: changing to " + names[next] + " (" + std::to_string(next + 1) + "/" + std::to_string(names.size()) + ")");
         };
         instanceLock.tag(window);
         capture(prof.captureMouse && *prof.captureMouse);
@@ -682,6 +703,7 @@ int main(int argc, char** argv) {
                         if (down && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) { pasteQueue.clear(); pastePos = 0; for (std::uint8_t m : {std::uint8_t(0x1D), std::uint8_t(0x2A), std::uint8_t(0x36), std::uint8_t(0x38)}) machine.ikbd().keyEvent(m, false); setNotice("Paste cancelled"); }
                         break;
                     }
+                    if (down && !e.key.repeat && (SDL_GetModState() & KMOD_CTRL) && (e.key.keysym.scancode == SDL_SCANCODE_PAGEDOWN || e.key.keysym.scancode == SDL_SCANCODE_PAGEUP)) { cycleZipDisk(e.key.keysym.scancode == SDL_SCANCODE_PAGEDOWN ? 1 : -1); break; }
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F12) { capture(!captured); break; }
                     if (down && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
                         const bool fs = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;

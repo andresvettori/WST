@@ -206,3 +206,12 @@ The MIDI port of the ST/STE/TT ($FFFC04/06, 31250 baud) is connected to the Wind
 - `midi.in`: `none` (default), or part of a device name or its number. Messages from that device reach the guest one byte per 320 µs, like the real line; a byte waits in a queue until the program has read the previous one.
 - The Profiles page has both fields with the installed devices as suggestions. `wst_midi_probe` lists the devices and plays a test chord (`wst_midi_probe play [device]`, `wst_midi_probe listen [device] [seconds]`).
 - What goes out is a regular MIDI byte stream: running status, real-time bytes inside messages and SysEx are handled. Notes: the Windows GS synthesizer is General MIDI, so programs written for a Roland MT-32 or other modules will sound with the wrong instruments; Windows has no built-in MT-32. Timing follows the emulated machine (it is not buffered), so when the emulator cannot run at full speed the music slows down with it.
+
+## Floppy images inside ZIP files
+
+A `.zip` can be used wherever a floppy image is accepted (worker argument, drag and drop onto the window, the tray's file pickers, `storage.floppyA.path`): WST reads `.st`, `.msa` and `.stx` entries straight from the archive, nothing is extracted to disk. Stored and deflate entries are supported (no encryption, no ZIP64); the CRC-32 of each entry is checked.
+
+- A ZIP without an entry name boots its **first** disk image in natural order (`DISK2` before `DISK10`). A path of the form `archive.zip|ENTRY.ST` names an entry (`storage.floppyA.path` accepts it).
+- **Multi-disk games:** `Ctrl+PageDown` / `Ctrl+PageUp` in the emulator window put the next / previous image of the ZIP in A: (a notice shows `A: changing to NAME (2/3)`). Answer *No* to a "reboot?" prompt in the game as usual.
+- **The archive is never modified.** Writes to a disk from a ZIP always go to an overlay (`overlays/<key>.st`, one per entry) even when the profile says `direct`; `readonly` still means no writes. "Delete cached changes" resets it.
+- Not supported: programs (`.prg`) or folders inside a ZIP, nested archives, `.zip` in the Explorer association (the file picker and drag and drop are enough, and associating every ZIP with WST would be intrusive).

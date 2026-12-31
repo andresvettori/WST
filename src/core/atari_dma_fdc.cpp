@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "atari_dma_fdc.h"
+#include "zip_archive.h"
 
 #include <algorithm>
 #include <cstring>
@@ -142,11 +143,9 @@ bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path, bool wp, con
         return true;
     };
     std::vector<std::uint8_t> bytes;
+    if (!readImageBytes(path, bytes)) return false;                  // a plain file, or an entry of a .zip ("archive.zip|entry"; without entry the first disk image)
     {   // Pasti .STX: parsed, read-only (no overlay, no save-back)
-        std::ifstream probe(path, std::ios::binary);
-        char magic[4] = {};
-        if (probe.read(magic, 4) && magic[0] == 'R' && magic[1] == 'S' && magic[2] == 'Y' && magic[3] == 0) {
-            if (!slurp(path, bytes)) return false;
+        if (bytes.size() >= 4 && bytes[0] == 'R' && bytes[1] == 'S' && bytes[2] == 'Y' && bytes[3] == 0) {
             auto stx = std::make_shared<StxImage>();
             if (!stxParse(bytes, *stx)) return false;
             FloppyImage& d = disks_[drive & 1];
@@ -160,8 +159,10 @@ bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path, bool wp, con
         }
     }
     bool overlay = false;
-    if (!savePath.empty() && !wp && fs::exists(savePath)) overlay = slurp(savePath, bytes);   // previous session's changes
-    if (!overlay && !slurp(path, bytes)) return false;
+    if (!savePath.empty() && !wp && fs::exists(savePath)) {   // previous session's changes
+        std::vector<std::uint8_t> prev;
+        if (slurp(savePath, prev)) { bytes = std::move(prev); overlay = true; }
+    }
     bool isMsa = false;
     if (!overlay && bytes.size() > 10 && bytes[0] == 0x0E && bytes[1] == 0x0F) {
         std::vector<std::uint8_t> raw;
@@ -188,6 +189,7 @@ bool AtariDmaFdc::flushDisk(unsigned drive) {
     if (!d.dirty || d.writeProtected) return true;
     const bool overlay = !d.savePath.empty();
     if (!overlay && d.path.empty()) return true;
+    { std::string za, ze; if (!overlay && splitZipPath(d.path, za, ze)) return true; }   // an image inside a ZIP is never written back (without an overlay the changes stay in memory)
     const std::string target = overlay ? d.savePath : d.path;
     std::vector<std::uint8_t> packed;
     const std::vector<std::uint8_t>* src = &d.data;

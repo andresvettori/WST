@@ -9,6 +9,7 @@ add_library(wst_core STATIC
     gem_img.cpp
     fat_image.cpp
     stx_image.cpp
+    zip_archive.cpp
     gem_meta.cpp
     slirp_backend.cpp
     atari_ikbd.cpp
