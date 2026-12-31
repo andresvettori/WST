@@ -79,7 +79,7 @@ CPU clock is configurable (8 to 128 MHz). The caches of the 68020/68030 are mode
 
 - **Falcon030 is out of scope** (no DSP, no Falcon video or audio codec). Programs that insist on a Falcon-only feature, such as mxPlay, will not run.
 - The clock of the video, I/O and DMA stays on the ST's 8 MHz base; for 68020+ the CPU simply gets proportionally more cycles per line. Only the 68000/68010 are cycle-exact.
-- No SCSI (NCR 5380) targets, no host serial backend, no MIDI, no VME, no FPU exposed to the guest.
+- No SCSI (NCR 5380) targets, no host serial backend, no VME. The 68881/68882 FPU is available (on by default for a TT, optional with a 68020/68030).
 - `ping` to hosts outside the emulated network does not answer on Windows (libslirp needs administrator rights for ICMP). TCP and UDP, DNS included, work normally. IPv4 only, no port forwarding yet.
 - The presets target **Windows ARM64** with Visual Studio 2022 Build Tools. An x64 build should work with edited presets but is not tested.
 - No snapshots, no debugger UI (see [Testing and diagnostics](#testing-and-diagnostics) for the headless tools).

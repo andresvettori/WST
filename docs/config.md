@@ -99,7 +99,7 @@ to `<profile folder>\overlays`.
 ## CPU model and clock
 
 `machine.cpu`: `"68000"` (default), `"68010"`, `"68020"`, `"68030"` (EC030, no MMU), `"68030mmu"` (full 68030 with PMMU), `"68040"`; `machine.cpuMHz`: 8 (default) to 128. CLI: `--cpu`, `--mhz`.
-Moira models used: 68000, 68010, 68EC020, 68EC030, 68EC040 (no MMU/FPU exposed; the address bus stays 24-bit). Only 68000/68010 are cycle-exact.
+Moira models used: 68000, 68010, 68EC020, 68EC030, 68EC040 (the MMU is only exposed through `68030mmu`; the address bus stays 24-bit). Only 68000/68010 are cycle-exact.
 The clock is an approximation: video, MFP, DMA, IKBD and sound stay on the 8 MHz clock and the CPU simply gets `cpuMHz/8` times more
 cycles per line (about what a Mega STE does at 16 MHz, but with no cache model). Status with EmuTOS 1.4 256K: 68000/68010/68020 reach the desktop at 8..32 MHz;
 **68030/68040 start but the screen stays black (not investigated yet)**.
@@ -109,6 +109,8 @@ cycles per line (about what a Mega STE does at 16 MHz, but with no cache model).
 
 ## TT-RAM (`machine.ttRamKb`)
 FastRAM at `$01000000`, 0..1048576 KB. It needs `machine.cpu` 68020 or later: with a 68000/68010 the ST 24-bit address decoding stays (the option is ignored with a message). With a 32-bit CPU and TT-RAM fitted the bus decodes 32 bits, and `$FFFFxxxx` still maps to the I/O page. No TT TOS variables are set by the emulator: a ROM that probes for FastRAM (MagiC's does, in 128 KB steps) finds it and sets `$5A4`/`$5A8` itself. TT-RAM is not reachable by the ST DMA (ACSI/FDC), as on real hardware. Test with `WST_TTRAM=<KB>` in `wst_frame_dump`.
+
+`machine.fpu`: `"none"`, `"68881"` or `"68882"` (a boolean works too: `true` = 68882). The floating-point coprocessor of a `68020`, `68030` or `68030mmu` machine. A TT ROM (TOS 3.xx) gets a 68882 by default, every other machine none, as on the real hardware (the ST and STE have no FPU slot; accelerator boards add one). The coprocessor needs a 68020 or later: with `68000`/`68010`/`68040` the key is ignored with a message (the `68040` model used here is the EC040, which has no FPU). Without a coprocessor, floating-point opcodes raise the line-F exception, so programs that probe for one (EmuTOS `_FPU` cookie, MiNT) see none. The arithmetic is Moira's own 80-bit implementation, so results are bit-identical on every host; FPU instructions are not cycle-exact.
 
 `machine.cpuCaches` (bool, default true): emulate the 68020/68030 instruction and data caches. Set it to `false` for ST software that is not cache-aware: on the TT (TOS 3.06 + 68030 at 24/32 MHz) the PPERA/MagiC hard-disk loader of `mag62wd.img` ran stale cached code after clearing its BSS and crashed with illegal-instruction bombs; with the caches off it boots (timing differs only in cache hit discounts).
 

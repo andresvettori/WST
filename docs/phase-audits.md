@@ -1098,3 +1098,11 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - `src/worker/win_midi.{h,cpp}`: output through `midiOutShortMsg`/`midiOutLongMsg` (SysEx buffers reaped when done), opened lazily; input through `midiInOpen` with callback, four 1 KB SysEx buffers. Profile keys `midi.out` / `midi.in`; tray: `/api/midi` (device names) and the Profiles page fields.
 - Tests: `phase_g` `testMidi` (parser cases; ACIA TDRE/TDR/shift timing, byte order, receive pacing, no overrun when unread) and `phase_m` (`/api/midi`, key round trip).
 - Checked with a hand-assembled PRG calling XBIOS `Midiws` on the release worker: the log shows `MIDI out: Windows default device` and `MIDI: output opened` when the byte leaves. `wst_midi_probe play` plays a chord on the GS synthesizer (the sound itself is for the user to confirm; MIDI in has no device on this machine, so it is untested).
+
+## FPU (68881 / 68882)
+
+- Already in place: a TT ROM attached a 68882 in `loadRom` (TOS 3.06 executes `FRESTORE`). New: `machine.fpu` (`none` | `68881` | `68882`, or a boolean) for 68020/68030 machines, wired in the worker next to the CPU model (`setCPModel`); ignored with a message on 68000/68010/68040 (the 68040 model is the EC040, no FPU). `WST_FPU=none|68881|68882` in `wst_frame_dump`. Tray: Profiles, Machine, FPU.
+- Test `phase_j`: parse (names, booleans, an invalid name is dropped) and write-back.
+- Run-time check on the TT: a hand-assembled PRG started from `\AUTO` under TOS 3.06 (68030mmu, 32 MHz, caches off) runs `FMOVE.L #2,FP0; FSQRT; FMOVE.D FP0,(A0)`, `FMOVECR #0,FP2` and `FMOVE.L #1,FP1; FATAN` and the stored doubles are `3FF6A09E667F3BCD` (sqrt 2), `400921FB54442D18` (pi) and `3FE921FB54442D18` (pi/4): exact.
+- EmuTOS 256K on a 68030 sets the `_FPU` cookie from what it finds: `0` with `none`, `0x00040000` with the 68881 and `0x00060000` with the 68882, so it tells the two coprocessors apart (FSAVE frame size).
+- Not covered (Moira limits): FSAVE exception/busy frames, packed decimal on the 68040, FPU timing.

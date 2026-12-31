@@ -196,7 +196,7 @@ const YN=[['','(default)'],['true','Yes'],['false','No']];
 const PF=[
  ['Machine',[['machine.model','Model','sel',[['','(default)'],['st','ST'],['ste','STE / TT']]],['machine.rom','TOS / EmuTOS ROM','path','rom'],
   ['machine.ramKb','ST-RAM (KB)','num'],['machine.cpu','CPU','sel',[['','(68000)'],['68000','68000'],['68010','68010'],['68020','68020'],['68030','68030 (no MMU)'],['68030mmu','68030 with MMU (TT)'],['68040','68040']]],
-  ['machine.cpuMHz','CPU MHz (8 to 128)','num'],['machine.ttRamKb','TT-RAM (KB, needs 68020 or later)','num'],['machine.cpuCaches','CPU caches','sel',YN]]],
+  ,['machine.ttRamKb','TT-RAM (KB, needs 68020 or later)','num'],['machine.cpuCaches','CPU caches','sel',YN]]],
  ['Floppies',[['storage.floppyA.path','Floppy A','path','disk'],['storage.floppyA.mode','Writes to A','sel',MODES],
   ['storage.floppyB.path','Floppy B','path','disk'],['storage.floppyB.mode','Writes to B','sel',MODES],
   ['storage.gemdos','GEMDOS bridge (host folders as drives)','sel',YN],['storage.autorunFloppies','Boot floppy images at once','sel',YN]]],

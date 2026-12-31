@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstring>
 // wst_frame_dump <rom> <frames> <out.png> [ramKB] : run N frames headless, dump framebuffer.
 #include "st_machine.h"
 #include "png_writer.h"
@@ -30,7 +31,7 @@ int main(int argc, char** argv) {
     }
     if (const char* c = std::getenv("WST_MHZ")) m.setCpuSpeed(std::atof(c) / 8.0);
     if (std::getenv("WST_NOCACHE")) { m.iCache.setEmulated(false); m.dCache.setEmulated(false); }
-    if (std::getenv("WST_FPU")) m.setCPModel(moira::CPModel::M68882);   // 68882 coprocessor (TT)
+    if (const char* fp = std::getenv("WST_FPU")) m.setCPModel(!std::strcmp(fp, "none") ? moira::CPModel::NONE : !std::strcmp(fp, "68881") ? moira::CPModel::M68881 : moira::CPModel::M68882);   // coprocessor: 68882 (default value), 68881 or none
     std::unique_ptr<wst::GemdosBridge> clipBridge;
     if (const char* cd = std::getenv("WST_CLIPDIR")) {   // GEM clipboard bridge (scrp_* answered by the host), scrap folder <dir>/CLIPBRD
         clipBridge = std::make_unique<wst::GemdosBridge>(m); clipBridge->configure({});

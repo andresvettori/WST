@@ -31,7 +31,7 @@ std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(),
 
 Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
-    over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches);
+    over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches); over(r.fpu, o.fpu);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hostfs, o.hostfs); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
     over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.networkHostAccess, o.networkHostAccess); over(r.clipboardSync, o.clipboardSync); over(r.clipboardNf, o.clipboardNf); over(r.clipboardFolder, o.clipboardFolder); over(r.midiOut, o.midiOut); over(r.midiIn, o.midiIn); over(r.autorunFloppies, o.autorunFloppies);
     return r;
@@ -49,6 +49,11 @@ Profile profileFromJson(const std::string& text, std::string& error) {
             if (m->contains("cpu")) { const std::string c = lower((*m)["cpu"].is_string() ? (*m)["cpu"].get<std::string>() : std::to_string((*m)["cpu"].get<int>())); if (c == "68000" || c == "68010" || c == "68020" || c == "68030" || c == "68030mmu" || c == "68040") p.cpu = c; else error = "machine.cpu must be 68000, 68010, 68020, 68030, 68030mmu or 68040"; }
             if (m->contains("ttRamKb")) p.ttRamKb = std::min<std::uint32_t>((*m)["ttRamKb"].get<std::uint32_t>(), 1048576u);
             if (m->contains("cpuCaches") && (*m)["cpuCaches"].is_boolean()) p.cpuCaches = (*m)["cpuCaches"].get<bool>();
+            if (m->contains("fpu")) {   // a name, or a boolean (true = 68882, false = none)
+                const auto& fv = (*m)["fpu"];
+                if (fv.is_boolean()) p.fpu = fv.get<bool>() ? "68882" : "none";
+                else if (fv.is_string()) { const std::string f = fv.get<std::string>(); if (f == "none" || f == "68881" || f == "68882") p.fpu = f; else if (f == "68020" || f == "") {} }
+            }
             if (m->contains("cpuMHz")) { const double v = (*m)["cpuMHz"].get<double>(); p.cpuMhz = static_cast<std::uint32_t>(v < 8 ? 8 : (v > 128 ? 128 : v)); }
         }
         if (auto s = j.find("storage"); s != j.end() && s->is_object()) {
@@ -137,6 +142,7 @@ std::string profileToJson(const Profile& p) {
     if (p.cpuMhz) m["cpuMHz"] = *p.cpuMhz;
     if (p.ttRamKb) m["ttRamKb"] = *p.ttRamKb;
     if (p.cpuCaches) m["cpuCaches"] = *p.cpuCaches;
+    if (p.fpu) m["fpu"] = *p.fpu;
     if (p.floppyA) s["floppyA"] = floppyJson(*p.floppyA);
     if (p.floppyB) s["floppyB"] = floppyJson(*p.floppyB);
     if (p.gemdos) s["gemdos"] = *p.gemdos;

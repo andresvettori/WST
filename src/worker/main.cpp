@@ -256,6 +256,16 @@ int main(int argc, char** argv) {
         {   // CPU model and clock (profile machine.cpu / machine.cpuMHz, or --cpu / --mhz)
             const std::string c = prof.cpu ? *prof.cpu : (machine.isTt() ? "68030mmu" : "68000");   // TOS 3 (TT) needs the full 68030
             machine.setCpu(c == "68010" ? moira::CPUModel::M68010 : c == "68020" ? moira::CPUModel::M68020 : c == "68030mmu" ? moira::CPUModel::M68030 : c == "68030" ? moira::CPUModel::M68EC030 : c == "68040" ? moira::CPUModel::M68EC040 : moira::CPUModel::M68000);
+            {   // floating-point coprocessor: a TT ROM has its 68882; others get one only when the profile asks (68020/68030 only)
+                const std::string f = prof.fpu ? *prof.fpu : (machine.isTt() ? "68882" : "none");
+                if (f != "none" && (c == "68000" || c == "68010" || c == "68040")) {
+                    machine.setCPModel(moira::CPModel::NONE);
+                    std::fprintf(stderr, "machine.fpu ignored: a %s has no coprocessor interface (use 68020 or 68030)\n", c.c_str());
+                } else {
+                    machine.setCPModel(f == "68881" ? moira::CPModel::M68881 : f == "68882" ? moira::CPModel::M68882 : moira::CPModel::NONE);
+                    if (f != "none") std::fprintf(stderr, "FPU: MC%s coprocessor\n", f.c_str());
+                }
+            }
             if (prof.ttRamKb && *prof.ttRamKb) {
             if (c == "68000" || c == "68010") std::fprintf(stderr, "machine.ttRamKb ignored: TT-RAM needs machine.cpu 68020 or later\n");
             else { machine.setTtRam(std::size_t(*prof.ttRamKb) * 1024); std::fprintf(stderr, "TT-RAM: %u KB at $01000000\n", *prof.ttRamKb); }
