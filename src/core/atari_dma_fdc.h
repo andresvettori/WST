@@ -95,7 +95,8 @@ private:
     void finishRead();
     void finishWrite();
     void finishReadStx(FloppyImage& img);
-    struct StxSeg { const StxSector* sc = nullptr; std::int64_t start = 0, end = 0; unsigned done = 0; std::vector<std::uint8_t> buf; };
+    struct StxSeg { unsigned size = 0; std::int64_t start = 0, end = 0; unsigned done = 0; std::vector<std::uint8_t> buf; };
+    unsigned dmaBytes_ = 0;                               // bytes moved since the last whole 512 (the DMA sector count drops every 512)
     std::vector<StxSeg> stxSegs_;                         // sectors being transferred by the running Read Sector
     std::uint8_t stxFinal_ = 0;                           // status bits the running command ends with
     unsigned stxLastSector_ = 0;
