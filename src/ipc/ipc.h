@@ -18,9 +18,18 @@ inline std::wstring pipeName(DWORD pid) { return L"\\\\.\\pipe\\WST.worker." + s
 // Client: one request, one reply. Empty string on failure.
 inline std::string request(DWORD pid, const std::string& cmd, DWORD timeoutMs = 300) {
     const std::wstring name = pipeName(pid);
-    if (!WaitNamedPipeW(name.c_str(), timeoutMs)) return {};
-    HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return {};
+    // The server makes its next pipe instance only after it has answered the previous client, so for a moment there may be no
+    // instance at all (WaitNamedPipe then fails at once) or only a busy one: keep trying until the timeout.
+    const DWORD start = GetTickCount();
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (;;) {
+        h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE) break;
+        const DWORD err = GetLastError();
+        const DWORD spent = GetTickCount() - start;
+        if ((err != ERROR_PIPE_BUSY && err != ERROR_FILE_NOT_FOUND) || spent >= timeoutMs) return {};
+        if (err == ERROR_PIPE_BUSY) WaitNamedPipeW(name.c_str(), timeoutMs - spent); else Sleep(2);
+    }
     std::string line = cmd + "\n";
     DWORD n = 0;
     std::string out;

@@ -1167,3 +1167,9 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Identity of the program: `scraper-dev.cmake` (git-ignored) or `WST_SS_DEVID`/`WST_SS_DEVPASSWORD` (CI secrets) become a generated header; media URLs returned by the API contain the credentials, so they are never stored: only type/region/format are kept and the URL is rebuilt.
 - Verified against the real API with a handful of titles (box art and screenshots downloaded, "not found" remembered, retry works); unit tests use a canned server (found by file name, found by search, not found, quota 430 persisted across restarts and resumed next day, margin stop, cancel, login refusal).
 - CI: the 1 h 8 min failure of run 52993188228 was not Ninja (that message was a consequence): `libslirp` could not be built because the GitLab archive tarball downloaded by the vcpkg port no longer had the expected SHA-512. `vcpkg-overlays/libslirp` replaces it with a git checkout of the same commit (v4.9.0), used by the `ci-release` preset (`VCPKG_OVERLAY_PORTS`); verified locally with vcpkg.
+
+## CI: wst_phase_l failed on the runner (IPC client race)
+
+- Run 53012351114 built everything (libslirp overlay and Munt included) and passed 15 of 16 tests; `wst_phase_l` failed on every retry at the first `reset` after `info`.
+- Cause: the control-pipe server creates its next pipe instance only after it has answered the previous client, so for a moment no instance exists and `WaitNamedPipe` fails at once (it does not wait for an instance that does not exist yet). Slow machines hit that window every time; on the development machine it was the "known flaky" test.
+- Fix in `ipc::request`: try `CreateFile` until the timeout, waiting on `ERROR_PIPE_BUSY` and sleeping briefly on `ERROR_FILE_NOT_FOUND`. A request to a pid with no pipe still returns empty (after the timeout).
