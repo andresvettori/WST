@@ -181,3 +181,13 @@ for letter `V`. Do not load `aranym.xfs` for this (it would create its own `u:\h
 - Files are marked executable when their extension is `.prg .app .tos .ttp .gtp .acc .sh`. Owner and group are 0, permissions follow the host read-only attribute. There are no symbolic or hard links.
 - Guest setup: copy `hostfs.xfx` (from the FreeMiNT snapshot `freemint-latest-aranym.zip`, folder `aranym/`; version 0.04) into the MiNT system folder **renamed to `hostfs.xfs`** (the kernel only loads `.xfs`, `.xdd`, `.xif`, `.km`; a trailing `x` means disabled), with the NatFeats kernel; MiNT then offers the drive as `u:\h`.
 - Diagnostics: `WST_HOSTFS_TRACE=1` prints every HOSTFS sub-function and its result.
+
+## Disk image editor (configuration page, "Disk images")
+
+The tray's configuration page has a **Disk images** tab to prepare and inspect images without starting an emulator. The same engine is available on the command line as `wst_fatimg`.
+
+- **New floppy** (360 KB single-sided, 720 KB double-sided, 1.44 MB) and **new hard disk** (4 to 2000 MB, one FAT16 partition) with an optional volume label. A hard disk gets either an **Atari (AHDI)** root sector (TOS, MagiC, HDDRIVER) or a **DOS (MBR)** partition table (EmuTOS, FreeMiNT, PC tools). A new image is formatted and empty; the file is created through a Save dialog and may replace an existing one only after Windows' own overwrite prompt.
+- **Open** shows the partitions found (floppy boot sector, DOS primary and extended partitions, Atari GEM/BGM partitions including XGM chains) and lets you browse the FAT12/16 ones. Raw-drive images with byte pairs swapped (as some Atari card readers write them) are detected and handled. Partitions with a logical sector size above 512 bytes (Atari BGM partitions often use 8 KB) work. FAT32 and non-FAT partitions are listed but cannot be opened.
+- **Add files / Add folder** copy from Windows into the current folder of the image. Names are shortened to 8.3 (`Sub Folder` becomes `SUBFOL~1`) and the report lists the renamed ones. Files that already exist are only replaced after a confirmation. **Extract** copies the ticked items to a Windows folder, **New folder**, **Rename** and **Delete** (with confirmation) work on the image itself.
+- Writing goes straight into the image file. To avoid damage the editor refuses to write while any emulator instance is running, and refuses images that have a saved overlay (an `.hdo` side file of a profile): discard the overlay first, otherwise it would no longer match the image. Browsing is always allowed.
+- Not covered: FAT32, long file names (ignored when reading, never written), `.msa` compressed floppies (open them as `.st`) and the Atari boot sector (new floppies are not bootable).

@@ -117,6 +117,53 @@ int main() {
         }
     }
 
+    // Disk image editor: create, add (file and folder with long names), list, extract, rename, delete, overlay guard.
+    {
+        using J = nlohmann::json;
+        const std::string img = (root / "t.st").string();
+        const std::string enc = httplib::detail::params_to_query_str(httplib::Params{{"path", img}, {"part", "0"}});
+        REQUIRE(c.Get("/api/disk/info?" + enc)->status == 403);
+        REQUIRE(c.Post("/api/disk/new", tok, J{{"kind", "floppy"}, {"path", img}, {"kb", 720}, {"label", "WEBTEST"}}.dump(), "application/json")->status == 200);
+        REQUIRE(c.Post("/api/disk/new", tok, J{{"kind", "floppy"}, {"path", img}, {"kb", 720}}.dump(), "application/json")->status == 400);   // exists
+        REQUIRE(c.Post("/api/disk/new", tok, J{{"kind", "floppy"}, {"path", img}, {"kb", 123}, {"overwrite", true}}.dump(), "application/json")->status == 400);
+        auto inf = J::parse(c.Get("/api/disk/info?" + enc, tok)->body);
+        REQUIRE(inf["partitions"].size() == 1 && inf["partitions"][0]["usable"] == true && inf["partitions"][0]["label"] == "WEBTEST");
+        auto ls0 = J::parse(c.Get("/api/disk/ls?" + enc, tok)->body);
+        REQUIRE(ls0["entries"].empty() && ls0["bits"] == 12);
+        const fs::path src = root / "src";
+        fs::create_directories(src / "Sub Folder"); { std::ofstream(src / "Sub Folder" / "readme file.txt") << "hello"; std::ofstream(src / "game.prg") << "PRG"; }
+        auto put = c.Post("/api/disk/put", tok, J{{"path", img}, {"part", 0}, {"dir", ""}, {"host", src.string()}}.dump(), "application/json");
+        REQUIRE(put);
+        if (put->status == 409) std::puts("disk editor: writes refused (an emulator is running), write checks skipped");
+        else {
+            REQUIRE(put->status == 200);
+            auto rep = J::parse(put->body);
+            REQUIRE(rep["files"] == 2 && rep["folders"] == 2 && rep["renamed"].size() >= 2);
+            auto root1 = J::parse(c.Get("/api/disk/ls?" + enc, tok)->body)["entries"];
+            REQUIRE(root1.size() == 1 && root1[0]["name"] == "SRC" && root1[0]["dir"] == true);
+            auto sub = J::parse(c.Get("/api/disk/ls?" + enc + "&dir=SRC", tok)->body)["entries"];
+            REQUIRE(sub.size() == 2);
+            // Same files again without the replace flag are reported, not overwritten.
+            auto again = J::parse(c.Post("/api/disk/put", tok, J{{"path", img}, {"part", 0}, {"dir", ""}, {"host", src.string()}}.dump(), "application/json")->body);
+            REQUIRE(again["conflicts"].size() == 2 && again["files"] == 0);
+            const fs::path out = root / "out";
+            fs::create_directories(out);
+            auto got = J::parse(c.Post("/api/disk/get", tok, J{{"path", img}, {"part", 0}, {"targets", J::array({"SRC"})}, {"dest", out.string()}}.dump(), "application/json")->body);
+            REQUIRE(got["files"] == 2);
+            std::string txt; { std::ifstream f(out / "SRC" / "SUBFOL~1" / "README~1.TXT"); std::getline(f, txt); }
+            REQUIRE(txt == "hello");
+            REQUIRE(c.Post("/api/disk/edit", tok, J{{"path", img}, {"part", 0}, {"op", "mkdir"}, {"dir", ""}, {"name", "NEW"}}.dump(), "application/json")->status == 200);
+            REQUIRE(c.Post("/api/disk/edit", tok, J{{"path", img}, {"part", 0}, {"op", "rename"}, {"target", "NEW"}, {"name", "OLD"}}.dump(), "application/json")->status == 200);
+            REQUIRE(c.Post("/api/disk/edit", tok, J{{"path", img}, {"part", 0}, {"op", "rm"}, {"targets", J::array({"SRC", "OLD"})}}.dump(), "application/json")->status == 200);
+            REQUIRE(J::parse(c.Get("/api/disk/ls?" + enc, tok)->body)["entries"].empty());
+            // An image with a saved overlay is read-only for the editor.
+            { std::error_code ec; fs::create_directories(root / "cfg" / "overlays", ec); std::ofstream(root / "cfg" / "overlays" / (wst::programKey(fs::path(img)) + "-acsi0.hdo")) << "x"; }
+            auto blocked = c.Post("/api/disk/edit", tok, J{{"path", img}, {"part", 0}, {"op", "mkdir"}, {"dir", ""}, {"name", "NO"}}.dump(), "application/json");
+            REQUIRE(blocked && blocked->status == 409);
+            REQUIRE(c.Get("/api/disk/ls?" + enc, tok)->status == 200);
+        }
+    }
+
     web.stop();
     fs::remove_all(root);
     std::puts("PASS phase M");

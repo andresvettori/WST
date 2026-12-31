@@ -38,6 +38,7 @@ Most emulators ask you to configure a machine and then work inside it. WST aims 
 - **Safe by default**: floppy and hard-disk images are opened in *overlay* mode, the original file is never modified and the changes are kept in a side file you can discard.
 - **Profiles**: a profile is a folder with a `profile.json` plus whatever it needs (ROM, disk images). Switch between a games setup, a TOS 3.06 workstation, a MagiC setup or a FreeMiNT box.
 - **Host folders as drives**: a Windows folder can be mounted as a GEMDOS drive, so you can run a program straight from a folder without making a disk image.
+- **Disk image editor**: the configuration page has a *Disk images* tab to create blank floppies (360 KB, 720 KB, 1.44 MB) and hard disks (4 to 2000 MB, Atari or DOS partition table), browse an image, and add, extract, rename or delete files and folders, without starting the emulator. It reads floppy images, DOS and Atari (AHDI) partitions and raw byte-swapped drive images.
 - **Tray icon and web UI**: list running instances, pause, reset, focus or close them, and edit the configuration from a loopback-only web page.
 - **Host folders in MiNT**: `storage.hostfs` shares Windows folders as `u:\<letter>` through the HOSTFS NatFeat, see [docs/config.md](docs/config.md#host-folders-as-freemint-drives-storagehostfs-natfeats-hostfs).
 - **Paste**: F9 types the Windows clipboard text into the guest, see [docs/config.md](docs/config.md#paste-text-host-clipboard-to-the-guest). Pictures (`SCRAP.IMG`) are shared too, see the same page.
@@ -136,6 +137,7 @@ The scripts load the Visual Studio environment themselves (override with the `VS
 | `stexec.exe` | Launcher for Explorer associations and "Open with"; one worker per program, focuses an existing window. With no arguments it shows the profile selector. |
 | `wst-tray.exe` | Notification-area icon: lists running instances (focus, pause, reset, close), opens the configuration page, toggles start with Windows. |
 | `wst_mkdisk.exe` | Builds a partitioned FAT16 hard-disk image from a host folder (`--ahdi` for an Atari partition table). |
+| `wst_fatimg.exe` | Inspects and edits FAT12/16 disk images from the command line (new floppy or hard disk, list, get, put, mkdir, rm); the same engine as the *Disk images* page of the configuration UI. |
 | `wst_frame_dump.exe` | Headless runner that writes a PNG; used for tests and diagnostics. |
 
 Useful worker options: `--model st|ste`, `--rom file`, `--cpu 68000|68010|68020|68030|68030mmu|68040`, `--mhz N`, `--acsi0..7 img`, `--ide0|--ide1 img`, `--hd-ro`, `--hd-direct`, `--profile-name N`, `--no-autorun`. Run `worker.exe --help` for the full list.

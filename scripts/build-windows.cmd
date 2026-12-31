@@ -1,7 +1,7 @@
 @echo off
 rem Build WST for Windows ARM64 with the CMake presets.
 rem   scripts\build-windows.cmd [debug|release] [ninja targets...]
-rem Default: debug, all targets. Release default targets: worker stexec wst_frame_dump wst_mkdisk wst-tray.
+rem Default: debug, all targets. Release default targets: worker stexec wst_frame_dump wst_mkdisk wst_fatimg wst-tray.
 rem Set VSDEVCMD to the full path of VsDevCmd.bat if Visual Studio is not in the default BuildTools folder.
 setlocal
 set ROOT=%~dp0..
@@ -22,6 +22,6 @@ set TARGETS=%TARGETS% %~1
 shift
 goto next
 :go
-if "%TARGETS%"=="" if "%CFG%"=="release" set TARGETS=worker stexec wst_frame_dump wst_mkdisk wst-tray
+if "%TARGETS%"=="" if "%CFG%"=="release" set TARGETS=worker stexec wst_frame_dump wst_mkdisk wst_fatimg wst-tray
 if "%TARGETS%"=="" ( cmake --build build\windows-msvc-%CFG% --parallel ) else ( cmake --build build\windows-msvc-%CFG% --parallel --target %TARGETS% )
 exit /b %errorlevel%

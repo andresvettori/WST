@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <sstream>
 
 #include "config.h"
+#include "fat_image.h"
+#include "host_floppy.h"
 #include "ipc.h"
 
 namespace wst {
@@ -50,7 +53,8 @@ std::string pickPath(bool folder, const std::string& kind) {
             static const COMDLG_FILTERSPEC rom[] = {{L"TOS / EmuTOS ROM (*.img;*.rom;*.bin)", L"*.img;*.rom;*.bin"}, {L"All files", L"*.*"}};
             static const COMDLG_FILTERSPEC disk[] = {{L"Atari disk images (*.st;*.msa)", L"*.st;*.msa"}, {L"All files", L"*.*"}};
             static const COMDLG_FILTERSPEC hd[] = {{L"Hard-disk images (*.img;*.hd;*.hdf;*.vhd)", L"*.img;*.hd;*.hdf;*.vhd"}, {L"All files", L"*.*"}};
-            if (kind == "rom") dlg->SetFileTypes(2, rom); else if (kind == "disk") dlg->SetFileTypes(2, disk); else if (kind == "hd") dlg->SetFileTypes(2, hd);
+            static const COMDLG_FILTERSPEC anyimg[] = {{L"Disk images (*.st;*.img;*.hd;*.hdf;*.vhd;*.msa)", L"*.st;*.img;*.hd;*.hdf;*.vhd;*.msa"}, {L"All files", L"*.*"}};
+            if (kind == "rom") dlg->SetFileTypes(2, rom); else if (kind == "disk") dlg->SetFileTypes(2, disk); else if (kind == "hd") dlg->SetFileTypes(2, hd); else if (kind == "image") dlg->SetFileTypes(2, anyimg);
         }
         if (SUCCEEDED(dlg->Show(GetForegroundWindow()))) {
             IShellItem* item = nullptr;
@@ -163,6 +167,151 @@ bool recycleFolder(const fs::path& dir) {
     std::error_code ec;
     return rc == 0 && !op.fAnyOperationsAborted && !fs::exists(dir, ec);
 }
+
+// ---- disk image editor ----
+std::mutex g_diskMutex;
+
+// Save dialog for a new disk image. Empty string = cancelled.
+std::string pickSavePath(const std::string& kind) {
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    std::string result;
+    IFileSaveDialog* dlg = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) {
+        DWORD opts = 0;
+        dlg->GetOptions(&opts);
+        dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT);
+        static const COMDLG_FILTERSPEC fl[] = {{L"Atari floppy image (*.st)", L"*.st"}, {L"All files", L"*.*"}};
+        static const COMDLG_FILTERSPEC hd[] = {{L"Hard-disk image (*.img)", L"*.img"}, {L"All files", L"*.*"}};
+        if (kind == "floppy") { dlg->SetFileTypes(2, fl); dlg->SetDefaultExtension(L"st"); }
+        else { dlg->SetFileTypes(2, hd); dlg->SetDefaultExtension(L"img"); }
+        if (SUCCEEDED(dlg->Show(GetForegroundWindow()))) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dlg->GetResult(&item))) {
+                PWSTR p = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) { result = narrow(p); CoTaskMemFree(p); }
+                item->Release();
+            }
+        }
+        dlg->Release();
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return result;
+}
+
+// Overlay side files that belong to this image (any profile, or the global overlays folder): editing the image under them would corrupt them.
+std::vector<fs::path> overlaysOfImage(const fs::path& cfgDir, const std::string& imagePath) {
+    std::vector<fs::path> out;
+    const std::string key = programKey(fs::u8path(imagePath)) + "-";
+    std::error_code ec;
+    auto scan = [&](const fs::path& d) {
+        for (const auto& e : fs::directory_iterator(d, ec))
+            if (e.is_regular_file(ec) && e.path().extension() == ".hdo" && e.path().filename().string().rfind(key, 0) == 0) out.push_back(e.path());
+    };
+    scan(cfgDir / "overlays");
+    for (const auto& p : fs::directory_iterator(profilesDir(cfgDir), ec)) if (p.is_directory(ec)) scan(p.path() / "overlays");
+    return out;
+}
+
+json entryJson(const FatEntry& e) {
+    return {{"name", e.name}, {"dir", e.dir}, {"size", e.size}, {"date", e.date}, {"time", e.time}};
+}
+
+struct DiskCtx {
+    FatImage img;
+    std::string path, error;
+};
+
+// Opens image + partition; writes need no emulator running and no overlay on the image. Sends the error reply itself.
+bool openDisk(const fs::path& cfgDir, const httplib::Request& req, const json& body, bool writable, DiskCtx& c, httplib::Response& res) {
+    auto param = [&](const char* k) { return body.is_object() && body.contains(k) ? body[k] : json(req.get_param_value(k)); };
+    const json jp = param("path");
+    c.path = jp.is_string() ? jp.get<std::string>() : "";
+    if (c.path.empty()) { reply(res, 400, {{"error", "no image selected"}}); return false; }
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::u8path(c.path), ec)) { reply(res, 404, {{"error", "no such file"}}); return false; }
+    if (writable) {
+        if (!ipc::workerPids().empty()) { reply(res, 409, {{"error", "Close the running emulator instances first: an image must not be edited while a machine may be using it."}}); return false; }
+        const auto ov = overlaysOfImage(cfgDir, c.path);
+        if (!ov.empty()) { reply(res, 409, {{"error", "This image has " + std::to_string(ov.size()) + " saved overlay(s) (changes kept aside by a profile). Editing the image would make them inconsistent: discard the overlay in the profile first."}}); return false; }
+    }
+    if (!c.img.open(c.path, writable, c.error)) { reply(res, 400, {{"error", c.error}}); return false; }
+    return true;
+}
+
+bool mountPart(DiskCtx& c, const httplib::Request& req, const json& body, httplib::Response& res) {
+    int part = 0;
+    if (body.is_object() && body.contains("part") && body["part"].is_number()) part = body["part"];
+    else if (req.has_param("part")) part = std::atoi(req.get_param_value("part").c_str());
+    if (part < 0 || !c.img.mount(std::size_t(part), c.error)) { reply(res, 400, {{"error", c.error}}); return false; }
+    return true;
+}
+
+std::string joinFat(const std::string& dir, const std::string& name) { return dir.empty() ? name : dir + "/" + name; }
+
+struct XferReport { int files = 0, folders = 0; json conflicts = json::array(), renamed = json::array(), skipped = json::array(); };
+
+// Host file/folder -> image (names reduced to 8.3 like the other image builders).
+bool putHost(FatImage& im, const std::string& dir, const fs::path& host, bool overwrite, XferReport& rep, std::string& err, int depth) {
+    std::error_code ec;
+    const std::string hostName = host.filename().string();
+    const std::string n83 = mapTo83(hostName, {});
+    if (n83 != hostName && n83 != lowerS(hostName) && lowerS(n83) != lowerS(hostName)) rep.renamed.push_back({{"from", hostName}, {"to", n83}});
+    if (fs::is_directory(host, ec)) {
+        if (depth > 12) { rep.skipped.push_back(hostName + " (too deep)"); return true; }
+        std::vector<FatEntry> cur;
+        bool exists = false;
+        if (im.list(dir, cur, err)) for (const auto& e : cur) if (e.dir && lowerS(e.name) == lowerS(n83)) exists = true;
+        if (!exists) { if (!im.makeDir(dir, n83, err)) return false; ++rep.folders; }
+        std::vector<fs::path> kids;
+        for (const auto& k : fs::directory_iterator(host, ec)) if (k.path().filename().string()[0] != '.') kids.push_back(k.path());
+        std::sort(kids.begin(), kids.end());
+        std::vector<std::string> used;
+        for (const auto& k : kids) if (!putHost(im, joinFat(dir, n83), k, overwrite, rep, err, depth + 1)) return false;
+        return true;
+    }
+    std::vector<FatEntry> cur;
+    if (im.list(dir, cur, err)) for (const auto& e : cur) if (!e.dir && lowerS(e.name) == lowerS(n83) && !overwrite) { rep.conflicts.push_back(joinFat(dir, n83)); return true; }
+    std::ifstream in(host, std::ios::binary);
+    std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!in && !fs::exists(host, ec)) { err = "cannot read " + host.string(); return false; }
+    if (!im.writeFile(dir, n83, data, true, err)) return false;
+    ++rep.files;
+    return true;
+}
+
+// Image -> host folder.
+bool getFat(FatImage& im, const std::string& path, const fs::path& destDir, bool overwrite, XferReport& rep, std::string& err, int depth) {
+    std::error_code ec;
+    const std::string base = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
+    const fs::path dest = destDir / fs::u8path(base);
+    // folder or file: ask the parent listing
+    const auto cut = path.find_last_of("/\\");
+    std::vector<FatEntry> sib;
+    if (!im.list(cut == std::string::npos ? "" : path.substr(0, cut), sib, err)) return false;
+    const FatEntry* me = nullptr;
+    for (const auto& e : sib) if (lowerS(e.name) == lowerS(base)) me = &e;
+    if (!me) { err = "not found: " + path; return false; }
+    if (me->dir) {
+        if (depth > 24) { rep.skipped.push_back(path + " (too deep)"); return true; }
+        fs::create_directories(dest, ec);
+        if (ec) { err = ec.message(); return false; }
+        ++rep.folders;
+        std::vector<FatEntry> kids;
+        if (!im.list(path, kids, err)) return false;
+        for (const auto& k : kids) if (!getFat(im, path + "/" + k.name, dest, overwrite, rep, err, depth + 1)) return false;
+        return true;
+    }
+    if (fs::exists(dest, ec) && !overwrite) { rep.conflicts.push_back(dest.string()); return true; }
+    std::vector<std::uint8_t> data;
+    if (!im.readFile(path, data, err)) return false;
+    std::ofstream o(dest, std::ios::binary);
+    o.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+    if (!o) { err = "cannot write " + dest.string(); return false; }
+    ++rep.files;
+    return true;
+}
+
+json reportJson(const XferReport& r) { return {{"files", r.files}, {"folders", r.folders}, {"conflicts", r.conflicts}, {"renamed", r.renamed}, {"skipped", r.skipped}}; }
 
 }
 
@@ -375,9 +524,90 @@ void WebUi::routes() {
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
         reply(res, 200, {{"ok", true}});
     });
+    // ---- disk image editor (FAT12/16 images: floppies and hard disks) ----
+    svr_->Get("/api/disk/info", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(g_diskMutex);
+        DiskCtx c;
+        if (!openDisk(cfgDir_, req, json(), false, c, res)) return;
+        json parts = json::array();
+        int i = 0;
+        for (const auto& p : c.img.partitions())
+            parts.push_back({{"index", i++}, {"kind", p.kind}, {"start", p.startLba}, {"sectors", p.sectors}, {"usable", p.usable}, {"bits", p.fatBits}, {"label", p.label}, {"note", p.note}});
+        std::error_code ec;
+        reply(res, 200, {{"partitions", parts}, {"swapped", c.img.byteSwapped()}, {"size", fs::file_size(fs::u8path(c.path), ec)},
+                         {"overlays", overlaysOfImage(cfgDir_, c.path).size()}, {"running", !ipc::workerPids().empty()}});
+    });
+    svr_->Get("/api/disk/ls", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(g_diskMutex);
+        DiskCtx c;
+        if (!openDisk(cfgDir_, req, json(), false, c, res) || !mountPart(c, req, json(), res)) return;
+        std::vector<FatEntry> v;
+        if (!c.img.list(req.get_param_value("dir"), v, c.error)) return reply(res, 400, {{"error", c.error}});
+        json arr = json::array();
+        for (const auto& e : v) arr.push_back(entryJson(e));
+        reply(res, 200, {{"entries", arr}, {"free", c.img.freeBytes()}, {"total", c.img.totalBytes()}, {"label", c.img.label()}, {"bits", c.img.fatBits()}});
+    });
+    svr_->Post("/api/disk/new", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(g_diskMutex);
+        const json b = json::parse(req.body, nullptr, false);
+        if (!b.is_object() || !b.contains("path") || !b["path"].is_string()) return reply(res, 400, {{"error", "path required"}});
+        const std::string path = b["path"], kind = b.value("kind", "floppy"), label = b.value("label", "");
+        const bool overwrite = b.value("overwrite", false);
+        std::string err;
+        const bool ok = kind == "floppy" ? createBlankFloppy(path, b.value("kb", 720u), label, overwrite, err)
+                                         : createBlankHdd(path, b.value("mb", 32u), label, b.value("ahdi", false), overwrite, err);
+        if (!ok) return reply(res, 400, {{"error", err}});
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Post("/api/disk/put", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(g_diskMutex);
+        const json b = json::parse(req.body, nullptr, false);
+        if (!b.is_object() || !b.contains("host") || !b["host"].is_string()) return reply(res, 400, {{"error", "host file or folder required"}});
+        DiskCtx c;
+        if (!openDisk(cfgDir_, req, b, true, c, res) || !mountPart(c, req, b, res)) return;
+        XferReport rep;
+        const std::string dir = b.value("dir", "");
+        if (!putHost(c.img, dir, fs::u8path(b["host"].get<std::string>()), b.value("overwrite", false), rep, c.error, 0)) {
+            std::string e2; c.img.flush(e2);
+            return reply(res, 400, {{"error", c.error}, {"report", reportJson(rep)}});
+        }
+        if (!c.img.flush(c.error)) return reply(res, 500, {{"error", c.error}});
+        reply(res, 200, reportJson(rep));
+    });
+    svr_->Post("/api/disk/get", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(g_diskMutex);
+        const json b = json::parse(req.body, nullptr, false);
+        if (!b.is_object() || !b.contains("targets") || !b["targets"].is_array() || !b.contains("dest") || !b["dest"].is_string()) return reply(res, 400, {{"error", "targets and dest required"}});
+        DiskCtx c;
+        if (!openDisk(cfgDir_, req, b, false, c, res) || !mountPart(c, req, b, res)) return;
+        XferReport rep;
+        for (const auto& t : b["targets"]) if (t.is_string() && !getFat(c.img, t.get<std::string>(), fs::u8path(b["dest"].get<std::string>()), b.value("overwrite", false), rep, c.error, 0))
+            return reply(res, 400, {{"error", c.error}, {"report", reportJson(rep)}});
+        reply(res, 200, reportJson(rep));
+    });
+    svr_->Post("/api/disk/edit", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(g_diskMutex);
+        const json b = json::parse(req.body, nullptr, false);
+        const std::string op = b.is_object() ? b.value("op", "") : "";
+        if (op != "mkdir" && op != "rm" && op != "rename") return reply(res, 400, {{"error", "unknown operation"}});
+        DiskCtx c;
+        if (!openDisk(cfgDir_, req, b, true, c, res) || !mountPart(c, req, b, res)) return;
+        bool ok = false;
+        if (op == "mkdir") ok = c.img.makeDir(b.value("dir", ""), b.value("name", ""), c.error);
+        else if (op == "rename") ok = c.img.rename(b.value("target", ""), b.value("name", ""), c.error);
+        else { ok = true; for (const auto& t : b.value("targets", json::array())) if (t.is_string() && !(ok = c.img.remove(t.get<std::string>(), c.error))) break; }
+        if (!ok) return reply(res, 400, {{"error", c.error}});
+        reply(res, 200, {{"ok", true}});
+    });
     svr_->Post("/api/pick", [guard](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
-        const std::string p = pickPath(req.get_param_value("type") == "folder", req.get_param_value("kind"));
+        const std::string p = req.get_param_value("save") == "1" ? pickSavePath(req.get_param_value("kind")) : pickPath(req.get_param_value("type") == "folder", req.get_param_value("kind"));
         reply(res, 200, {{"path", p}});
     });
 }

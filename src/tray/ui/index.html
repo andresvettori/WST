@@ -37,6 +37,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
 <button data-scope="folder">A folder…</button>
 <button data-scope="program">One program…</button>
 <h2>Machines</h2><button data-tab="profiles">Profiles</button>
+<h2>Disks</h2><button data-tab="disks">Disk images</button>
 <h2>Running</h2><button data-tab="instances">Instances</button>
 </nav>
 <section>
@@ -104,6 +105,31 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   </fieldset>
   <div id="pmsg"></div>
  </div>
+</div>
+<div class="tab" data-tab="disks">
+ <fieldset><legend>Disk image</legend>
+  <label>Image<div class="row"><input id="dpath" placeholder="floppy (.st) or hard-disk (.img) image"><button class="b" id="dbrowse">Browse</button><button class="b pri" id="dopen">Open</button></div></label>
+  <div class="row" style="margin-top:6px"><button class="b" id="dnewf">New floppy…</button><button class="b" id="dnewh">New hard disk…</button></div>
+  <div id="dnew" style="display:none;margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+   <label>Size<select id="dsize"></select></label>
+   <label>Label<input id="dlabel" maxlength="11" placeholder="optional, up to 11 characters"></label>
+   <label id="dahdirow">Partition table<select id="dahdi"><option value="1">Atari (AHDI): TOS, MagiC, HDDRIVER</option><option value="0">DOS (MBR): EmuTOS, FreeMiNT, PC tools</option></select></label>
+   <button class="b pri" id="dcreate">Create…</button> <button class="b" id="dnewx">Cancel</button>
+  </div>
+  <div id="dmsg" style="min-height:20px;margin-top:8px"></div>
+ </fieldset>
+ <fieldset id="dview" style="display:none"><legend>Contents</legend>
+  <div id="dnote" class="set" style="margin-bottom:6px"></div>
+  <label id="dpartrow">Partition<select id="dpart"></select></label>
+  <div class="row" style="align-items:center;margin:8px 0"><button class="b" id="dup">&uarr; Up</button><span id="dcrumb" style="flex:1;font-family:monospace"></span><span id="dinfo" class="set"></span></div>
+  <table id="dtab"><thead><tr><th style="width:24px"><input type="checkbox" id="dall"></th><th>Name</th><th>Size</th><th>Date</th></tr></thead><tbody></tbody></table>
+  <div id="dempty" class="set" style="display:none;padding:8px 4px">Empty.</div>
+  <div class="row" style="margin-top:10px;flex-wrap:wrap">
+   <button class="b" id="dadd">Add files…</button><button class="b" id="daddf">Add folder…</button><button class="b" id="dmk">New folder</button>
+   <button class="b" id="dget">Extract to…</button><button class="b" id="dren">Rename</button><button class="b" id="ddel">Delete</button>
+  </div>
+  <div class="set" style="margin-top:6px">Names on the disk are 8.3 (upper case); longer Windows names are shortened. Changes go straight into the image file, so close any emulator that uses it first. Images with a saved overlay cannot be edited.</div>
+ </fieldset>
 </div>
 <div class="tab" data-tab="instances"><fieldset><legend>Running programs</legend><div id="insts"></div></fieldset></div>
 </section></main>
@@ -271,6 +297,87 @@ $('#psave').onclick=async()=>{collectProf();
  try{const r=await api('PUT','/api/profiles/item'+pq(pname),pcur);pmsg(r.running?'Saved. The running instance keeps its old settings until it is restarted.':'Saved.',0)}catch(e){pmsg(e.message,1)}};
 $('#pback').onclick=()=>{showProfTab(true);loadProfiles()};
 $('nav [data-tab=profiles]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='profiles'));showProfTab(true);loadProfiles()};
-$('nav').addEventListener('click',()=>{const on=$('nav button.on');const pr=on&&on.dataset.tab==='profiles';$('#save').style.display=pr?'none':'';$('#scopeLabel').style.display=pr?'none':''});
+// ---- Disk images tab ----
+let dd={path:'',part:0,dir:'',parts:[],entries:[]};
+const dmsg=(t,bad)=>{const m=$('#dmsg');m.textContent=t||'';m.className=bad?'bad':'ok'};
+const fmtB=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?(n/1024).toFixed(1)+' KB':n+' B';
+const fmtD=(d,t)=>d?`${1980+(d>>9)}-${String((d>>5)&15).padStart(2,'0')}-${String(d&31).padStart(2,'0')} ${String(t>>11).padStart(2,'0')}:${String((t>>5)&63).padStart(2,'0')}`:'';
+const dq=(extra)=>'path='+encodeURIComponent(dd.path)+'&part='+dd.part+(extra||'');
+const dbody=o=>Object.assign({path:dd.path,part:dd.part},o);
+function dsel(){return [...document.querySelectorAll('#dtab tbody input[type=checkbox]:checked')].map(c=>dd.entries[+c.dataset.i])}
+const dfull=n=>dd.dir?dd.dir+'/'+n:n;
+async function diskOpen(){
+ dd.path=$('#dpath').value.trim();if(!dd.path){dmsg('Choose an image first.',1);return}
+ try{const r=await api('GET','/api/disk/info?path='+encodeURIComponent(dd.path));
+  dd.parts=r.partitions;const s=$('#dpart');s.innerHTML='';
+  r.partitions.forEach(p=>{const o=document.createElement('option');o.value=p.index;
+   o.textContent=`#${p.index+1}  ${p.kind}  ${fmtB(p.sectors*512)}`+(p.usable?`  FAT${p.bits}${p.label?'  "'+p.label+'"':''}`:'  (not usable: '+p.note+')');o.disabled=!p.usable;s.appendChild(o)});
+  const first=r.partitions.find(p=>p.usable);
+  if(!first){dmsg('No FAT12/16 volume found in this image.',1);$('#dview').style.display='none';return}
+  dd.part=first.index;s.value=first.index;$('#dpartrow').style.display=r.partitions.length>1?'':'none';
+  let note='';if(r.swapped)note+='Raw-drive image (byte pairs swapped): handled automatically. ';
+  if(r.overlays)note+=`This image has ${r.overlays} saved overlay(s): it is read-only here. `;
+  if(r.running)note+='An emulator is running: browsing only, editing needs it closed. ';
+  $('#dnote').textContent=note;dd.dir='';dmsg('');$('#dview').style.display='';await diskList()}
+ catch(e){dmsg(e.message,1);$('#dview').style.display='none'}}
+async function diskList(){
+ try{const r=await api('GET','/api/disk/ls?'+dq('&dir='+encodeURIComponent(dd.dir)));
+  dd.entries=r.entries.sort((a,b)=>(b.dir-a.dir)||a.name.localeCompare(b.name));
+  $('#dcrumb').textContent=(r.label?r.label+':':'')+'\\'+dd.dir.replace(/\//g,'\\');
+  $('#dinfo').textContent=`FAT${r.bits}, ${fmtB(r.free)} free of ${fmtB(r.total)}`;
+  $('#dup').disabled=!dd.dir;$('#dall').checked=false;
+  const tb=$('#dtab tbody');tb.innerHTML='';
+  dd.entries.forEach((e,i)=>{const tr=document.createElement('tr');
+   const c=document.createElement('td'),ck=document.createElement('input');ck.type='checkbox';ck.dataset.i=i;c.appendChild(ck);
+   const n=document.createElement('td');n.textContent=(e.dir?'\u{1F4C1} ':'')+e.name;if(e.dir){n.style.cursor='pointer';n.onclick=()=>{dd.dir=dfull(e.name);diskList()}}
+   const s=document.createElement('td');s.textContent=e.dir?'':fmtB(e.size);
+   const d=document.createElement('td');d.textContent=fmtD(e.date,e.time);d.className='set';
+   tr.append(c,n,s,d);tb.appendChild(tr)});
+  $('#dempty').style.display=dd.entries.length?'none':'block'}
+ catch(e){dmsg(e.message,1)}}
+function diskReport(r,what){
+ let t=what+': '+r.files+' file(s)'+(r.folders?', '+r.folders+' folder(s)':'')+'.';
+ if(r.renamed&&r.renamed.length)t+=' Shortened names: '+r.renamed.slice(0,5).map(x=>x.from+' -> '+x.to).join(', ')+(r.renamed.length>5?', …':'')+'.';
+ if(r.skipped&&r.skipped.length)t+=' Skipped: '+r.skipped.join(', ')+'.';
+ dmsg(t,0)}
+async function diskXfer(url,body,what){
+ try{let r=await api('POST',url,body);
+  if(r.conflicts&&r.conflicts.length){
+   if(!confirm(r.conflicts.length+' file(s) already exist, for example:\n'+r.conflicts.slice(0,5).join('\n')+'\n\nReplace them?')){dmsg(what+': '+r.files+' file(s) done, '+r.conflicts.length+' left alone.',0);await diskList();return}
+   r=await api('POST',url,Object.assign({},body,{overwrite:true}))}
+  diskReport(r,what)}
+ catch(e){dmsg(e.message,1)}
+ await diskList()}
+$('#dbrowse').onclick=async()=>{const r=await api('POST','/api/pick?type=file&kind=image');if(r.path){$('#dpath').value=r.path;diskOpen()}};
+$('#dopen').onclick=diskOpen;
+$('#dpath').addEventListener('keydown',e=>{if(e.key==='Enter')diskOpen()});
+$('#dpart').onchange=()=>{dd.part=+$('#dpart').value;dd.dir='';diskList()};
+$('#dup').onclick=()=>{dd.dir=dd.dir.includes('/')?dd.dir.slice(0,dd.dir.lastIndexOf('/')):'';diskList()};
+$('#dall').onchange=e=>{document.querySelectorAll('#dtab tbody input[type=checkbox]').forEach(c=>c.checked=e.target.checked)};
+$('#dadd').onclick=async()=>{const r=await api('POST','/api/pick?type=file&kind=any');if(r.path)diskXfer('/api/disk/put',dbody({dir:dd.dir,host:r.path}),'Added')};
+$('#daddf').onclick=async()=>{const r=await api('POST','/api/pick?type=folder');if(r.path)diskXfer('/api/disk/put',dbody({dir:dd.dir,host:r.path}),'Added')};
+$('#dmk').onclick=async()=>{const n=prompt('Name of the new folder (8.3):');if(!n)return;
+ try{await api('POST','/api/disk/edit',dbody({op:'mkdir',dir:dd.dir,name:n}));dmsg('Folder created.',0)}catch(e){dmsg(e.message,1)}await diskList()};
+$('#dget').onclick=async()=>{const s=dsel();if(!s.length){dmsg('Tick what to extract.',1);return}
+ const r=await api('POST','/api/pick?type=folder');if(r.path)diskXfer('/api/disk/get',dbody({targets:s.map(e=>dfull(e.name)),dest:r.path}),'Extracted')};
+$('#dren').onclick=async()=>{const s=dsel();if(s.length!==1){dmsg('Tick exactly one item to rename.',1);return}
+ const n=prompt('New name (8.3):',s[0].name);if(!n||n===s[0].name)return;
+ try{await api('POST','/api/disk/edit',dbody({op:'rename',target:dfull(s[0].name),name:n}));dmsg('Renamed.',0)}catch(e){dmsg(e.message,1)}await diskList()};
+$('#ddel').onclick=async()=>{const s=dsel();if(!s.length){dmsg('Tick what to delete.',1);return}
+ if(!confirm('Delete '+s.length+' item(s) from the image'+(s.some(e=>e.dir)?' (folders with everything inside)':'')+'? This cannot be undone.\n\n'+s.slice(0,8).map(e=>e.name).join('\n')))return;
+ try{await api('POST','/api/disk/edit',dbody({op:'rm',targets:s.map(e=>dfull(e.name))}));dmsg('Deleted.',0)}catch(e){dmsg(e.message,1)}await diskList()};
+let dnewKind='floppy';
+function dnewShow(k){dnewKind=k;const s=$('#dsize');
+ s.innerHTML=k==='floppy'?'<option value="720">720 KB (double-sided, the usual Atari disk)</option><option value="360">360 KB (single-sided)</option><option value="1440">1.44 MB (high density)</option>'
+  :['8','16','32','64','128','256','512','1024','2000'].map(m=>`<option value="${m}"${m==='32'?' selected':''}>${m} MB</option>`).join('');
+ $('#dahdirow').style.display=k==='floppy'?'none':'';$('#dnew').style.display='block'}
+$('#dnewf').onclick=()=>dnewShow('floppy');$('#dnewh').onclick=()=>dnewShow('hdd');$('#dnewx').onclick=()=>{$('#dnew').style.display='none'};
+$('#dcreate').onclick=async()=>{
+ const r=await api('POST','/api/pick?save=1&kind='+(dnewKind==='floppy'?'floppy':'hd'));if(!r.path)return;
+ const b=dnewKind==='floppy'?{kind:'floppy',kb:+$('#dsize').value}:{kind:'hdd',mb:+$('#dsize').value,ahdi:$('#dahdi').value==='1'};
+ b.path=r.path;b.label=$('#dlabel').value.trim();b.overwrite=true;
+ try{await api('POST','/api/disk/new',b);$('#dnew').style.display='none';$('#dpath').value=r.path;dmsg('Image created.',0);await diskOpen()}catch(e){dmsg(e.message,1)}};
+$('nav [data-tab=disks]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='disks'))};
+$('nav').addEventListener('click',()=>{const on=$('nav button.on');const pr=on&&(on.dataset.tab==='profiles'||on.dataset.tab==='disks');$('#save').style.display=pr?'none':'';$('#scopeLabel').style.display=pr?'none':''});
 load();
 </script></body></html>

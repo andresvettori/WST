@@ -24,6 +24,17 @@ int seek64(std::FILE* f, std::uint64_t off) {
 #endif
 }
 
+std::FILE* openUtf8(const std::string& path, const char* mode) {
+    namespace fs = std::filesystem;
+#ifdef _WIN32
+    const std::wstring m(mode, mode + std::strlen(mode));
+    return _wfopen(fs::u8path(path).c_str(), m.c_str());
+#else
+    (void)fs::path();
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
 void dosStamp(std::uint16_t& date, std::uint16_t& time) {
     std::time_t t = std::time(nullptr);
     std::tm tmv{};
@@ -120,7 +131,7 @@ bool FatImage::needWritable(std::string& error) const {
 
 bool FatImage::open(const std::string& path, bool writable, std::string& error) {
     close();
-    f_ = std::fopen(path.c_str(), writable ? "r+b" : "rb");
+    f_ = openUtf8(path, writable ? "r+b" : "rb");
     if (!f_) { error = "cannot open " + path; return false; }
     writable_ = writable;
 
@@ -586,7 +597,7 @@ bool writeNew(const std::string& path, const std::vector<std::uint8_t>& head, st
     namespace fs = std::filesystem;
     std::error_code ec;
     if (!overwrite && fs::exists(fs::u8path(path), ec)) { error = "the file already exists"; return false; }
-    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::FILE* f = openUtf8(path, "wb");
     if (!f) { error = "cannot create " + path; return false; }
     const bool ok = std::fwrite(head.data(), 1, head.size(), f) == head.size();
     std::fclose(f);
