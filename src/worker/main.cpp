@@ -22,6 +22,7 @@
 #include "gemdos_bridge.h"
 #include "host_floppy.h"
 #include "zip_archive.h"
+#include "image_games.h"
 #include "st_machine.h"
 #include "png_writer.h"
 #include "paste_keys.h"
@@ -206,6 +207,36 @@ int main(int argc, char** argv) {
         else if (lowerExt() == ".img") cli.rom = a;
         else if (lowerExt() == ".st" || lowerExt() == ".msa" || lowerExt() == ".stx" || lowerExt() == ".zip") programPath = a;   // floppy image to boot
         else programPath = a;
+    }
+    // "image.img|part:/dir|STARTER" (a game of the library that lives inside a hard-disk image): only that game's folder is copied
+    // out of the image, once, into <config>/imgcache and the starter runs from there like any program folder. The image is not touched.
+    {
+        std::string img, idir, starter; unsigned part = 0;
+        if (!programPath.empty() && wst::imageSplitSpec(programPath, img, part, idir, starter)) {
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            if (!fs::is_regular_file(img, ec)) { std::fprintf(stderr, "IMAGE: %s not found\n", img.c_str()); return 1; }
+            const auto sz = fs::file_size(img, ec); const auto mt = fs::last_write_time(img, ec).time_since_epoch().count();
+            std::uint64_t h = 1469598103934665603ull;
+            for (unsigned char ch : idir) { h ^= static_cast<unsigned char>(std::toupper(ch)); h *= 1099511628211ull; }
+            char hx[20]; std::snprintf(hx, sizeof hx, "%08x", static_cast<unsigned>(h ^ (h >> 32)));
+            const std::string key = wst::programKey(fs::absolute(img, ec)) + "-" + std::to_string(sz) + "-" + std::to_string(std::uint64_t(mt) & 0xFFFFFFFFu) + "-" + std::to_string(part) + "-" + hx;
+            const fs::path root = cfgDir / "imgcache", dir = root / key;
+            if (!fs::exists(dir / ".wst-done", ec)) {
+                fs::remove_all(dir, ec);
+                std::string err;
+                if (!wst::imageExtractFolder(img, part, idir, dir, 256ull << 20, err)) { std::fprintf(stderr, "IMAGE: cannot copy %s out of %s: %s\n", idir.c_str(), img.c_str(), err.c_str()); fs::remove_all(dir, ec); return 1; }
+                std::ofstream(dir / ".wst-done") << img << "|" << part << ":" << idir << "\n";
+                std::vector<std::pair<fs::file_time_type, fs::path>> all;                      // keep the 40 most recently prepared games
+                for (const auto& d : fs::directory_iterator(root, ec)) if (d.is_directory(ec) && fs::exists(d.path() / ".wst-done", ec)) all.push_back({fs::last_write_time(d.path() / ".wst-done", ec), d.path()});
+                std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                for (std::size_t i = 40; i < all.size(); ++i) if (all[i].second != dir) fs::remove_all(all[i].second, ec);
+            }
+            const fs::path prog = dir / fs::path(starter);
+            if (!fs::is_regular_file(prog, ec)) { std::fprintf(stderr, "IMAGE: %s is not in the copied folder\n", starter.c_str()); return 1; }
+            programPath = prog.string();
+            std::fprintf(stderr, "IMAGE: running %s from %s\n", starter.c_str(), dir.string().c_str());
+        }
     }
     // A ZIP with no floppy image (or "archive.zip|dir/PROG.PRG" naming a program) is unpacked once into <config>/zipcache and its
     // program runs from there like any program folder (changes go to the usual overlays; the archive and the cache are not modified).

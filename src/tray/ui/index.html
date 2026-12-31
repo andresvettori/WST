@@ -151,7 +151,7 @@ section.wide{max-width:none}
  <div class="libbar"><input id="lfilter" placeholder="Filter titles…" autocomplete="off"><button class="b" id="lscan">Rescan</button><button class="b" id="lstop" style="display:none">Cancel</button><button class="b" id="lcats">Categories…</button><span id="lstat" class="set"></span></div>
  <div id="lprog" class="lprog" style="display:none"><i></i></div>
 <fieldset id="ssp" style="display:none"><legend>Cover art and descriptions (ScreenScraper)</legend>
- <div class="row"><button class="b pri" id="ssgo">Fetch cover art and info</button><button class="b" id="sscancel" style="display:none">Cancel</button><label class="set"><input type="checkbox" id="ssretry"> also try again the titles that were not found</label></div>
+ <div class="row"><button class="b pri" id="ssgo">Fetch cover art and info</button><button class="b" id="sscancel" style="display:none">Cancel</button><label class="set" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ssretry"> also try again the titles that were not found</label></div>
  <div id="ssstat" class="set"></div><div id="ssprog" class="lprog" style="display:none"><i></i></div><div id="ssquota" class="set"></div>
  <details style="margin-top:6px"><summary class="set" style="cursor:pointer">ScreenScraper account (optional, gives you your own daily quota)</summary>
   <div class="row">User <input id="ssuser" type="text" autocomplete="off"> Password <input id="sspass" type="password" autocomplete="new-password"><button class="b" id="sssave">Save</button><button class="b" id="sstest">Test</button><span id="ssmsg" class="set"></span></div>
@@ -165,9 +165,9 @@ section.wide{max-width:none}
   <div id="lcmsg" style="min-height:20px;margin-top:6px"></div>
  </fieldset>
  <div class="libwrap"><div id="lcatlist"></div><div><div id="lgrid"></div><div id="lmore" style="display:none;margin-top:10px"><button class="b" id="lmorebtn">Show more</button></div><div id="lempty" class="set" style="display:none;padding:12px 4px"></div></div></div>
- <fieldset id="ldetail" style="display:none"><legend id="ldtitle"></legend><div id="ldinfo"></div><div id="ldshots"></div><div id="ldfiles"></div><div class="row" style="margin-top:8px"><button class="b pri" id="ldstart">Start</button><button class="b" id="ldclose">Close</button></div><div id="ldmsg" style="min-height:18px;margin-top:6px"></div></fieldset>
+ <fieldset id="ldetail" style="display:none"><legend id="ldtitle"></legend><div id="ldnotes" class="set"></div><div id="ldinfo"></div><div id="ldshots"></div><div id="ldfiles"></div><div class="row" style="margin-top:8px"><button class="b pri" id="ldstart">Start</button><button class="b" id="ldclose">Close</button></div><div id="ldmsg" style="min-height:18px;margin-top:6px"></div></fieldset>
 </div>
-<datalist id="dl-midiout"></datalist><datalist id="dl-midiin"></datalist>
+<datalist id="dl-profiles"></datalist><datalist id="dl-midiout"></datalist><datalist id="dl-midiin"></datalist>
 <div class="tab" data-tab="instances"><fieldset><legend>Running programs</legend><div id="insts"></div></fieldset></div>
 </section></main>
 <script>
@@ -449,11 +449,12 @@ function libDraw(){
  em.textContent=!LIB.categories.length?'No categories yet. Use "Categories…" to map folders of your computer to categories (Games, Utilities, Demos…).':(LIB.entries.length?'Nothing matches.':'Nothing found yet: press "Rescan".')
 }
 async function libSelect(e){LSEL=e;libDraw();const d=await api('GET','/api/library/entry?id='+encodeURIComponent(e.id));const box=$('#ldfiles');box.innerHTML='';$('#ldtitle').textContent=d.title+'  ·  '+d.category;$('#ldmsg').textContent='';
- d.files.forEach((f,i)=>{const row=el('div',{className:'f'},[el('span',{textContent:f})]);if(d.files.length>1)row.append(el('button',{className:'b',textContent:'Start',onclick:()=>libStart(d.id,i)}));box.append(row)});
+ d.files.forEach((f,i)=>{const row=el('div',{className:'f'},[el('span',{textContent:ldFile(f)})]);if(d.files.length>1)row.append(el('button',{className:'b',textContent:'Start',onclick:()=>libStart(d.id,i)}));box.append(row)});
  ldInfo(d);$('#ldstart').onclick=()=>libStart(d.id,0);$('#ldetail').style.display='block'}
 async function libStart(id,i){const m=$('#ldmsg');try{await api('POST','/api/library/launch',{id,index:i});m.textContent='Started.';m.className='ok'}catch(e){m.textContent=e.message;m.className='bad';$('#ldetail').style.display='block'}}
 const mediaUrl=(id,k)=>'/api/library/media?id='+id+'&k='+k+'&t='+encodeURIComponent(token);
-function ldInfo(d){const b=$('#ldinfo'),s=$('#ldshots');b.innerHTML='';s.innerHTML='';const i=d.info;if(!i)return;
+const ldFile=f=>{const p=f.split('|');return p.length===3?p[2]+'   (game folder '+p[1].split(':').slice(1).join(':')+' in '+p[0].split(/[\\/]/).pop()+')':f};
+function ldInfo(d){const b=$('#ldinfo'),s=$('#ldshots');b.innerHTML='';s.innerHTML='';const nt=$('#ldnotes');nt.textContent=[d.notes?'Supports: '+d.notes:'',d.alts&&d.alts.length?'Also known as: '+d.alts.join(' · '):''].filter(Boolean).join('   —   ');const i=d.info;if(!i)return;
  if(d.images.includes('cover'))b.append(el('img',{src:mediaUrl(d.id,'cover')}));
  const m=el('div',{className:'meta'});const row=(k,v)=>{if(v)m.append(el('div',{},[el('b',{textContent:k+': '}),document.createTextNode(v)]))};
  row('Name',i.name);row('Year',i.year);row('Publisher',i.publisher);row('Developer',i.developer);row('Genre',i.genres);row('Players',i.players);
@@ -486,12 +487,13 @@ $('#lscan').onclick=async()=>{try{await api('POST','/api/library/scan');LIB.scan
 // category editor
 function lcRow(c){
  const row=el('div',{className:'crow'}),name=el('input',{value:c.name,placeholder:'Category name (Games, Utilities, Demos…)'});
- const fl=el('div');const addF=v=>{const i=el('input',{value:v,placeholder:'Folder on this computer'});const b=el('button',{className:'b',textContent:'Browse',type:'button',onclick:()=>pickInto(i,'folder','')});const x=el('button',{className:'b',textContent:'×',type:'button',title:'Remove the folder',onclick:()=>f.remove()});const f=el('div',{className:'fl'},[i,b,x]);fl.append(f)};
+ const fl=el('div');const addF=v=>{const i=el('input',{value:v,placeholder:'Folder on this computer, or a hard-disk image whose games are listed'});const b=el('button',{className:'b',textContent:'Browse',type:'button',onclick:()=>pickInto(i,'folder','')});const x=el('button',{className:'b',textContent:'×',type:'button',title:'Remove the folder',onclick:()=>f.remove()});const f=el('div',{className:'fl'},[i,b,x]);fl.append(f);return i};
  (c.folders.length?c.folders:['']).forEach(addF);
  const prog=el('input',{type:'checkbox',checked:!!c.programs});
- row.append(name,fl,el('div',{className:'row',style:'align-items:center'},[el('button',{className:'b',textContent:'Add folder',type:'button',onclick:()=>addF('')}),el('label',{style:'display:flex;gap:6px;align-items:center;margin:0'},[prog,document.createTextNode('Also list programs (.prg .app .tos .ttp)')]),el('span',{style:'flex:1'}),el('button',{className:'b',textContent:'Remove category',type:'button',onclick:()=>row.remove()})]));
- row.get=()=>({name:name.value.trim(),folders:[...fl.querySelectorAll('input')].map(i=>i.value.trim()).filter(Boolean),programs:prog.checked});return row}
-$('#lcats').onclick=()=>{const r=$('#lcrows');r.innerHTML='';(LIB.categories.length?LIB.categories:[{name:'Games',folders:[],programs:false}]).forEach(c=>r.append(lcRow(c)));$('#lcmsg').textContent='';$('#lcatedit').style.display='block'};
+ const pr=el('input',{value:c.profile||'',placeholder:'(the usual choice)',style:'max-width:240px'});pr.setAttribute('list','dl-profiles');
+ row.append(name,fl,el('div',{className:'row',style:'align-items:center'},[el('button',{className:'b',textContent:'Add folder',type:'button',onclick:()=>addF('')}),el('button',{className:'b',textContent:'Add disk image',type:'button',title:'A hard-disk image with a game list (GAMELIST.TXT): its games are listed in place',onclick:()=>{const i=addF('');pickInto(i,'file','hd')}}),el('label',{style:'display:flex;gap:6px;align-items:center;margin:0'},[prog,document.createTextNode('Also list programs (.prg .app .tos .ttp)')]),el('label',{style:'display:flex;gap:6px;align-items:center;margin:0'},[document.createTextNode('Start with profile'),pr]),el('span',{style:'flex:1'}),el('button',{className:'b',textContent:'Remove category',type:'button',onclick:()=>row.remove()})]));
+ row.get=()=>({name:name.value.trim(),folders:[...fl.querySelectorAll('input')].map(i=>i.value.trim()).filter(Boolean),programs:prog.checked,profile:pr.value.trim()});return row}
+$('#lcats').onclick=async()=>{try{const ps=await api('GET','/api/profiles');const dl=$('#dl-profiles');dl.innerHTML='';ps.forEach(p=>dl.append(el('option',{value:p.name})))}catch(e){}const r=$('#lcrows');r.innerHTML='';(LIB.categories.length?LIB.categories:[{name:'Games',folders:[],programs:false}]).forEach(c=>r.append(lcRow(c)));$('#lcmsg').textContent='';$('#lcatedit').style.display='block'};
 $('#lcadd').onclick=()=>$('#lcrows').append(lcRow({name:'',folders:[],programs:false}));
 $('#lccancel').onclick=()=>$('#lcatedit').style.display='none';
 $('#lcsave').onclick=async()=>{const cats=[...$('#lcrows').children].map(r=>r.get());if(cats.some(c=>!c.name)){lcsmsg('Every category needs a name.',1);return}

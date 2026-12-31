@@ -1,6 +1,7 @@
 #include "library.h"
 
 #include "zip_archive.h"
+#include "image_games.h"
 
 #include <algorithm>
 #include <cctype>
@@ -133,6 +134,11 @@ bool libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& ou
         const LibCategory& cat = cats[ci];
         for (const std::string& folder : cat.folders) {
             std::error_code ec;
+            if (fs::is_regular_file(folder, ec)) {                                           // a hard-disk image named on purpose: its games are indexed in place
+                const std::string ext = lowerOf(fs::path(folder).extension().string());
+                if (ext == ".img" || ext == ".hd" || ext == ".hdf" || ext == ".vhd") cands.push_back(Cand{ci, folder, fs::path(folder).filename().string(), 3, 0, 0});
+                continue;
+            }
             if (!fs::is_directory(folder, ec)) continue;
             fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
             for (; !ec && it != end; it.increment(ec)) {
@@ -162,13 +168,15 @@ bool libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& ou
     if (progress) { progress->phase = 1; progress->total = static_cast<unsigned>(cands.size()); progress->done = 0; }
     std::vector<LibEntry> res;
     std::map<std::string, std::size_t> index;                                                 // category + key -> entry
-    auto add = [&](const LibCategory& cat, const std::string& title, const std::string& file) {
+    auto add = [&](const LibCategory& cat, const std::string& title, const std::string& file, const std::vector<std::string>* alts = nullptr, const std::string& notes = std::string()) {
         const std::string key = libraryKey(title);
         if (key.empty()) return;
         const std::string k = cat.name + "\n" + key;
         auto it = index.find(k);
         if (it == index.end()) {
             LibEntry e; e.title = title; e.category = cat.name; e.files.push_back(file);
+            if (alts) e.alts = *alts;
+            e.notes = notes;
             char id[20]; std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(fnv(k)));
             e.id = id;
             index[k] = res.size(); res.push_back(std::move(e));
@@ -178,7 +186,20 @@ bool libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& ou
     for (const Cand& c : cands) {                                                             // phase 1: analyse (ZIPs are read; the rest is by name)
         if (cancelled()) { if (checkpoint) checkpoint(); return false; }
         const LibCategory& cat = cats[c.cat];
-        if (c.kind != 2) add(cat, libraryTitle(c.name), c.path);
+        if (c.kind == 3) {
+            std::vector<ImageGame> games; std::string err;
+            bool first = true; unsigned listed = 0;
+            const bool ok = imageGames(c.path, games, err, cancel, [&](unsigned, unsigned total) {
+                listed = total;
+                if (progress && first) { progress->total += total; first = false; }              // every game of the list is one more step
+            });
+            if (!ok) { if (cancelled()) { if (checkpoint) checkpoint(); return false; } }
+            else {
+                for (const ImageGame& g : games) for (const auto& p : g.programs) add(cat, g.title, imageSpec(c.path, g.part, g.dir, p), &g.alts, g.notes);
+                if (progress) progress->done += listed;
+            }
+        }
+        else if (c.kind != 2) add(cat, libraryTitle(c.name), c.path);
         else {
             auto it = cache.find(c.path);
             if (it == cache.end() || it->second.size != c.size || it->second.mtime != c.mtime) {
@@ -194,7 +215,10 @@ bool libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& ou
         const auto now = std::chrono::steady_clock::now();
         if (checkpoint && now - last > std::chrono::seconds(2)) { checkpoint(); last = now; }
     }
-    for (auto& e : res) std::sort(e.files.begin(), e.files.end(), naturalLess);
+    for (auto& e : res) {
+        std::string i1, d1, s1; unsigned p1 = 0;
+        if (e.files.empty() || !imageSplitSpec(e.files[0], i1, p1, d1, s1)) std::sort(e.files.begin(), e.files.end(), naturalLess);   // the starters of a game in an image keep their own order (the collection's starter first)
+    }
     std::sort(res.begin(), res.end(), [](const LibEntry& a, const LibEntry& b) { return naturalLess(a.title, b.title); });
     for (auto it = cache.begin(); it != cache.end();) {                                       // forget ZIPs that are gone
         bool seen = false;
@@ -227,7 +251,7 @@ bool librarySaveCache(const fs::path& file, const LibCache& cache) {
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
     const fs::path tmp = file.string() + ".tmp";
-    { std::ofstream o(tmp, std::ios::trunc); if (!o) return false; o << j.dump() << "\n"; if (!o) return false; }
+    { std::ofstream o(tmp, std::ios::trunc); if (!o) return false; o << j.dump(-1, ' ', false, json::error_handler_t::replace) << "\n"; if (!o) return false; }
     fs::rename(tmp, file, ec);
     return !ec;
 }
@@ -245,6 +269,7 @@ bool libraryLoad(const fs::path& file, Library& lib) {
             LibCategory cat; cat.name = c["name"].get<std::string>();
             if (c.contains("folders") && c["folders"].is_array()) for (const auto& f : c["folders"]) if (f.is_string()) cat.folders.push_back(f.get<std::string>());
             if (c.contains("programs") && c["programs"].is_boolean()) cat.programs = c["programs"].get<bool>();
+            if (c.contains("profile") && c["profile"].is_string()) cat.profile = c["profile"].get<std::string>();
             lib.categories.push_back(std::move(cat));
         }
     if (j.contains("entries") && j["entries"].is_array())
@@ -253,6 +278,8 @@ bool libraryLoad(const fs::path& file, Library& lib) {
             LibEntry x; x.id = e["id"].get<std::string>(); x.title = e["title"].get<std::string>();
             if (e.contains("category") && e["category"].is_string()) x.category = e["category"].get<std::string>();
             if (e.contains("files") && e["files"].is_array()) for (const auto& f : e["files"]) if (f.is_string()) x.files.push_back(f.get<std::string>());
+            if (e.contains("alts") && e["alts"].is_array()) for (const auto& f : e["alts"]) if (f.is_string()) x.alts.push_back(f.get<std::string>());
+            if (e.contains("notes") && e["notes"].is_string()) x.notes = e["notes"].get<std::string>();
             if (!x.files.empty()) lib.entries.push_back(std::move(x));
         }
     return true;
@@ -262,13 +289,13 @@ bool librarySave(const fs::path& file, const Library& lib) {
     json j = json::object();
     j["scanComplete"] = lib.scanComplete;
     j["categories"] = json::array();
-    for (const auto& c : lib.categories) j["categories"].push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}});
+    for (const auto& c : lib.categories) j["categories"].push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}, {"profile", c.profile}});
     j["entries"] = json::array();
-    for (const auto& e : lib.entries) j["entries"].push_back({{"id", e.id}, {"title", e.title}, {"category", e.category}, {"files", e.files}});
+    for (const auto& e : lib.entries) { json je = {{"id", e.id}, {"title", e.title}, {"category", e.category}, {"files", e.files}}; if (!e.alts.empty()) je["alts"] = e.alts; if (!e.notes.empty()) je["notes"] = e.notes; j["entries"].push_back(je); }
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
     const fs::path tmp = file.string() + ".tmp";
-    { std::ofstream o(tmp, std::ios::trunc); if (!o) return false; o << j.dump(1) << "\n"; if (!o) return false; }
+    { std::ofstream o(tmp, std::ios::trunc); if (!o) return false; o << j.dump(1, ' ', false, json::error_handler_t::replace) << "\n"; if (!o) return false; }
     fs::rename(tmp, file, ec);
     return !ec;
 }

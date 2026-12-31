@@ -15,6 +15,7 @@ struct LibCategory {
     std::string name;
     std::vector<std::string> folders;   // scanned recursively
     bool programs = false;              // also list .prg/.app/.tos/.ttp files (and ZIPs that only hold programs)
+    std::string profile;                // named profile (folder in <config>/profiles) that starts its titles; empty = the usual choice
 };
 
 struct LibEntry {
@@ -22,6 +23,8 @@ struct LibEntry {
     std::string title;
     std::string category;
     std::vector<std::string> files;     // dumps / disks of the title, natural order; the first one is what starts
+    std::vector<std::string> alts;      // other names (help finding it on the web)
+    std::string notes;                  // e.g. "Colour, Mouse, Keyboard" (collections that say so)
 };
 
 struct Library {

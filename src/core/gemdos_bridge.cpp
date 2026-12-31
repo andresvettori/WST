@@ -411,7 +411,7 @@ struct GemdosBridge::Impl {
             abs += (abs.empty() ? "" : "\\") + comp;
         }
         if (stAbs) *stAbs = abs;
-        if (drive == bootDrive && !autorunInf.empty() && iequals(abs, "EMUDESK.INF")) { host = virtualInf; return 1; }
+        if (drive == bootDrive && !autorunInf.empty() && (iequals(abs, "EMUDESK.INF") || iequals(abs, "DESKTOP.INF"))) { host = virtualInf; return 1; }
         fs::path rel;
         size_t pos = 0;
         while (pos < abs.size()) {

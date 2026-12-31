@@ -12,6 +12,7 @@ add_library(wst_core STATIC
     zip_archive.cpp
     library.cpp
     scraper.cpp
+    image_games.cpp
     gem_meta.cpp
     slirp_backend.cpp
     atari_ikbd.cpp

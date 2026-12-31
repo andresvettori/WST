@@ -7,6 +7,7 @@
 #include "zip_archive.h"
 #include "library.h"
 #include "scraper.h"
+#include "image_games.h"
 #include "atari_dma_fdc.h"
 #include "fat_image.h"
 #include "gem_meta.h"
@@ -985,6 +986,50 @@ static int testZip() {
     return 0;
 }
 
+static int testImageGames() {
+    using namespace wst;
+    namespace fsx = std::filesystem;
+    std::string title, dir, notes; unsigned part = 9;
+    if (!imageParseListLine("1st Division Manager^C MJKOM*D:\\0\\1STDIVM \r", title, part, dir, &notes) || title != "1st Division Manager" || part != 1 || dir != "/0/1STDIVM" || notes != "Colour, Mouse, Joystick, Keyboard") { std::fprintf(stderr, "IMAGEGAMES: list line\n"); return 1; }
+    if (!imageParseListLine("2-1 Bar*C:\\2IN1BAR", title, part, dir, &notes) || title != "2-1 Bar" || part != 0 || dir != "/2IN1BAR" || !notes.empty()) { std::fprintf(stderr, "IMAGEGAMES: list line without flags\n"); return 1; }
+    if (!imageParseListLine("Caf\x82 Game^ BM  P *E:\\C\\CAFE", title, part, dir, &notes) || title != "Caf\xC3\xA9 Game" || notes != "Monochrome, Mouse") { std::fprintf(stderr, "IMAGEGAMES: Atari characters / mono\n"); return 1; }   // 0x82 = e acute in the ST set
+    if (imageParseListLine("no path here", title, part, dir) || imageParseListLine("Floppy*A:\\X", title, part, dir)) { std::fprintf(stderr, "IMAGEGAMES: bad lines accepted\n"); return 1; }
+    std::string img, d, st;
+    if (!imageSplitSpec(imageSpec("C:/x/G.img", 2, "/A/GAME", "SUB/RUNME.TOS"), img, part, d, st) || img != "C:/x/G.img" || part != 2 || d != "/A/GAME" || st != "SUB/RUNME.TOS") { std::fprintf(stderr, "IMAGEGAMES: spec round trip\n"); return 1; }
+    if (imageSplitSpec("C:/x/a.zip|dir/PROG.PRG", img, part, d, st) || imageSplitSpec("C:/x/a.st", img, part, d, st)) { std::fprintf(stderr, "IMAGEGAMES: a zip entry is not an image spec\n"); return 1; }
+
+    const fsx::path root = fsx::temp_directory_path() / "wst_imggames_test";
+    std::error_code ec; fsx::remove_all(root, ec); fsx::create_directories(root, ec);
+    const std::string image = (root / "games.img").string();
+    std::string err;
+    if (!createBlankHdd(image, 8, "T", false, true, err)) { std::fprintf(stderr, "IMAGEGAMES: %s\n", err.c_str()); return 1; }
+    {
+        FatImage fi;
+        auto bytes = [](const std::string& s) { return std::vector<std::uint8_t>(s.begin(), s.end()); };
+        if (!fi.open(image, true, err) || !fi.mount(0, err)) { std::fprintf(stderr, "IMAGEGAMES: mount %s\n", err.c_str()); return 1; }
+        const std::string list = "Rick Dangerous^C M K  *C:\\RICKD\r\nAmbrosia Star*C:\\A\\AMBRSTAR\r\nGhost Game*C:\\NOPE\r\nEmpty Folder*C:\\EMPTY\r\n";
+        const std::string aka = "Rick Dangerous Deluxe*C:\\RICKD\r\n";
+        if (!fi.writeFile("", "GAMELIST.TXT", bytes(list), true, err) || !fi.writeFile("", "AKAGAMS.TXT", bytes(aka), true, err) || !fi.makeDir("", "RICKD", err) || !fi.makeDir("", "A", err) || !fi.makeDir("/A", "AMBRSTAR", err) || !fi.makeDir("", "EMPTY", err)
+            || !fi.writeFile("/RICKD", "RICKD.PRG", bytes("PRGDATA"), true, err) || !fi.writeFile("/RICKD", "RUNME.TOS", bytes("TOSDATA"), true, err) || !fi.writeFile("/RICKD", "DATA.DAT", bytes("data"), true, err)
+            || !fi.makeDir("/RICKD", "SUB", err) || !fi.writeFile("/RICKD/SUB", "X.BIN", bytes("xx"), true, err) || !fi.writeFile("/A/AMBRSTAR", "AMBRSTAR.PRG", bytes("A"), true, err) || !fi.flush(err)) { std::fprintf(stderr, "IMAGEGAMES: build %s\n", err.c_str()); return 1; }
+    }
+    std::vector<ImageGame> gs;
+    if (!imageGames(image, gs, err) || gs.size() != 2 || gs[0].title != "Ambrosia Star" || gs[1].title != "Rick Dangerous") { std::fprintf(stderr, "IMAGEGAMES: games (%zu) %s\n", gs.size(), err.c_str()); return 1; }
+    if (gs[1].programs.size() != 2 || gs[1].programs[0] != "RUNME.TOS" || gs[1].alts.size() != 1 || gs[1].alts[0] != "Rick Dangerous Deluxe" || gs[1].notes != "Colour, Mouse, Keyboard") { std::fprintf(stderr, "IMAGEGAMES: starters / alts / notes\n"); return 1; }
+    const fsx::path out = root / "out";
+    if (!imageExtractFolder(image, 0, "/RICKD", out, 1 << 20, err) || !fsx::exists(out / "SUB" / "X.BIN") || fsx::file_size(out / "RICKD.PRG") != 7) { std::fprintf(stderr, "IMAGEGAMES: extract %s\n", err.c_str()); return 1; }
+    if (imageExtractFolder(image, 0, "/RICKD", root / "out2", 10, err)) { std::fprintf(stderr, "IMAGEGAMES: size limit ignored\n"); return 1; }
+    // the library lists the image named as a folder of a category, one entry per game, one file per starter
+    std::vector<LibCategory> cats(1);
+    cats[0].name = "Collection"; cats[0].folders = {image};
+    std::vector<LibEntry> es; LibCache cache; LibProgress prog;
+    if (!libraryScan(cats, es, cache, &prog) || es.size() != 2 || prog.done != prog.total) { std::fprintf(stderr, "IMAGEGAMES: library scan (%zu entries, %u of %u)\n", es.size(), unsigned(prog.done), unsigned(prog.total)); return 1; }
+    if (es[1].title != "Rick Dangerous" || es[1].files.size() != 2 || es[1].alts.size() != 1 || es[1].notes.empty() || !imageSplitSpec(es[1].files[0], img, part, d, st) || st != "RUNME.TOS") { std::fprintf(stderr, "IMAGEGAMES: library entry\n"); return 1; }
+    fsx::remove_all(root, ec);
+    std::fprintf(stderr, "IMAGEGAMES: ok\n");
+    return 0;
+}
+
 // ---- ScreenScraper client: parsing, quota discipline, resume (canned server) ----
 static std::string ssParam(std::string url, const std::string& key) {
     if (const auto q = url.find('?'); q != std::string::npos) url[q] = '&';
@@ -1299,6 +1344,7 @@ int main(int argc, char** argv) {
     if (int rc = testZip()) return rc;
     if (int rc = testLibrary()) return rc;
     if (int rc = testScraper()) return rc;
+    if (int rc = testImageGames()) return rc;
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;

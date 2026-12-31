@@ -237,7 +237,7 @@ void Scraper::save() const {
         for (const auto& [id, s] : state_) e[id] = std::string(1, s);
     }
     j["quota"] = q; j["entries"] = e;
-    writeFile(dir_ / "scrape.json", j.dump());
+    writeFile(dir_ / "scrape.json", j.dump(-1, ' ', false, json::error_handler_t::replace));
 }
 
 void Scraper::rollDay() {
@@ -334,19 +334,27 @@ Scraper::Outcome Scraper::scrapeEntry(const LibEntry& e) {
     if (!this->info(e.id, info)) {                                                            // not looked up yet (or interrupted before the answer was saved)
         bool found = false;
         std::string file = e.files.empty() ? std::string() : e.files[0];
-        if (const auto bar = file.find('|'); bar != std::string::npos) file.resize(bar);
-        const std::string name = fs::u8path(file).filename().string();
+        std::string name;
+        if (const auto bar = file.find('|'); bar == std::string::npos) name = fs::u8path(file).filename().string();
+        else {                                                                                    // "archive.zip|..." is named by the archive; a game inside a disk image has no file name of its own
+            std::string l = file.substr(0, bar);
+            for (auto& ch : l) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (l.size() > 4 && l.compare(l.size() - 4, 4, ".zip") == 0) name = fs::u8path(file.substr(0, bar)).filename().string();
+        }
         HttpResp r;
         if (!name.empty()) {
             if (!call(scrapeUrl(acct_, "jeuInfos.php", {{"systemeid", "42"}, {"romnom", name}}), r)) return Outcome::Stopped;
             if (r.status == 200 && scrapeParseInfo(r.body, info)) { found = true; std::lock_guard<std::mutex> lk(m_); scrapeParseQuota(r.body, q_); }
         }
-        for (const std::string& q : scrapeQueries(e.title)) {
+        std::vector<std::pair<std::string, std::string>> queries;                                 // (what to search, the name a result must match)
+        for (const std::string& q : scrapeQueries(e.title)) queries.push_back({q, e.title});
+        for (const std::string& alt : e.alts) { if (queries.size() >= 5) break; queries.push_back({alt, alt}); }
+        for (const auto& [q, label] : queries) {
             if (found) break;
             if (!call(scrapeUrl(acct_, "jeuRecherche.php", {{"systemeid", "42"}, {"recherche", q}}), r)) return Outcome::Stopped;
             if (r.status != 200) continue;
             const auto hits = scrapeParseSearch(r.body);
-            const int best = scrapeBestHit(e.title, hits);
+            const int best = scrapeBestHit(label, hits);
             if (best < 0) continue;
             if (!call(scrapeUrl(acct_, "jeuInfos.php", {{"systemeid", "42"}, {"gameid", hits[best].id}}), r)) return Outcome::Stopped;
             if (r.status == 200 && scrapeParseInfo(r.body, info)) { found = true; std::lock_guard<std::mutex> lk(m_); scrapeParseQuota(r.body, q_); }
@@ -355,7 +363,7 @@ Scraper::Outcome Scraper::scrapeEntry(const LibEntry& e) {
         json j = {{"id", info.gameId}, {"name", info.name}, {"synopsis", info.synopsis}, {"publisher", info.publisher}, {"developer", info.developer},
                   {"players", info.players}, {"year", info.year}, {"genres", info.genres}, {"medias", json::array()}};
         for (const auto& m : info.medias) j["medias"].push_back({{"type", m.type}, {"region", m.region}, {"format", m.format}});
-        writeFile(d / "info.json", j.dump(1));
+        writeFile(d / "info.json", j.dump(1, ' ', false, json::error_handler_t::replace));
     }
     return fetchMedia(d, e.id, info) ? Outcome::Found : Outcome::Stopped;
 }

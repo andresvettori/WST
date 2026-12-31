@@ -246,3 +246,17 @@ The library page can fetch the box art, a description (year, publisher, genre, p
 - **Matching.** First by file name, then by searching the title (and shorter variants: without spaces, without the subtitle); a result is accepted only when its name matches the title.
 - Images are kept small (box art is requested at 320 px wide); videos are not downloaded.
 - **Build-time identity.** ScreenScraper wants every program registered. The developer id/password are not in the repository: put them in `scraper-dev.cmake` (git-ignored) as `set(WST_SS_DEVID "..." CACHE STRING "" FORCE)` and `set(WST_SS_DEVPASSWORD "..." CACHE STRING "" FORCE)`, or provide the environment variables `WST_SS_DEVID` / `WST_SS_DEVPASSWORD` (the GitHub workflow takes them from repository secrets of the same names). Without them the page says that cover art is not available in this build.
+
+### Game collections inside a hard-disk image (PPERA style)
+
+A category folder entry may be a **hard-disk image** (`.img .hd .hdf .vhd`, "Add disk image" in the category editor) instead of a folder. If the first partition has a `GAMELIST.TXT` (or `NEWLIST.TXT`) the library lists each game of it, in place and read only (a 7 GB image with ~2900 games takes about half a second):
+
+- each line is `Title<flags>*D:\0\FOLDER`: the title is the real name, `D:` is the second partition (`C:` the first, and so on) and the flags say what the game supports (C colour, B monochrome, M mouse, J joystick, K keyboard), shown on the details panel as "Supports: …";
+- `AKAGAMS.TXT` gives other names of a game ("Aigle D'Or" = "Golden Eagle"): they are kept as "Also known as" and are used when searching ScreenScraper;
+- the starters of a game are its `.PRG/.APP/.TOS/.TTP` files in the folder (one level down if there are none); `RUNME.TOS` (the collection's own starter), then the one named like the folder, come first. Each starter is a "file" of the title with its own Start button.
+
+Starting a game copies **its whole folder** (every sub folder, same names and structure) out of the image into `<config>/imgcache/<image>-<size>-<date>-<partition>-<hash>/` once (up to 256 MB; the 40 most recently prepared games are kept) and runs the starter from there exactly like a program in a normal folder: a small folder becomes a floppy pack, a bigger one uses the GEMDOS bridge (changes go to the usual overlays). The image itself is never opened for writing. The worker accepts the same thing on the command line: `worker "C:\x\GAMES.img|1:/0/1STDIVM|RUNME.TOS"` (partition number, folder in it, starter).
+
+Category field **profile** (`Start with profile` in the editor): the named profile (a folder in `<config>/profiles`) used to start the titles of that category, e.g. a TOS 1.62 STE profile for games (`worker --profile-name`).
+
+With TOS 1.x (not EmuTOS) the bridge now also answers `DESKTOP.INF` on the boot drive with the autorun line (`#Z`), because TOS 1.x reads that name where EmuTOS reads `EMUDESK.INF`. Before, a program too big for the 720K floppy pack did not start under TOS 1.62 (it stayed at the desktop).

@@ -82,7 +82,7 @@ bool profilePath(const fs::path& dir, const std::string& scope, const std::strin
 
 void reply(httplib::Response& res, int status, const json& j) {
     res.status = status;
-    res.set_content(j.dump(), "application/json");
+    res.set_content(j.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");   // a bad byte in a file name must not throw
 }
 
 // ---- named profiles: <config>/profiles/<Name>/profile.json ----
@@ -547,7 +547,7 @@ void WebUi::routes() {
         std::lock_guard<std::mutex> lk(libMutex_);
         libEnsure();
         json cats = json::array(), ents = json::array();
-        for (const auto& c : lib_.categories) cats.push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}});
+        for (const auto& c : lib_.categories) cats.push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}, {"profile", c.profile}});
         {
             std::lock_guard<std::mutex> l2(ssMutex_);
             ssEnsure();
@@ -570,6 +570,8 @@ void WebUi::routes() {
         const std::string id = req.get_param_value("id");
         for (const auto& e : lib_.entries) if (e.id == id) {
             json out = {{"id", e.id}, {"title", e.title}, {"category", e.category}, {"files", e.files}};
+            if (!e.notes.empty()) out["notes"] = e.notes;
+            if (!e.alts.empty()) out["alts"] = e.alts;
             std::lock_guard<std::mutex> l2(ssMutex_);
             ssEnsure();
             ScrapeInfo si;
@@ -596,6 +598,12 @@ void WebUi::routes() {
             for (const auto& o : cats) if (o.name == cat.name) return reply(res, 400, {{"error", "duplicate category: " + cat.name}});
             if (c.contains("folders") && c["folders"].is_array()) for (const auto& f : c["folders"]) if (f.is_string() && !f.get<std::string>().empty()) cat.folders.push_back(f.get<std::string>());
             cat.programs = c.value("programs", false);
+            if (c.contains("profile") && c["profile"].is_string()) {
+                cat.profile = c["profile"].get<std::string>();
+                std::error_code pe;
+                if (!cat.profile.empty() && (cat.profile.size() > 100 || cat.profile.find_first_of("\\/\":*?<>|") != std::string::npos || !fs::is_directory(profilesDir(cfgDir_) / fs::u8path(cat.profile), pe)))
+                    return reply(res, 400, {{"error", "no such profile: " + cat.profile}});
+            }
             cats.push_back(std::move(cat));
         }
         std::lock_guard<std::mutex> lk(libMutex_);
@@ -620,6 +628,7 @@ void WebUi::routes() {
         }
         scanCancel_ = false; scanCanceling_ = false; scanProg_.phase = 0; scanProg_.total = 0; scanProg_.done = 0;
         scanThread_ = std::thread([this, cats, libFile] {
+            try {                                                   // a failure in the scan must never take the tray down
             const fs::path cacheFile = cfgDir_ / "library" / "scancache.json";
             LibCache cache; libraryCacheLoad(cacheFile, cache);
             std::vector<LibEntry> found;
@@ -628,6 +637,7 @@ void WebUi::routes() {
                 std::lock_guard<std::mutex> lk(libMutex_);
                 if (ok) { lib_.entries = std::move(found); lib_.scanComplete = true; librarySave(libFile(), lib_); }
             }
+            } catch (...) {}
             scanCanceling_ = false;
             scanning_ = false;
         });
@@ -642,11 +652,12 @@ void WebUi::routes() {
         if (!guard(req, res)) return;
         const json b = json::parse(req.body, nullptr, false);
         if (!b.is_object() || !b.contains("id") || !b["id"].is_string()) return reply(res, 400, {{"error", "id required"}});
-        std::string file;
+        std::string file, profile;
         {
             std::lock_guard<std::mutex> lk(libMutex_);
             libEnsure();
             for (const auto& e : lib_.entries) if (e.id == b["id"].get<std::string>()) {
+                for (const auto& ct : lib_.categories) if (ct.name == e.category) profile = ct.profile;
                 const std::size_t i = b.contains("index") && b["index"].is_number_unsigned() ? b["index"].get<std::size_t>() : 0;   // only files the scan found can be started
                 if (i < e.files.size()) file = e.files[i];
             }
@@ -659,6 +670,7 @@ void WebUi::routes() {
         const fs::path worker = dir / L"worker.exe";
         if (!fs::exists(worker, ec)) return reply(res, 500, {{"error", "worker.exe not found next to wst-tray.exe"}});
         std::wstring cmd = quoteArg(worker.wstring()) + L" " + quoteArg(wide(file));
+        if (!profile.empty()) cmd += L" --profile-name " + quoteArg(wide(profile));
         std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);
         STARTUPINFOW si{}; si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
@@ -736,9 +748,11 @@ void WebUi::routes() {
         ssCancel_ = false;
         { std::lock_guard<std::mutex> l2(ssLastMutex_); ssLast_ = ScrapeResult{}; }
         ssThread_ = std::thread([this, entries = std::move(entries), retry] {
+            try {
             ScrapeOptions opt; opt.retryMissing = retry;
             const ScrapeResult r = scraper_->run(entries, opt, &ssProg_, &ssCancel_);
             { std::lock_guard<std::mutex> l2(ssLastMutex_); ssLast_ = r; }
+            } catch (...) { std::lock_guard<std::mutex> l2(ssLastMutex_); ssLast_ = ScrapeResult{ScrapeStop::Network, "The lookup failed unexpectedly."}; }
             ssRunning_ = false;
         });
         reply(res, 200, {{"ok", true}});
