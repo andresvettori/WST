@@ -28,6 +28,7 @@
 #include "gem_img.h"
 #include "win_clip_image.h"
 #include "win_gem_player.h"
+#include "win_midi.h"
 
 namespace {
 
@@ -306,6 +307,15 @@ int main(int argc, char** argv) {
             machine.natFeats()->setHostFs(std::move(hm));
         }
         if (prof.cpuCaches && !*prof.cpuCaches) { machine.iCache.setEmulated(false); machine.dCache.setEmulated(false); std::fprintf(stderr, "CPU caches: off\n"); }
+        wst::WinMidi midi;     // the ACIA MIDI port <-> Windows MIDI devices (the output opens when the guest first sends a byte)
+        {
+            std::fprintf(stderr, "%s\n", midi.configureOut(prof.midiOut ? *prof.midiOut : "default").c_str());
+            machine.acia().setMidiTx([&midi](std::uint8_t b) { midi.sendByte(b); });
+            if (prof.midiIn) {
+                wst::AtariAcia* ac = &machine.acia();
+                std::fprintf(stderr, "%s\n", midi.configureIn(*prof.midiIn, [ac](std::uint8_t b) { ac->midiReceive(b); }).c_str());
+            }
+        }
         machine.setMonochrome(prof.monitor && *prof.monitor == "mono");
         machine.reset();
         if (prof.hardDisks) for (const auto& h : *prof.hardDisks) {

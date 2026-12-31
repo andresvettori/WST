@@ -191,3 +191,16 @@ The tray's configuration page has a **Disk images** tab to prepare and inspect i
 - **Add files / Add folder** copy from Windows into the current folder of the image. Names are shortened to 8.3 (`Sub Folder` becomes `SUBFOL~1`) and the report lists the renamed ones. Files that already exist are only replaced after a confirmation. **Extract** copies the ticked items to a Windows folder, **New folder**, **Rename** and **Delete** (with confirmation) work on the image itself.
 - Writing goes straight into the image file. To avoid damage the editor refuses to write while any emulator instance is running, and refuses images that have a saved overlay (an `.hdo` side file of a profile): discard the overlay first, otherwise it would no longer match the image. Browsing is always allowed.
 - Not covered: FAT32, long file names (ignored when reading, never written), `.msa` compressed floppies (open them as `.st`) and the Atari boot sector (new floppies are not bootable).
+
+## MIDI (`midi.out`, `midi.in`)
+
+The MIDI port of the ST/STE/TT ($FFFC04/06, 31250 baud) is connected to the Windows MIDI devices, so sequencers, trackers and games with MIDI music play through the built-in synthesizer (or a hardware/virtual device) and keyboards can play into them.
+
+```json
+"midi": { "out": "default", "in": "none" }
+```
+
+- `midi.out`: `default` (the Windows default output, normally *Microsoft GS Wavetable Synth*), `none`, or part of a device name (case-insensitive) or its number. Default `default`. The device is opened the first time the guest sends a MIDI byte, so programs that never use MIDI cost nothing.
+- `midi.in`: `none` (default), or part of a device name or its number. Messages from that device reach the guest one byte per 320 µs, like the real line; a byte waits in a queue until the program has read the previous one.
+- The Profiles page has both fields with the installed devices as suggestions. `wst_midi_probe` lists the devices and plays a test chord (`wst_midi_probe play [device]`, `wst_midi_probe listen [device] [seconds]`).
+- What goes out is a regular MIDI byte stream: running status, real-time bytes inside messages and SysEx are handled. Notes: the Windows GS synthesizer is General MIDI, so programs written for a Roland MT-32 or other modules will sound with the wrong instruments; Windows has no built-in MT-32. Timing follows the emulated machine (it is not buffered), so when the emulator cannot run at full speed the music slows down with it.

@@ -117,6 +117,17 @@ int main() {
         }
     }
 
+    // MIDI devices list and the midi profile keys.
+    {
+        using J = nlohmann::json;
+        REQUIRE(c.Get("/api/midi")->status == 403);
+        auto md = J::parse(c.Get("/api/midi", tok)->body);
+        REQUIRE(md["out"].is_array() && md["in"].is_array());
+        REQUIRE(c.Put("/api/profile?scope=global", tok, R"({"midi":{"out":"GS Wavetable","in":"none"}})", "application/json")->status == 200);
+        auto mj = J::parse(c.Get("/api/profile?scope=global", tok)->body)["profile"];
+        REQUIRE(mj["midi"]["out"] == "GS Wavetable" && mj["midi"]["in"] == "none");
+    }
+
     // Disk image editor: create, add (file and folder with long names), list, extract, rename, delete, overlay guard.
     {
         using J = nlohmann::json;

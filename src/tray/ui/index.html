@@ -131,6 +131,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   <div class="set" style="margin-top:6px">Names on the disk are 8.3 (upper case); longer Windows names are shortened. Changes go straight into the image file, so close any emulator that uses it first. Images with a saved overlay cannot be edited.</div>
  </fieldset>
 </div>
+<datalist id="dl-midiout"></datalist><datalist id="dl-midiin"></datalist>
 <div class="tab" data-tab="instances"><fieldset><legend>Running programs</legend><div id="insts"></div></fieldset></div>
 </section></main>
 <script>
@@ -208,6 +209,7 @@ const PF=[
  ['Clipboard',[['clipboard.sync','Share the GEM clipboard with Windows (experimental)','sel',YN],
   ['clipboard.nf','FreeMiNT clipboard (NatFeats CLIPBRD, needs aranym.xfs)','sel',YN],
   ['clipboard.folder','FreeMiNT clipboard as a host folder drive (a letter such as V; text and pictures, needs hostfs.xfs)','text']]],
+ ['MIDI',[['midi.out','MIDI out: default (Windows synthesizer), none, or part of a device name','combo','dl-midiout'],['midi.in','MIDI in: none (default) or part of a device name','combo','dl-midiin']]],
 ];
 let pname='',pcur={};
 const pq=n=>'?name='+encodeURIComponent(n);
@@ -216,6 +218,9 @@ function el(tag,props,kids){const e=document.createElement(tag);Object.assign(e,
 function mkSel(opts,val,on){const s=el('select');opts.forEach(([v,l])=>s.append(el('option',{value:v,textContent:l})));s.value=val;if(on)s.onchange=on;return s}
 function showProfTab(list){$('#pl').style.display=list?'':'none';$('#pe').style.display=list?'none':''}
 async function pickInto(inp,type,kind){const r=await api('POST','/api/pick?type='+type+'&kind='+kind);if(r.path){inp.value=r.path;inp.dispatchEvent(new Event('input'))}}
+async function loadMidi(){try{const r=await api('GET','/api/midi');
+ for(const [id,a] of [['dl-midiout',['default','none',...r.out]],['dl-midiin',['none',...r.in]]]){const d=document.getElementById(id);d.innerHTML='';a.forEach(n=>{const o=document.createElement('option');o.value=n;d.appendChild(o)})}}catch(e){}}
+loadMidi();
 async function loadProfiles(){
  try{const a=await api('GET','/api/profiles');const tb=$('#ptab tbody');tb.innerHTML='';$('#pempty').style.display=a.length?'none':'';
   a.forEach(p=>{const tr=el('tr');
@@ -250,7 +255,7 @@ function renderProf(){
  const f=$('#pform');f.innerHTML='';
  PF.forEach(([title,rows])=>{const fs=el('fieldset',{},[el('legend',{textContent:title})]);
   rows.forEach(([path,label,type,x])=>{const v=get(pcur,path);const cur=v===undefined?'':String(v);let inp;
-   if(type==='sel')inp=mkSel(x,cur);else inp=el('input',{value:cur,type:type==='num'?'number':'text'});
+   if(type==='sel')inp=mkSel(x,cur);else if(type==='combo'){inp=el('input',{value:cur,type:'text',placeholder:'(default)'});inp.setAttribute('list',x)}else inp=el('input',{value:cur,type:type==='num'?'number':'text'});
    inp.dataset.pf=path;inp.dataset.t=type;
    const lab=el('label',{},[document.createTextNode(label)]);
    if(type==='path'){const b=el('button',{className:'b',textContent:'Browse'});b.type='button';b.onclick=()=>pickInto(inp,'file',x);const row=el('div',{className:'row'},[inp,b]);lab.append(row)}
@@ -284,7 +289,7 @@ function renderProf(){
 function collectProf(){
  $$('#pform [data-pf]').forEach(e=>{let v=e.value;if(v!==''){if(e.dataset.t==='num'){v=Number(v);if(Number.isNaN(v))v=undefined}else if(e.dataset.t==='sel'&&(v==='true'||v==='false'))v=v==='true'}set(pcur,e.dataset.pf,v)});
  ['storage.floppyA','storage.floppyB'].forEach(k=>{const f=get(pcur,k);if(f&&!f.path&&!f.mode)set(pcur,k,undefined)});
- ['machine','storage','video','audio','input','network'].forEach(k=>{if(pcur[k]&&!Object.keys(pcur[k]).length)delete pcur[k]});
+ ['machine','storage','video','audio','input','network','midi'].forEach(k=>{if(pcur[k]&&!Object.keys(pcur[k]).length)delete pcur[k]});
  return pcur}
 $('#phdadd').onclick=()=>{collectProf();const a=get(pcur,'storage.hardDisks')||[];const used=a.filter(h=>(h.bus||'acsi')==='acsi').map(h=>h.unit);
  let u=0;while(used.includes(u)&&u<7)u++;a.push({bus:'acsi',unit:u,path:'',mode:'overlay'});set(pcur,'storage.hardDisks',a);renderProf()};

@@ -5,6 +5,7 @@
 #include <bcrypt.h>
 #include <shobjidl.h>
 #include <shellapi.h>
+#include <mmsystem.h>
 
 #include <algorithm>
 #include <cstring>
@@ -604,6 +605,14 @@ void WebUi::routes() {
         else { ok = true; for (const auto& t : b.value("targets", json::array())) if (t.is_string() && !(ok = c.img.remove(t.get<std::string>(), c.error))) break; }
         if (!ok) return reply(res, 400, {{"error", c.error}});
         reply(res, 200, {{"ok", true}});
+    });
+    // Windows MIDI devices, for the profile editor's suggestions (midi.out / midi.in accept part of a name).
+    svr_->Get("/api/midi", [guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        json o = json::array(), i = json::array();
+        for (UINT d = 0; d < midiOutGetNumDevs(); ++d) { MIDIOUTCAPSW c{}; if (midiOutGetDevCapsW(d, &c, sizeof c) == MMSYSERR_NOERROR) o.push_back(narrow(c.szPname)); }
+        for (UINT d = 0; d < midiInGetNumDevs(); ++d) { MIDIINCAPSW c{}; if (midiInGetDevCapsW(d, &c, sizeof c) == MMSYSERR_NOERROR) i.push_back(narrow(c.szPname)); }
+        reply(res, 200, {{"out", o}, {"in", i}});
     });
     svr_->Post("/api/pick", [guard](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;

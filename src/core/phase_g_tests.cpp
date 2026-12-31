@@ -1,6 +1,8 @@
 #include "natfeats.h"
 #include "gem_img.h"
 #include "fat_image.h"
+#include "atari_acia.h"
+#include "midi_stream.h"
 #include "fat_image.h"
 #include "gem_meta.h"
 #include "st_machine.h"
@@ -797,6 +799,53 @@ static int testGemMeta() {
     return 0;
 }
 
+static int testMidi() {
+    using namespace wst;
+    // Stream parser: running status, a real-time byte inside a message, SysEx, program change (1 data byte), stray data.
+    {
+        struct M { int a, b, c; };
+        std::vector<M> got; std::vector<std::vector<std::uint8_t>> sys;
+        MidiStreamParser p;
+        p.onShort = [&](std::uint8_t a, std::uint8_t b, std::uint8_t c) { got.push_back({a, b, c}); };
+        p.onSysex = [&](const std::vector<std::uint8_t>& v) { sys.push_back(v); };
+        for (std::uint8_t b : {0x55, 0x90, 60, 100, 62, 0xF8, 90, 0xC1, 5, 7, 0xF0, 1, 2, 0xF8, 3, 0xF7, 0xB0, 7, 0xF7, 100, 0xF6})
+            p.push(b);
+        const std::vector<M> want = {{0x90, 60, 100}, {0xF8, 0, 0}, {0x90, 62, 90}, {0xC1, 5, 0}, {0xC1, 7, 0}, {0xF8, 0, 0}, {0xB0, 7, 100}, {0xF6, 0, 0}};
+        if (got.size() != want.size()) { std::fprintf(stderr, "MIDI: parser gave %zu messages\n", got.size()); return 1; }
+        for (std::size_t i = 0; i < want.size(); ++i) if (got[i].a != want[i].a || got[i].b != want[i].b || got[i].c != want[i].c) { std::fprintf(stderr, "MIDI: parser message %zu wrong\n", i); return 1; }
+        if (sys.size() != 1 || sys[0] != std::vector<std::uint8_t>{0xF0, 1, 2, 3, 0xF7}) { std::fprintf(stderr, "MIDI: sysex wrong\n"); return 1; }
+    }
+    // ACIA: bytes written to $FFFC06 reach the callback one 10-bit time apart, TDRE follows; received bytes arrive one by one and wait for reads.
+    AtariAcia a;
+    a.reset();
+    std::vector<std::uint8_t> sent;
+    a.setMidiTx([&](std::uint8_t b) { sent.push_back(b); });
+    a.write(0xFFFC04, 0x03); a.write(0xFFFC04, 0x95);               // master reset, then /16, 8N1, RX interrupt on
+    if (!(a.read(0xFFFC04) & 2)) { std::fprintf(stderr, "MIDI: TDRE must start set\n"); return 1; }
+    a.write(0xFFFC06, 0x90);                                          // goes to the shift register at once
+    if (!(a.read(0xFFFC04) & 2)) { std::fprintf(stderr, "MIDI: TDRE must be set while TDR is free\n"); return 1; }
+    a.write(0xFFFC06, 0x3C);                                          // TDR now waits
+    if (a.read(0xFFFC04) & 2) { std::fprintf(stderr, "MIDI: TDRE must be clear while TDR is full\n"); return 1; }
+    a.tick(1000);
+    if (!sent.empty()) { std::fprintf(stderr, "MIDI: byte left before its 10 bit times\n"); return 1; }
+    a.tick(1700);
+    if (sent.size() != 1 || sent[0] != 0x90 || !(a.read(0xFFFC04) & 2)) { std::fprintf(stderr, "MIDI: first byte/TDRE wrong\n"); return 1; }
+    a.tick(2600);
+    if (sent.size() != 2 || sent[1] != 0x3C) { std::fprintf(stderr, "MIDI: second byte missing\n"); return 1; }
+    for (std::uint8_t b : {0xF8, 0x80, 0x40}) a.midiReceive(b);
+    a.tick(10);
+    if (!(a.read(0xFFFC04) & 1) || !a.irq()) { std::fprintf(stderr, "MIDI: RDRF/IRQ missing\n"); return 1; }
+    a.tick(5000);                                                     // unread: the next byte must wait, not overwrite
+    if (a.read(0xFFFC06) != 0xF8) { std::fprintf(stderr, "MIDI: first received byte wrong\n"); return 1; }
+    if (a.read(0xFFFC04) & 1) { std::fprintf(stderr, "MIDI: RDRF must clear on read\n"); return 1; }
+    a.tick(10);
+    if (a.read(0xFFFC06) != 0x80) { std::fprintf(stderr, "MIDI: second received byte wrong\n"); return 1; }
+    a.tick(3000);
+    if (a.read(0xFFFC06) != 0x40 || (a.read(0xFFFC04) & 0x20)) { std::fprintf(stderr, "MIDI: third received byte wrong or overrun\n"); return 1; }
+    std::fprintf(stderr, "MIDI: ok\n");
+    return 0;
+}
+
 static int testFatImage() {
     using namespace wst;
     namespace fsx = std::filesystem;
@@ -867,6 +916,7 @@ static int testFatImage() {
 }
 
 int main(int argc, char** argv) {
+    if (int rc = testMidi()) return rc;
     if (int rc = testFatImage()) return rc;
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;

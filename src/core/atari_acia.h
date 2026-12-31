@@ -1,5 +1,9 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
+#include <deque>
+#include <functional>
+#include <mutex>
 #include "atari_ikbd.h"
 
 namespace wst {
@@ -32,6 +36,11 @@ public:
     // Shared open-collector IRQ line to MFP GPIP4 (true = asserted).
     bool irq() const { return kbd_.irq() || midi_.irq(); }
 
+    // MIDI line (31250 baud, 10 bits per byte). Bytes the program transmits go to `tx` (called from the emulation thread);
+    // midiReceive may be called from any thread and queues a byte for the receiver (false when the queue is full).
+    void setMidiTx(std::function<void(std::uint8_t)> tx) { midiTx_ = std::move(tx); }
+    bool midiReceive(std::uint8_t byte);
+
     AtariIkbd& ikbd() { return ikbd_; }
     const Acia6850& keyboard() const { return kbd_; }
 
@@ -42,6 +51,16 @@ private:
     std::uint8_t pendingTx_ = 0;
     bool txPending_ = false;
     static constexpr unsigned kByteCycles = 10260;   // 7812.5 baud, 10 bits @ 8.021 MHz
+    static constexpr int kMidiByteCycles = 2567;      // 10 bits @ 31250 baud, 8.021 MHz
+    static constexpr std::size_t kMidiQueue = 65536;
+    std::function<void(std::uint8_t)> midiTx_;
+    std::uint8_t midiTdr_ = 0, midiShift_ = 0;
+    bool midiTdrFull_ = false, midiShifting_ = false;
+    int midiTxDelay_ = 0, midiRxDelay_ = 0;
+    std::mutex midiMutex_;
+    std::deque<std::uint8_t> midiRx_;
+    std::atomic<std::size_t> midiRxCount_{0};
+    void midiAdvance(int cycles);
 };
 
 }

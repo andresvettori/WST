@@ -93,6 +93,7 @@ public:
     // Beam position (cycle of the line) of the bus access being executed: the line cycle at the start of the instruction plus the clock inside it.
     unsigned glueLineCycle() const { return static_cast<unsigned>(glueCycleAccumulator_ + (const_cast<StMachine*>(this)->getClock() - instrStart_)); }
     AtariIkbd& ikbd() { return acia_.ikbd(); }
+    AtariAcia& acia() { return acia_; }
     AtariDmaFdc& fdc() { return dmaFdc_; }
     AtariIde& ide() { return ide_; }
     AtariYm2149& ym() { return ym2149_; }

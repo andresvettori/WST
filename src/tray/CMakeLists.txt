@@ -1,6 +1,6 @@
 add_library(wst_webui STATIC webui.cpp)
 target_include_directories(wst_webui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(wst_webui PUBLIC wst_core wst_ipc httplib::httplib bcrypt ole32 shell32 user32)
+target_link_libraries(wst_webui PUBLIC wst_core wst_ipc httplib::httplib bcrypt ole32 shell32 user32 winmm)
 
 add_executable(wst-tray WIN32 main.cpp)
 target_compile_definitions(wst-tray PRIVATE UNICODE _UNICODE)

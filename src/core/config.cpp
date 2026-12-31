@@ -33,7 +33,7 @@ Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hostfs, o.hostfs); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
-    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.networkHostAccess, o.networkHostAccess); over(r.clipboardSync, o.clipboardSync); over(r.clipboardNf, o.clipboardNf); over(r.clipboardFolder, o.clipboardFolder); over(r.autorunFloppies, o.autorunFloppies);
+    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.networkHostAccess, o.networkHostAccess); over(r.clipboardSync, o.clipboardSync); over(r.clipboardNf, o.clipboardNf); over(r.clipboardFolder, o.clipboardFolder); over(r.midiOut, o.midiOut); over(r.midiIn, o.midiIn); over(r.autorunFloppies, o.autorunFloppies);
     return r;
 }
 
@@ -114,6 +114,10 @@ Profile profileFromJson(const std::string& text, std::string& error) {
             if (n->contains("nf") && (*n)["nf"].is_boolean()) p.clipboardNf = (*n)["nf"].get<bool>();
             if (n->contains("folder") && (*n)["folder"].is_string()) { const std::string f = (*n)["folder"].get<std::string>(); if (f.size() == 1 && std::isalpha(static_cast<unsigned char>(f[0]))) p.clipboardFolder = std::string(1, char(std::toupper(static_cast<unsigned char>(f[0])))); }
         }
+        if (auto n = j.find("midi"); n != j.end() && n->is_object()) {
+            if (n->contains("out") && (*n)["out"].is_string()) p.midiOut = (*n)["out"].get<std::string>();
+            if (n->contains("in") && (*n)["in"].is_string()) p.midiIn = (*n)["in"].get<std::string>();
+        }
         if (auto n = j.find("network"); n != j.end() && n->is_object()) {
             if (n->contains("mode") && (*n)["mode"].is_string()) p.networkMode = (*n)["mode"].get<std::string>();
             if (n->contains("backend") && (*n)["backend"].is_string()) p.networkBackend = (*n)["backend"].get<std::string>();
@@ -176,6 +180,12 @@ std::string profileToJson(const Profile& p) {
         if (p.clipboardNf) cb["nf"] = *p.clipboardNf;
         if (p.clipboardFolder) cb["folder"] = *p.clipboardFolder;
         j["clipboard"] = cb;
+    }
+    if (p.midiOut || p.midiIn) {
+        json m = json::object();
+        if (p.midiOut) m["out"] = *p.midiOut;
+        if (p.midiIn) m["in"] = *p.midiIn;
+        j["midi"] = m;
     }
     return j.dump(2) + "\n";
 }

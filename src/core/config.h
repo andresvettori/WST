@@ -61,6 +61,8 @@ struct Profile {
     std::optional<bool> clipboardSync;          // GEM clipboard (scrp_*) shared with the Windows clipboard (default off for now)
     std::optional<bool> clipboardNf;            // NatFeats CLIPBRD for the FreeMiNT aranym.xfs driver (u:\host\clipbrd), default off
     std::optional<std::string> clipboardFolder; // FreeMiNT: the clipboard folder (SCRAP.TXT, SCRAP.IMG) offered as a HOSTFS drive with this letter, synced with Windows (text and pictures)
+    std::optional<std::string> midiOut;         // MIDI OUT: "default" (Windows default synthesizer), "none", or part of a device name; default "default"
+    std::optional<std::string> midiIn;          // MIDI IN: "none" (default) or part of a device name
 };
 
 // Later layers win field by field.
