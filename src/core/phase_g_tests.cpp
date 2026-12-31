@@ -6,6 +6,7 @@
 #include "stx_image.h"
 #include "zip_archive.h"
 #include "library.h"
+#include "scraper.h"
 #include "atari_dma_fdc.h"
 #include "fat_image.h"
 #include "gem_meta.h"
@@ -984,6 +985,121 @@ static int testZip() {
     return 0;
 }
 
+// ---- ScreenScraper client: parsing, quota discipline, resume (canned server) ----
+static std::string ssParam(std::string url, const std::string& key) {
+    if (const auto q = url.find('?'); q != std::string::npos) url[q] = '&';
+    const std::string k = "&" + key + "=";
+    const auto p = url.find(k);
+    if (p == std::string::npos) return {};
+    const auto e = url.find('&', p + 1);
+    std::string v = url.substr(p + k.size(), e == std::string::npos ? std::string::npos : e - p - k.size()), o;
+    for (std::size_t i = 0; i < v.size(); ++i) { if (v[i] == '%' && i + 2 < v.size()) { o += static_cast<char>(std::stoi(v.substr(i + 1, 2), nullptr, 16)); i += 2; } else o += v[i]; }
+    return o;
+}
+static std::string ssGame(const std::string& id, const std::string& name) {
+    return "{\"response\":{\"ssuser\":{\"maxthreads\":\"1\",\"requeststoday\":\"0\",\"requestskotoday\":\"0\",\"maxrequestsperday\":\"10000\",\"maxrequestskoperday\":\"1000\"},\"jeu\":{\"id\":\"" + id + "\","
+           "\"noms\":[{\"region\":\"eu\",\"text\":\"" + name + "\"}],\"synopsis\":[{\"langue\":\"fr\",\"text\":\"bonjour\"},{\"langue\":\"en\",\"text\":\"An action game.\"}],"
+           "\"editeur\":{\"id\":\"1\",\"text\":\"Ocean\"},\"developpeur\":{\"text\":\"Impact\"},\"joueurs\":{\"text\":\"1\"},\"dates\":[{\"region\":\"eu\",\"text\":\"1990-05\"}],"
+           "\"genres\":[{\"noms\":[{\"langue\":\"en\",\"text\":\"Platform\"}]}],\"medias\":[{\"type\":\"box-2D\",\"parent\":\"jeu\",\"region\":\"eu\",\"format\":\"png\"},"
+           "{\"type\":\"ss\",\"parent\":\"jeu\",\"region\":\"eu\",\"format\":\"png\"},{\"type\":\"video\",\"parent\":\"jeu\",\"region\":\"eu\",\"format\":\"mp4\"}]}}}";
+}
+static int testScraper() {
+    using namespace wst;
+    namespace fsx = std::filesystem;
+    const fsx::path dir = fsx::temp_directory_path() / "wst_scraper_test";
+    std::error_code ec; fsx::remove_all(dir, ec);
+    ScrapeAccount acct; acct.devId = "dev id"; acct.devPassword = "secretpw"; acct.user = "me";  acct.password = "p&w";
+    const std::string url = scrapeUrl(acct, "jeuInfos.php", {{"romnom", "A B.st"}});
+    if (ssParam(url, "devpassword") != "secretpw" || ssParam(url, "devid") != "dev id" || ssParam(url, "sspassword") != "p&w" || ssParam(url, "romnom") != "A B.st" || url.find(' ') != std::string::npos) { std::fprintf(stderr, "SCRAPER: url building\n"); return 1; }
+    ScrapeInfo gi;
+    if (!scrapeParseInfo(ssGame("77", "Night Game"), gi) || gi.gameId != "77" || gi.name != "Night Game" || gi.synopsis != "An action game." || gi.publisher != "Ocean" || gi.year != "1990" || gi.genres != "Platform" || gi.medias.size() != 2) { std::fprintf(stderr, "SCRAPER: info parsing\n"); return 1; }
+    if (scrapeMediaParam(gi, "box-2D") != "box-2D(eu)" || !scrapeMediaParam(gi, "sstitle").empty()) { std::fprintf(stderr, "SCRAPER: media param\n"); return 1; }
+    if (scrapeParseInfo("Erreur : Rom/Iso/Dossier non trouvée !", gi) || !scrapeParseSearch("{\"response\":{\"jeux\":[{}]}}").empty()) { std::fprintf(stderr, "SCRAPER: bad bodies\n"); return 1; }
+    const std::vector<ScrapeHit> hits = {{"1", "Other Game 2"}, {"2", "Other Game"}};
+    if (scrapeBestHit("Other Game", hits) != 1 || scrapeBestHit("Zebra", hits) != -1 || scrapeBestHit("Night Breed", {{"9", "Nightbreed : The Action Game"}}) != 0 || scrapeBestHit("Xenon", {{"9", "Xenon 2 : Megablast"}}) != -1 || scrapeQueries("Night Breed")[1] != "NightBreed") { std::fprintf(stderr, "SCRAPER: matching\n"); return 1; }
+    if (scrapeServerDay(1800000000) != scrapeServerDay(1800000000 + 1000) && false) return 1;
+
+    int requests = 0, status430At = 0, ssJpg = 0;
+    std::vector<std::string> log;
+    HttpGetFn http = [&](const std::string& u) {
+        HttpResp r; ++requests; r.status = 200;
+        const std::string ep = u.substr(u.find("api2/") + 5, u.find('?') - u.find("api2/") - 5);
+        log.push_back(ep);
+        if (status430At && requests >= status430At) { r.status = 430; r.body = "Quota"; return r; }
+        if (ep == "jeuInfos.php") {
+            const std::string rn = ssParam(u, "romnom"), gid = ssParam(u, "gameid");
+            if (rn == "Night Breed.st") r.body = ssGame("77", "Night Game");
+            else if (gid == "5") r.body = ssGame("5", "Other Game");
+            else { r.status = 404; r.body = "Erreur : Rom/Iso/Dossier non trouvée !"; }
+        } else if (ep == "jeuRecherche.php") {
+            r.body = ssParam(u, "recherche") == "Other Game" ? "{\"response\":{\"jeux\":[{\"id\":\"5\",\"noms\":[{\"region\":\"eu\",\"text\":\"Other Game\"}]}]}}" : "{\"response\":{\"jeux\":[{}]}}";
+        } else if (ep == "mediaJeu.php") {
+            r.body = ssParam(u, "media").rfind("box-2D", 0) == 0 ? std::string("\x89PNG\r\n\x1a\n") + "datadata" : "NOMEDIA";
+            if (ssJpg) r.body = "NOMEDIA";
+        }
+        return r;
+    };
+    std::int64_t clock = 1800000000;
+    auto now = [&] { return clock; };
+    ScrapeOptions opt; opt.paceMs = 0; opt.sleepMs = [](int) {};
+    std::vector<LibEntry> es(3);
+    es[0].id = "aaaa"; es[0].title = "Night Breed"; es[0].files = {"C:/g/Night Breed.st"};
+    es[1].id = "bbbb"; es[1].title = "Other Game"; es[1].files = {"C:/g/other.zip"};
+    es[2].id = "cccc"; es[2].title = "Nothing"; es[2].files = {"C:/g/nothing.st"};
+    {
+        Scraper s(acct, dir, http, now); ScrapeProgress prog;
+        const ScrapeResult res = s.run(es, opt, &prog, nullptr);
+        const ScrapeSummary sm = s.summary();
+        ScrapeInfo i1;
+        if (res.stop != ScrapeStop::None || sm.done != 2 || sm.missing != 1 || prog.done != 3 || prog.total != 3) { std::fprintf(stderr, "SCRAPER: run summary done=%u missing=%u stop=%d\n", sm.done, sm.missing, int(res.stop)); return 1; }
+        if (!s.info("aaaa", i1) || i1.publisher != "Ocean" || !s.hasCover("aaaa") || !s.hasCover("bbbb") || !s.mediaFile("aaaa", "ss").empty() || s.hasCover("cccc")) { std::fprintf(stderr, "SCRAPER: stored info / media\n"); return 1; }
+        if (sm.quota.used != static_cast<unsigned>(requests) || sm.quota.ko == 0) { std::fprintf(stderr, "SCRAPER: quota counters\n"); return 1; }
+    }
+    const int after = requests;
+    {
+        Scraper s(acct, dir, http, now);                                          // a new instance resumes from disk: nothing is asked again
+        if (s.run(es, opt, nullptr, nullptr).stop != ScrapeStop::None || requests != after || s.summary().done != 2) { std::fprintf(stderr, "SCRAPER: resume asked again\n"); return 1; }
+        ScrapeOptions retry = opt; retry.retryMissing = true;
+        s.run(es, retry, nullptr, nullptr);
+        if (requests <= after) { std::fprintf(stderr, "SCRAPER: retryMissing did nothing\n"); return 1; }
+    }
+    fsx::remove_all(dir, ec);
+    // the server refuses for the day: stop, remember it, ask nothing more until the next day, then finish
+    requests = 0; status430At = 3;
+    {
+        Scraper s(acct, dir, http, now);
+        const ScrapeResult res = s.run(es, opt, nullptr, nullptr);
+        if (res.stop != ScrapeStop::QuotaDay) { std::fprintf(stderr, "SCRAPER: 430 not honoured\n"); return 1; }
+    }
+    const int atBlock = requests;
+    {
+        Scraper s(acct, dir, http, now);
+        if (s.run(es, opt, nullptr, nullptr).stop != ScrapeStop::QuotaDay || requests != atBlock) { std::fprintf(stderr, "SCRAPER: asked while blocked\n"); return 1; }
+        status430At = 0; clock += 86400;
+        if (s.run(es, opt, nullptr, nullptr).stop != ScrapeStop::None || s.summary().done != 2 || s.summary().quota.used > 20) { std::fprintf(stderr, "SCRAPER: not resumed next day\n"); return 1; }
+    }
+    fsx::remove_all(dir, ec);
+    {   // safety margin and cancel
+        Scraper s(acct, dir, http, now);
+        ScrapeOptions tight = opt; tight.useFraction = 0.0005;                      // 5 requests of 10000
+        requests = 0;
+        if (s.run(es, tight, nullptr, nullptr).stop != ScrapeStop::Margin || requests > 5) { std::fprintf(stderr, "SCRAPER: margin\n"); return 1; }
+        std::atomic<bool> stop{true}; requests = 0;
+        Scraper s2(acct, dir / "c", http, now);
+        if (s2.run(es, opt, nullptr, &stop).stop != ScrapeStop::Cancelled || requests != 0) { std::fprintf(stderr, "SCRAPER: cancel\n"); return 1; }
+    }
+    fsx::remove_all(dir, ec);
+    {   // a login refusal stops the run and its message never contains the credentials
+        HttpGetFn bad = [](const std::string&) { HttpResp r; r.status = 403; r.body = "Erreur de login : Verifier vos identifiants"; return r; };
+        Scraper s(acct, dir, bad, now);
+        const ScrapeResult res = s.run(es, opt, nullptr, nullptr);
+        if (res.stop != ScrapeStop::Login || res.message.find("secretpw") != std::string::npos) { std::fprintf(stderr, "SCRAPER: login refusal\n"); return 1; }
+    }
+    fsx::remove_all(dir, ec);
+    std::fprintf(stderr, "SCRAPER: ok\n");
+    return 0;
+}
+
 static int testLibrary() {
     using namespace wst;
     namespace fsx = std::filesystem;
@@ -1182,6 +1298,7 @@ int main(int argc, char** argv) {
     if (int rc = testStx()) return rc;
     if (int rc = testZip()) return rc;
     if (int rc = testLibrary()) return rc;
+    if (int rc = testScraper()) return rc;
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;

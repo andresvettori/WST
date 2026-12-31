@@ -86,6 +86,10 @@ jobs:
           Get-ChildItem roms | ForEach-Object Name
 
       - name: Configure
+        env:
+          # ScreenScraper identity of the program (repository secrets); without them the build simply has no cover-art lookup
+          WST_SS_DEVID: ${{ secrets.WST_SS_DEVID }}
+          WST_SS_DEVPASSWORD: ${{ secrets.WST_SS_DEVPASSWORD }}
         run: cmake --preset ci-release
 
       # Saved even when a later step fails: the first vcpkg build takes most of an hour and must not be lost.

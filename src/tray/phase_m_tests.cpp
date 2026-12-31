@@ -1,4 +1,5 @@
 // Phase M: configuration web server (auth, validation, persistence).
+#include <sstream>
 #include <httplib.h>
 #include "config.h"
 #include "webui.h"
@@ -208,6 +209,26 @@ int main() {
         // dropping the category removes its entries
         REQUIRE(c.Put("/api/library/categories", tok, "[]", "application/json")->status == 200);
         REQUIRE(J::parse(c.Get("/api/library", tok)->body)["entries"].empty());
+    }
+
+    {   // ScreenScraper account: stored with the password protected, never echoed back; media and auth checks (no network is used)
+        using J = nlohmann::json;
+        const std::string secret = "Tr0ub4dor&3-unlikely";
+        REQUIRE(c.Get("/api/scraper")->status == 403);
+        REQUIRE(c.Put("/api/scraper/account", tok, J{{"user", "someone"}, {"password", secret}}.dump(), "application/json")->status == 200);
+        auto st = J::parse(c.Get("/api/scraper", tok)->body);
+        REQUIRE(st["user"] == "someone" && st["hasPassword"].get<bool>() && !st["running"].get<bool>());
+        REQUIRE(c.Get("/api/scraper", tok)->body.find(secret) == std::string::npos);
+        std::stringstream sbuf;
+        { std::ifstream sf(root / "cfg" / "library" / "scraper.json"); sbuf << sf.rdbuf(); }          // closed again: Windows cannot delete an open file
+        REQUIRE(!sbuf.str().empty() && sbuf.str().find(secret) == std::string::npos);                 // only the DPAPI blob is on disk
+        REQUIRE(c.Put("/api/scraper/account", tok, J{{"user", "someone"}}.dump(), "application/json")->status == 200);   // empty password keeps the stored one
+        REQUIRE(J::parse(c.Get("/api/scraper", tok)->body)["hasPassword"].get<bool>());
+        REQUIRE(c.Get("/api/library/media?id=nope&k=cover", tok)->status == 404);
+        REQUIRE(c.Get("/api/library/media?id=..&k=bogus", tok)->status == 400);
+        REQUIRE(c.Post("/api/scraper/cancel", tok, "", "application/json")->status == 200);
+        REQUIRE(c.Put("/api/scraper/account", tok, J{{"user", ""}}.dump(), "application/json")->status == 200);
+        REQUIRE(J::parse(c.Get("/api/scraper", tok)->body)["user"].get<std::string>().empty());
     }
 
     web.stop();

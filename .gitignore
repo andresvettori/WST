@@ -494,3 +494,6 @@ $RECYCLE.BIN/
 
 # Release packages (scripts/package-windows.ps1)
 dist/
+
+# ScreenScraper developer identity of local builds (CI uses repository secrets)
+scraper-dev.cmake

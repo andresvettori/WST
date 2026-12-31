@@ -8,6 +8,7 @@
 #include <atomic>
 #include <mutex>
 #include "library.h"
+#include "scraper.h"
 
 namespace httplib { class Server; }
 
@@ -34,6 +35,13 @@ private:
     LibProgress scanProg_;
     std::atomic<bool> scanCanceling_{false};
     std::thread scanThread_;
+    // ScreenScraper lookups (cover art, descriptions): see scraper.h
+    std::mutex ssMutex_, ssLastMutex_;
+    std::unique_ptr<Scraper> scraper_;
+    std::atomic<bool> ssRunning_{false}, ssCancel_{false};
+    ScrapeProgress ssProg_;
+    ScrapeResult ssLast_;
+    std::thread ssThread_;
     std::unique_ptr<httplib::Server> svr_;
     std::thread thread_;
     std::string token_;

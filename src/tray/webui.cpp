@@ -18,6 +18,7 @@
 #include "fat_image.h"
 #include "host_floppy.h"
 #include "ipc.h"
+#include "scraper_win.h"
 
 namespace wst {
 using json = nlohmann::json;
@@ -528,13 +529,30 @@ void WebUi::routes() {
     // ---- game library: categories mapped to host folders ----
     auto libFile = [this] { return cfgDir_ / "library" / "library.json"; };
     auto libEnsure = [this, libFile] { if (!libLoaded_) { libraryLoad(libFile(), lib_); libLoaded_ = true; } };   // call with libMutex_ held
-    svr_->Get("/api/library", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {
+    auto ssDir = [this] { return cfgDir_ / "library"; };
+    auto ssAccount = [ssDir] {
+        ScrapeAccount a; a.devId = builtInDevId(); a.devPassword = builtInDevPassword();
+        std::ifstream in(ssDir() / "scraper.json");
+        const json j = json::parse(in, nullptr, false);
+        if (j.is_object()) {
+            if (j.contains("user") && j["user"].is_string()) a.user = j["user"].get<std::string>();
+            std::string pw;
+            if (!a.user.empty() && j.contains("pass") && j["pass"].is_string() && dpapiUnprotect(j["pass"].get<std::string>(), pw)) a.password = pw;
+        }
+        return a;
+    };
+    auto ssEnsure = [this, ssDir, ssAccount] { if (!scraper_) scraper_ = std::make_unique<Scraper>(ssAccount(), ssDir(), winhttpGet); };   // call with ssMutex_ held
+    svr_->Get("/api/library", [this, guard, libEnsure, ssEnsure](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
         std::lock_guard<std::mutex> lk(libMutex_);
         libEnsure();
         json cats = json::array(), ents = json::array();
         for (const auto& c : lib_.categories) cats.push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}});
-        for (const auto& e : lib_.entries) ents.push_back({{"id", e.id}, {"t", e.title}, {"c", e.category}, {"n", e.files.size()}});
+        {
+            std::lock_guard<std::mutex> l2(ssMutex_);
+            ssEnsure();
+            for (const auto& e : lib_.entries) ents.push_back({{"id", e.id}, {"t", e.title}, {"c", e.category}, {"n", e.files.size()}, {"m", scraper_->hasCover(e.id) ? 1 : 0}});
+        }
         reply(res, 200, {{"categories", cats}, {"entries", ents}, {"scanning", scanning_.load()}, {"complete", lib_.scanComplete}});
     });
     svr_->Get("/api/library/status", [this, guard](const httplib::Request& req, httplib::Response& res) {
@@ -545,12 +563,24 @@ void WebUi::routes() {
                              {"done", scanProg_.done.load()}, {"complete", lib_.scanComplete}, {"entries", lib_.entries.size()}});
         }
     });
-    svr_->Get("/api/library/entry", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {
+    svr_->Get("/api/library/entry", [this, guard, libEnsure, ssEnsure](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
         std::lock_guard<std::mutex> lk(libMutex_);
         libEnsure();
         const std::string id = req.get_param_value("id");
-        for (const auto& e : lib_.entries) if (e.id == id) return reply(res, 200, {{"id", e.id}, {"title", e.title}, {"category", e.category}, {"files", e.files}});
+        for (const auto& e : lib_.entries) if (e.id == id) {
+            json out = {{"id", e.id}, {"title", e.title}, {"category", e.category}, {"files", e.files}};
+            std::lock_guard<std::mutex> l2(ssMutex_);
+            ssEnsure();
+            ScrapeInfo si;
+            if (scraper_->info(e.id, si)) {
+                out["info"] = {{"name", si.name}, {"synopsis", si.synopsis}, {"publisher", si.publisher}, {"developer", si.developer}, {"players", si.players}, {"year", si.year}, {"genres", si.genres}};
+                json shots = json::array();
+                for (const char* k : {"cover", "ss", "title"}) if (!scraper_->mediaFile(e.id, k).empty()) shots.push_back(k);
+                out["images"] = shots;
+            }
+            return reply(res, 200, out);
+        }
         reply(res, 404, {{"error", "no such entry"}});
     });
     svr_->Put("/api/library/categories", [this, guard, libEnsure, libFile](const httplib::Request& req, httplib::Response& res) {
@@ -636,6 +666,100 @@ void WebUi::routes() {
             return reply(res, 500, {{"error", "cannot start worker.exe (error " + std::to_string(GetLastError()) + ")"}});
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
         reply(res, 200, {{"ok", true}});
+    });
+    // ---- ScreenScraper: cover art, description and screenshots (asynchronous; always inside the account's quotas) ----
+    svr_->Get("/api/scraper", [this, guard, ssEnsure, ssAccount](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(ssMutex_);
+        ssEnsure();
+        const ScrapeSummary sm = scraper_->summary();
+        const ScrapeAccount a = ssAccount();
+        const ScrapeQuota& q = sm.quota;
+        json last = json::object();
+        { std::lock_guard<std::mutex> l2(ssLastMutex_); last = {{"stop", static_cast<int>(ssLast_.stop)}, {"message", ssLast_.message}}; }
+        reply(res, 200, {{"available", !a.devId.empty()}, {"user", a.user}, {"hasPassword", !a.password.empty()},
+                         {"running", ssRunning_.load()}, {"canceling", ssCancel_.load() && ssRunning_.load()},
+                         {"total", ssProg_.total.load()}, {"done", ssProg_.done.load()}, {"found", ssProg_.found.load()}, {"missing", ssProg_.missing.load()},
+                         {"titlesFound", sm.done}, {"titlesMissing", sm.missing},
+                         {"quota", {{"used", q.used}, {"max", q.maxPerDay}, {"ko", q.ko}, {"maxKo", q.maxKo}, {"blocked", !q.blockedDay.empty() && q.blockedDay == q.day}, {"why", q.blockedWhy}}},
+                         {"last", last}});
+    });
+    svr_->Put("/api/scraper/account", [this, guard, ssDir, ssAccount](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (ssRunning_.load()) return reply(res, 409, {{"error", "Wait for the running lookup to finish (or cancel it) before changing the account."}});
+        const json b = json::parse(req.body, nullptr, false);
+        if (!b.is_object() || !b.contains("user") || !b["user"].is_string()) return reply(res, 400, {{"error", "user required"}});
+        const std::string user = b["user"].get<std::string>();
+        const std::string pass = b.contains("password") && b["password"].is_string() ? b["password"].get<std::string>() : std::string();
+        if (user.size() > 100 || pass.size() > 200) return reply(res, 400, {{"error", "too long"}});
+        std::lock_guard<std::mutex> lk(ssMutex_);
+        const ScrapeAccount old = ssAccount();
+        std::error_code ec;
+        const fs::path file = ssDir() / "scraper.json";
+        if (user.empty()) fs::remove(file, ec);
+        else {
+            const std::string keep = (user == old.user && pass.empty()) ? old.password : pass;              // an empty password field keeps the stored one
+            json j = {{"user", user}, {"pass", keep.empty() ? std::string() : dpapiProtect(keep)}};
+            fs::create_directories(ssDir(), ec);
+            std::ofstream o(file, std::ios::trunc);
+            o << j.dump() << "\n";
+            if (!o) return reply(res, 500, {{"error", "cannot write scraper.json"}});
+        }
+        scraper_.reset();
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Post("/api/scraper/test", [this, guard, ssEnsure, ssAccount](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (ssRunning_.load()) return reply(res, 409, {{"error", "A lookup is running."}});
+        std::lock_guard<std::mutex> lk(ssMutex_);
+        const ScrapeAccount a = ssAccount();
+        if (a.devId.empty()) return reply(res, 400, {{"error", "This build has no ScreenScraper identity (see docs/config.md)."}});
+        if (a.user.empty()) return reply(res, 400, {{"error", "Enter your ScreenScraper user name and password first."}});
+        ssEnsure();
+        const ScrapeResult r = scraper_->testAccount();
+        if (r.stop != ScrapeStop::None) return reply(res, 200, {{"ok", false}, {"message", r.message}});
+        const ScrapeQuota q = scraper_->summary().quota;
+        reply(res, 200, {{"ok", true}, {"message", "Account accepted: " + std::to_string(q.maxPerDay) + " requests a day, " + std::to_string(q.maxThreads) + " at a time."}});
+    });
+    svr_->Post("/api/scraper/start", [this, guard, ssEnsure, ssAccount, libEnsure](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (ssAccount().devId.empty()) return reply(res, 400, {{"error", "This build has no ScreenScraper identity (see docs/config.md)."}});
+        const json b = json::parse(req.body, nullptr, false);
+        const std::string category = b.is_object() && b.contains("category") && b["category"].is_string() ? b["category"].get<std::string>() : std::string();
+        const bool retry = b.is_object() && b.value("retryMissing", false);
+        if (scanning_.load()) return reply(res, 409, {{"error", "Wait for the folder scan to finish."}});
+        if (ssRunning_.exchange(true)) return reply(res, 200, {{"ok", true}, {"already", true}});
+        if (ssThread_.joinable()) ssThread_.join();
+        std::vector<LibEntry> entries;
+        { std::lock_guard<std::mutex> lk(libMutex_); libEnsure(); for (const auto& e : lib_.entries) if (category.empty() || e.category == category) entries.push_back(e); }
+        { std::lock_guard<std::mutex> lk(ssMutex_); ssEnsure(); }
+        ssCancel_ = false;
+        { std::lock_guard<std::mutex> l2(ssLastMutex_); ssLast_ = ScrapeResult{}; }
+        ssThread_ = std::thread([this, entries = std::move(entries), retry] {
+            ScrapeOptions opt; opt.retryMissing = retry;
+            const ScrapeResult r = scraper_->run(entries, opt, &ssProg_, &ssCancel_);
+            { std::lock_guard<std::mutex> l2(ssLastMutex_); ssLast_ = r; }
+            ssRunning_ = false;
+        });
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Post("/api/scraper/cancel", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (ssRunning_.load()) ssCancel_ = true;
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Get("/api/library/media", [this, guard, ssEnsure](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        const std::string k = req.get_param_value("k");
+        if (k != "cover" && k != "ss" && k != "title") return reply(res, 400, {{"error", "bad kind"}});
+        fs::path p;
+        { std::lock_guard<std::mutex> lk(ssMutex_); ssEnsure(); p = scraper_->mediaFile(req.get_param_value("id"), k); }
+        if (p.empty()) return reply(res, 404, {{"error", "no image"}});
+        std::ifstream in(p, std::ios::binary);
+        std::stringstream ss; ss << in.rdbuf();
+        const std::string ext = p.extension().string();
+        res.set_header("Cache-Control", "private, max-age=3600");
+        res.set_content(ss.str(), ext == ".png" ? "image/png" : ext == ".gif" ? "image/gif" : "image/jpeg");
     });
     // ---- disk image editor (FAT12/16 images: floppies and hard disks) ----
     svr_->Get("/api/disk/info", [this, guard](const httplib::Request& req, httplib::Response& res) {
@@ -744,6 +868,8 @@ bool WebUi::start(std::string& error) {
 void WebUi::stop() {
     scanCancel_ = true;
     if (scanThread_.joinable()) scanThread_.join();
+    ssCancel_ = true;
+    if (ssThread_.joinable()) ssThread_.join();
     if (svr_) svr_->stop();
     if (thread_.joinable()) thread_.join();
 }
