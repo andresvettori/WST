@@ -354,6 +354,7 @@ int main(int argc, char** argv) {
             if (midiOutSpec == "mt32") {
                 std::fprintf(stderr, "%s\n", mt32.open(prof.midiMt32Roms ? *prof.midiMt32Roms : std::string(), wst::AtariYm2149::kSampleRate).c_str());
                 machine.acia().setMidiTx([&mt32](std::uint8_t b) { mt32.sendByte(b); });
+                if (std::getenv("WST_MT32_TEST")) for (std::uint8_t b : {0xC1, 0x00, 0x91, 0x3C, 0x7F, 0x91, 0x40, 0x7F, 0x91, 0x43, 0x7F}) mt32.sendByte(b);   // developer check: a C major chord on MIDI channel 2 (MT-32 part 1) at start-up
             } else {
             std::fprintf(stderr, "%s\n", midi.configureOut(midiOutSpec).c_str());
             machine.acia().setMidiTx([&midi](std::uint8_t b) { midi.sendByte(b); });
