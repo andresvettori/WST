@@ -34,6 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Moira submodule (the CPU core; esp32ste is only a reference and is not needed)
+        run: git submodule update --init third_party/moira
+
       - name: Visual Studio ARM64 environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -52,7 +55,8 @@ jobs:
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
 
       - name: Cache vcpkg packages
-        uses: actions/cache@v4
+        id: vcpkgcache
+        uses: actions/cache/restore@v4
         with:
           path: vcpkg-cache
           key: vcpkg-arm64-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}
@@ -83,6 +87,14 @@ jobs:
 
       - name: Configure
         run: cmake --preset ci-release
+
+      # Saved even when a later step fails: the first vcpkg build takes most of an hour and must not be lost.
+      - name: Save vcpkg packages
+        if: always() && steps.vcpkgcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-arm64-${{ hashFiles('vcpkg.json') }}-${{ env.VCPKG_COMMIT }}
 
       - name: Build
         run: cmake --build build/ci-release --parallel
