@@ -193,6 +193,8 @@ int main() {
         REQUIRE(c.Post("/api/library/scan", tok, "", "application/json")->status == 200);
         for (int i = 0; i < 100; ++i) { if (!J::parse(c.Get("/api/library/status", tok)->body)["scanning"].get<bool>()) break; std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
         auto lib1 = J::parse(c.Get("/api/library", tok)->body);
+        REQUIRE(lib1["complete"].get<bool>());
+        REQUIRE(c.Post("/api/library/cancel", tok, "", "application/json")->status == 200);
         REQUIRE(lib1["entries"].size() == 2 && lib1["categories"].size() == 1);
         std::string alpha;
         for (const auto& e : lib1["entries"]) if (e["t"] == "Alpha") alpha = e["id"];

@@ -1150,3 +1150,12 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - `src/core/library.{h,cpp}`: `libraryTitle` (readable title from a dump name), `libraryKey` (grouping), `libraryScan` (recursive, depth 10, ZIPs read through their central directory only: `zipListFile` reads the end of the file, not the whole archive), JSON load/save. Test `testLibrary` (phase_g): titles of real dump names, grouping and natural order, programs flag, stable ids, save/load.
 - Tray: `/api/library` (+ `status`, `entry`, `categories` (PUT), `scan` (background thread), `launch` (only files found by the scan; starts `worker.exe <file>`)), a "Games & software" page (category list, filter, cover-less cards with initials, details, category editor with folder pickers). phase_m checks the endpoints. Real collection: 7939 files, 706 titles in about 2 s.
 - Not yet: cover art, descriptions, screenshots, videos (ScreenScraper, stage 2).
+
+## Library: scan progress, cancel and resume
+
+- `libraryScan` now works in two phases: listing the folders (count of files seen) and analysing the candidates (done / total, which gives the percentage). It checks a cancel flag in both and returns false, leaving the previous entries untouched, when cancelled.
+- ZIP analysis (the only step that reads file contents) is cached in `<config>/library/scancache.json` keyed by path with size and modification time, saved every ~2 s and on cancel. A cancelled or interrupted scan therefore resumes where it was: starting the scan again re-uses the cache.
+- `library.json` carries `scanComplete`; it is set to false when a scan starts and to true only when it finishes, so a scan interrupted by closing the tray is also offered for resuming.
+- API: `POST /api/library/cancel`; `GET /api/library/status` returns `scanning, canceling, phase, total, done, complete, entries`; `GET /api/library` returns `complete`.
+- UI: progress bar and text ("Analysing 120 of 700 (17 %)"), Cancel button while scanning, and "Resume scan" when the last scan did not finish. Scans never block the page.
+- Rule for the next stage (ScreenScraper art/metadata): same requirements — asynchronous, with progress, cancellable and resumable.

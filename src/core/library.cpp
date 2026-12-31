@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -122,9 +123,45 @@ std::string libraryKey(const std::string& title) {
     return k;
 }
 
-void libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& out, const std::atomic<bool>* cancel, std::atomic<unsigned>* found) {
-    out.clear();
-    std::map<std::string, std::size_t> index;                               // category + key -> entry
+bool libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& out, LibCache& cache, LibProgress* progress,
+                 const std::atomic<bool>* cancel, const std::function<void()>& checkpoint) {
+    struct Cand { std::size_t cat; std::string path, name; int kind; std::uint64_t size; std::int64_t mtime; };   // kind: 0 floppy image, 1 program, 2 zip
+    std::vector<Cand> cands;
+    auto cancelled = [&] { return cancel && cancel->load(); };
+    if (progress) { progress->phase = 0; progress->total = 0; progress->done = 0; }
+    for (std::size_t ci = 0; ci < cats.size(); ++ci) {                                       // phase 0: list the candidate files
+        const LibCategory& cat = cats[ci];
+        for (const std::string& folder : cat.folders) {
+            std::error_code ec;
+            if (!fs::is_directory(folder, ec)) continue;
+            fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
+            for (; !ec && it != end; it.increment(ec)) {
+                if (cancelled()) return false;
+                if (it.depth() > 10) { it.disable_recursion_pending(); continue; }
+                std::error_code e2;
+                if (!it->is_regular_file(e2)) continue;
+                if (progress) ++progress->done;
+                const fs::path p = it->path();
+                const std::string ext = lowerOf(p.extension().string()), name = p.filename().string();
+                if (name.rfind("._", 0) == 0) continue;
+                int kind = -1;
+                if (ext == ".st" || ext == ".msa" || ext == ".stx") kind = 0;
+                else if (ext == ".zip") kind = 2;
+                else if (cat.programs && (ext == ".prg" || ext == ".app" || ext == ".tos" || ext == ".ttp")) kind = 1;
+                if (kind < 0) continue;
+                Cand c{ci, p.string(), name, kind, 0, 0};
+                if (kind == 2) {
+                    std::error_code e3;
+                    c.size = it->file_size(e3);
+                    c.mtime = static_cast<std::int64_t>(it->last_write_time(e3).time_since_epoch().count());
+                }
+                cands.push_back(std::move(c));
+            }
+        }
+    }
+    if (progress) { progress->phase = 1; progress->total = static_cast<unsigned>(cands.size()); progress->done = 0; }
+    std::vector<LibEntry> res;
+    std::map<std::string, std::size_t> index;                                                 // category + key -> entry
     auto add = [&](const LibCategory& cat, const std::string& title, const std::string& file) {
         const std::string key = libraryKey(title);
         if (key.empty()) return;
@@ -134,34 +171,65 @@ void libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& ou
             LibEntry e; e.title = title; e.category = cat.name; e.files.push_back(file);
             char id[20]; std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(fnv(k)));
             e.id = id;
-            index[k] = out.size(); out.push_back(std::move(e));
-        } else if (std::find(out[it->second].files.begin(), out[it->second].files.end(), file) == out[it->second].files.end()) out[it->second].files.push_back(file);
+            index[k] = res.size(); res.push_back(std::move(e));
+        } else if (std::find(res[it->second].files.begin(), res[it->second].files.end(), file) == res[it->second].files.end()) res[it->second].files.push_back(file);
     };
-    for (const LibCategory& cat : cats) {
-        for (const std::string& folder : cat.folders) {
-            std::error_code ec;
-            if (!fs::is_directory(folder, ec)) continue;
-            fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
-            for (; !ec && it != end; it.increment(ec)) {
-                if (cancel && cancel->load()) return;
-                if (it.depth() > 10) { it.disable_recursion_pending(); continue; }
-                std::error_code e2;
-                if (!it->is_regular_file(e2)) continue;
-                if (found) ++*found;
-                const fs::path p = it->path();
-                const std::string ext = lowerOf(p.extension().string()), name = p.filename().string();
-                if (name.rfind("._", 0) == 0) continue;
-                if (ext == ".st" || ext == ".msa" || ext == ".stx") add(cat, libraryTitle(name), p.string());
-                else if (ext == ".zip") {
-                    const std::size_t disks = zipDiskNames(p.string()).size();
-                    if (disks >= 1 && disks <= 24) add(cat, libraryTitle(name), p.string());
-                    else if (disks == 0 && cat.programs && !zipProgramNames(p.string()).empty()) add(cat, libraryTitle(name), p.string());
-                } else if (cat.programs && (ext == ".prg" || ext == ".app" || ext == ".tos" || ext == ".ttp")) add(cat, libraryTitle(name), p.string());
+    auto last = std::chrono::steady_clock::now();
+    for (const Cand& c : cands) {                                                             // phase 1: analyse (ZIPs are read; the rest is by name)
+        if (cancelled()) { if (checkpoint) checkpoint(); return false; }
+        const LibCategory& cat = cats[c.cat];
+        if (c.kind != 2) add(cat, libraryTitle(c.name), c.path);
+        else {
+            auto it = cache.find(c.path);
+            if (it == cache.end() || it->second.size != c.size || it->second.mtime != c.mtime) {
+                LibZipInfo zi; zi.size = c.size; zi.mtime = c.mtime;
+                const std::size_t disks = zipDiskNames(c.path).size();
+                if (disks >= 1 && disks <= 24) zi.kind = 1;
+                else if (disks == 0 && !zipProgramNames(c.path).empty()) zi.kind = 2;
+                it = cache.insert_or_assign(c.path, zi).first;
             }
+            if (it->second.kind == 1 || (it->second.kind == 2 && cat.programs)) add(cat, libraryTitle(c.name), c.path);
         }
+        if (progress) ++progress->done;
+        const auto now = std::chrono::steady_clock::now();
+        if (checkpoint && now - last > std::chrono::seconds(2)) { checkpoint(); last = now; }
     }
-    for (auto& e : out) std::sort(e.files.begin(), e.files.end(), naturalLess);
-    std::sort(out.begin(), out.end(), [](const LibEntry& a, const LibEntry& b) { return naturalLess(a.title, b.title); });
+    for (auto& e : res) std::sort(e.files.begin(), e.files.end(), naturalLess);
+    std::sort(res.begin(), res.end(), [](const LibEntry& a, const LibEntry& b) { return naturalLess(a.title, b.title); });
+    for (auto it = cache.begin(); it != cache.end();) {                                       // forget ZIPs that are gone
+        bool seen = false;
+        for (const Cand& c : cands) if (c.kind == 2 && c.path == it->first) { seen = true; break; }
+        it = seen ? std::next(it) : cache.erase(it);
+    }
+    out = std::move(res);
+    if (checkpoint) checkpoint();
+    return true;
+}
+
+bool libraryCacheLoad(const fs::path& file, LibCache& cache) {
+    std::ifstream in(file);
+    if (!in) return false;
+    json j = json::parse(in, nullptr, false);
+    if (!j.is_object() || !j.contains("zips") || !j["zips"].is_object()) return false;
+    for (auto it = j["zips"].begin(); it != j["zips"].end(); ++it) {
+        const json& v = it.value();
+        if (!v.is_array() || v.size() != 3) continue;
+        LibZipInfo zi; zi.size = v[0].get<std::uint64_t>(); zi.mtime = v[1].get<std::int64_t>(); zi.kind = v[2].get<int>();
+        cache[it.key()] = zi;
+    }
+    return true;
+}
+
+bool librarySaveCache(const fs::path& file, const LibCache& cache) {
+    json j = json::object(), z = json::object();
+    for (const auto& [k, v] : cache) z[k] = json::array({v.size, v.mtime, v.kind});
+    j["zips"] = z;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    const fs::path tmp = file.string() + ".tmp";
+    { std::ofstream o(tmp, std::ios::trunc); if (!o) return false; o << j.dump() << "\n"; if (!o) return false; }
+    fs::rename(tmp, file, ec);
+    return !ec;
 }
 
 bool libraryLoad(const fs::path& file, Library& lib) {
@@ -170,6 +238,7 @@ bool libraryLoad(const fs::path& file, Library& lib) {
     json j = json::parse(in, nullptr, false);
     if (!j.is_object()) return false;
     lib = Library{};
+    if (j.contains("scanComplete") && j["scanComplete"].is_boolean()) lib.scanComplete = j["scanComplete"].get<bool>();
     if (j.contains("categories") && j["categories"].is_array())
         for (const auto& c : j["categories"]) {
             if (!c.is_object() || !c.contains("name") || !c["name"].is_string()) continue;
@@ -191,6 +260,7 @@ bool libraryLoad(const fs::path& file, Library& lib) {
 
 bool librarySave(const fs::path& file, const Library& lib) {
     json j = json::object();
+    j["scanComplete"] = lib.scanComplete;
     j["categories"] = json::array();
     for (const auto& c : lib.categories) j["categories"].push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}});
     j["entries"] = json::array();

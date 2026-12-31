@@ -231,6 +231,7 @@ A catalogue of your games and software. **Categories** map names (Games, Utiliti
 
 - Several dumps of one game and the disks of a multi-disk game become **one title** per category (the title comes from the file name: dump tags, `(1990)(Publisher)`, `[a]`, `Disk 1 of 3`, `_Dump0`, `.scp.HxC` are dropped, `Night Breed, The` becomes `The Night Breed`). The files of a title are listed in natural order and the first one is started; the details panel starts any of them.
 - ZIPs with more than 24 disk images are treated as collections and skipped.
+- Scans are asynchronous, show a progress bar with a percentage, can be **cancelled** and **resumed**: what was learned about ZIPs is kept in `<config>/library/scancache.json` (checked by size and date), and `library.json` records whether the last scan finished, so after a cancel (or closing the tray) the button reads "Resume scan" and carries on without re-reading the ZIPs already analysed.
 - The list is kept in `<config>/library/library.json` (categories and titles). "Rescan" and "Save and scan" rebuild it; the scan runs in the background and the page shows its progress. Removing a category removes its titles.
 - The page has a filter box and a category list; a click shows the files of the title, double click (or "Start") opens it like any file: the worker resolves the profile of the file kind, the folder and the program as usual.
 - `wst_webui_dev <ui folder> <config folder>` serves the page on a loopback port for development.

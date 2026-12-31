@@ -31,7 +31,8 @@ private:
     Library lib_;
     bool libLoaded_ = false;
     std::atomic<bool> scanning_{false}, scanCancel_{false};
-    std::atomic<unsigned> scanFound_{0};
+    LibProgress scanProg_;
+    std::atomic<bool> scanCanceling_{false};
     std::thread scanThread_;
     std::unique_ptr<httplib::Server> svr_;
     std::thread thread_;

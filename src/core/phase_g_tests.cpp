@@ -1010,15 +1010,17 @@ static int testLibrary() {
     std::vector<LibCategory> cats(2);
     cats[0].name = "Games"; cats[0].folders = {(dir / "games").string(), (dir / "nowhere").string()};
     cats[1].name = "Utils"; cats[1].folders = {(dir / "utils").string()}; cats[1].programs = true;
-    std::vector<LibEntry> es; std::atomic<unsigned> found{0};
-    libraryScan(cats, es, nullptr, &found);
+    std::vector<LibEntry> es; LibCache cache; LibProgress prog;
+    if (!libraryScan(cats, es, cache, &prog)) { std::fprintf(stderr, "LIBRARY: scan failed\n"); return 1; }
+    std::atomic<bool> stop{true}; std::vector<LibEntry> none{LibEntry{}};
+    if (libraryScan(cats, none, cache, nullptr, &stop) || none.size() != 1) { std::fprintf(stderr, "LIBRARY: cancel not honoured\n"); return 1; }
     // Games: "Game One" (3 files grouped: 2 disks + a dump), "Other Game"; no programs in Games. Utils: "Packer 2" and "disk"
     if (es.size() != 4) { std::fprintf(stderr, "LIBRARY: %zu entries, expected 4\n", es.size()); return 1; }
     const LibEntry* g1 = nullptr; for (const auto& e : es) if (e.category == "Games" && e.title == "Game One") g1 = &e;
     if (!g1 || g1->files.size() != 3 || g1->files[0].find("Disk 1 of 2") == std::string::npos || g1->files[1].find("Disk 2 of 2") == std::string::npos) { std::fprintf(stderr, "LIBRARY: Game One not grouped/ordered\n"); return 1; }
     bool prg = false; for (const auto& e : es) if (e.category == "Utils" && e.title == "Packer 2") prg = true;
-    if (!prg || found == 0) { std::fprintf(stderr, "LIBRARY: program of a category with programs missing\n"); return 1; }
-    std::vector<LibEntry> again; libraryScan(cats, again);
+    if (!prg || prog.total == 0 || prog.done != prog.total) { std::fprintf(stderr, "LIBRARY: program of a category with programs missing\n"); return 1; }
+    std::vector<LibEntry> again; libraryScan(cats, again, cache);
     if (again.size() != es.size() || again[0].id != es[0].id) { std::fprintf(stderr, "LIBRARY: ids are not stable\n"); return 1; }
     Library lib; lib.categories = cats; lib.entries = es;
     const fsx::path jf = dir / "cfg" / "library.json";

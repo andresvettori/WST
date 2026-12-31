@@ -535,11 +535,15 @@ void WebUi::routes() {
         json cats = json::array(), ents = json::array();
         for (const auto& c : lib_.categories) cats.push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}});
         for (const auto& e : lib_.entries) ents.push_back({{"id", e.id}, {"t", e.title}, {"c", e.category}, {"n", e.files.size()}});
-        reply(res, 200, {{"categories", cats}, {"entries", ents}, {"scanning", scanning_.load()}, {"found", scanFound_.load()}});
+        reply(res, 200, {{"categories", cats}, {"entries", ents}, {"scanning", scanning_.load()}, {"complete", lib_.scanComplete}});
     });
     svr_->Get("/api/library/status", [this, guard](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
-        reply(res, 200, {{"scanning", scanning_.load()}, {"found", scanFound_.load()}});
+        {
+            std::lock_guard<std::mutex> lk(libMutex_);
+            reply(res, 200, {{"scanning", scanning_.load()}, {"canceling", scanCanceling_.load()}, {"phase", scanProg_.phase.load()}, {"total", scanProg_.total.load()},
+                             {"done", scanProg_.done.load()}, {"complete", lib_.scanComplete}, {"entries", lib_.entries.size()}});
+        }
     });
     svr_->Get("/api/library/entry", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
@@ -572,23 +576,36 @@ void WebUi::routes() {
         if (!librarySave(libFile(), lib_)) return reply(res, 500, {{"error", "cannot write library.json"}});
         reply(res, 200, {{"ok", true}});
     });
-    svr_->Post("/api/library/scan", [this, guard, libEnsure, libFile](const httplib::Request& req, httplib::Response& res) {
+    svr_->Post("/api/library/scan", [this, guard, libEnsure, libFile](const httplib::Request& req, httplib::Response& res) {   // starts a scan; calling it again after a cancel resumes it
         if (!guard(req, res)) return;
         if (scanning_.exchange(true)) return reply(res, 200, {{"ok", true}, {"already", true}});
         if (scanThread_.joinable()) scanThread_.join();
         std::vector<LibCategory> cats;
-        { std::lock_guard<std::mutex> lk(libMutex_); libEnsure(); cats = lib_.categories; }
-        scanCancel_ = false; scanFound_ = 0;
+        {
+            std::lock_guard<std::mutex> lk(libMutex_);
+            libEnsure();
+            cats = lib_.categories;
+            lib_.scanComplete = false;                                       // stays false if the scan is cancelled or the program is closed meanwhile
+            librarySave(libFile(), lib_);
+        }
+        scanCancel_ = false; scanCanceling_ = false; scanProg_.phase = 0; scanProg_.total = 0; scanProg_.done = 0;
         scanThread_ = std::thread([this, cats, libFile] {
+            const fs::path cacheFile = cfgDir_ / "library" / "scancache.json";
+            LibCache cache; libraryCacheLoad(cacheFile, cache);
             std::vector<LibEntry> found;
-            libraryScan(cats, found, &scanCancel_, &scanFound_);
-            if (!scanCancel_) {
+            const bool ok = libraryScan(cats, found, cache, &scanProg_, &scanCancel_, [&] { librarySaveCache(cacheFile, cache); });
+            {
                 std::lock_guard<std::mutex> lk(libMutex_);
-                lib_.entries = std::move(found);
-                librarySave(libFile(), lib_);
+                if (ok) { lib_.entries = std::move(found); lib_.scanComplete = true; librarySave(libFile(), lib_); }
             }
+            scanCanceling_ = false;
             scanning_ = false;
         });
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Post("/api/library/cancel", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (scanning_.load()) { scanCanceling_ = true; scanCancel_ = true; }
         reply(res, 200, {{"ok", true}});
     });
     svr_->Post("/api/library/launch", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {

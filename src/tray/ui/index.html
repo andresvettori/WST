@@ -25,7 +25,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
 #msg{min-height:20px;margin-top:8px}.ok{color:var(--acc)}.bad{color:var(--err)}
 .inst{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.inst .n{flex:1}
 section.wide{max-width:none}
-.libbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}.libbar input{max-width:360px}
+.libbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}.libbar input{max-width:360px}.lprog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:-4px 0 12px;max-width:560px}.lprog i{display:block;height:100%;background:var(--acc);transition:width .3s}.lprog.ind i{animation:lind 1.2s linear infinite;opacity:.5}@keyframes lind{50%{opacity:.15}}
 .libwrap{display:grid;grid-template-columns:190px 1fr;gap:16px}
 #lcatlist button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--fg);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
 #lcatlist button.on{background:#2a3b33}#lcatlist button:hover{background:#252a31}#lcatlist .n{float:right;color:var(--dim);font-size:12px}
@@ -145,7 +145,8 @@ section.wide{max-width:none}
  </fieldset>
 </div>
 <div class="tab" data-tab="library">
- <div class="libbar"><input id="lfilter" placeholder="Filter titles…" autocomplete="off"><button class="b" id="lscan">Rescan</button><button class="b" id="lcats">Categories…</button><span id="lstat" class="set"></span></div>
+ <div class="libbar"><input id="lfilter" placeholder="Filter titles…" autocomplete="off"><button class="b" id="lscan">Rescan</button><button class="b" id="lstop" style="display:none">Cancel</button><button class="b" id="lcats">Categories…</button><span id="lstat" class="set"></span></div>
+ <div id="lprog" class="lprog" style="display:none"><i></i></div>
  <fieldset id="lcatedit" style="display:none"><legend>Categories</legend>
   <div class="set" style="margin-bottom:8px">Each category scans its folders (and their sub folders) for floppy images (.st .msa .stx), ZIP files with disk images and, if ticked, programs (.prg .app .tos .ttp). Several dumps and the disks of one game become a single title.</div>
   <div id="lcrows"></div>
@@ -413,7 +414,13 @@ let LIB={categories:[],entries:[]},LCAT='',LSEL=null,LSHOW=300,LPOLL=0;
 const lhue=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h};
 function lcsmsg(t,bad){const m=$('#lcmsg');m.textContent=t;m.className=bad?'bad':'ok'}
 async function libLoad(){try{LIB=await api('GET','/api/library');libDraw();libStatus(LIB)}catch(e){$('#lstat').textContent=e.message}}
-function libStatus(r){const s=$('#lstat');s.textContent=r.scanning?'Scanning… '+r.found+' files looked at':(LIB.entries.length+' titles');if(r.scanning&&!LPOLL)LPOLL=setInterval(libPoll,700);if(!r.scanning&&LPOLL){clearInterval(LPOLL);LPOLL=0}$('#lscan').disabled=!!r.scanning}
+function libStatus(r){const s=$('#lstat'),pb=$('#lprog'),sc=!!r.scanning;
+ let t=LIB.entries.length+' titles';
+ if(sc){const pc=r.phase===1&&r.total?Math.floor(100*r.done/r.total):-1;pb.style.display='';pb.firstElementChild.style.width=(pc<0?100:pc)+'%';pb.classList.toggle('ind',pc<0);
+  t=r.canceling?'Cancelling…':(r.phase===1?('Analysing '+r.done+' of '+r.total+' ('+pc+' %)'):('Listing folders… '+(r.done||0)+' files seen'))}
+ else{pb.style.display='none';if(r.complete===false&&LIB.categories.length)t+=' — the last scan did not finish'}
+ s.textContent=t;if(sc&&!LPOLL)LPOLL=setInterval(libPoll,500);if(!sc&&LPOLL){clearInterval(LPOLL);LPOLL=0}
+ $('#lscan').style.display=sc?'none':'';$('#lscan').textContent=r.complete===false?'Resume scan':'Rescan';$('#lstop').style.display=sc?'':'none';$('#lstop').disabled=!!r.canceling}
 async function libPoll(){try{const r=await api('GET','/api/library/status');if(!r.scanning){clearInterval(LPOLL);LPOLL=0;await libLoad()}else libStatus(r)}catch(e){clearInterval(LPOLL);LPOLL=0}}
 function libDraw(){
  const cl=$('#lcatlist');cl.innerHTML='';
@@ -437,7 +444,8 @@ async function libStart(id,i){const m=$('#ldmsg');try{await api('POST','/api/lib
 $('#lfilter').oninput=()=>{LSHOW=300;libDraw()};
 $('#lmorebtn').onclick=()=>{LSHOW+=300;libDraw()};
 $('#ldclose').onclick=()=>{$('#ldetail').style.display='none';LSEL=null;libDraw()};
-$('#lscan').onclick=async()=>{try{await api('POST','/api/library/scan');LIB.scanning=true;libStatus({scanning:true,found:0})}catch(e){$('#lstat').textContent=e.message}};
+$('#lstop').onclick=async()=>{try{await api('POST','/api/library/cancel');libStatus({scanning:true,canceling:true,phase:0})}catch(e){$('#lstat').textContent=e.message}};
+$('#lscan').onclick=async()=>{try{await api('POST','/api/library/scan');LIB.scanning=true;libStatus({scanning:true,phase:0,done:0})}catch(e){$('#lstat').textContent=e.message}};
 // category editor
 function lcRow(c){
  const row=el('div',{className:'crow'}),name=el('input',{value:c.name,placeholder:'Category name (Games, Utilities, Demos…)'});
@@ -450,7 +458,7 @@ $('#lcats').onclick=()=>{const r=$('#lcrows');r.innerHTML='';(LIB.categories.len
 $('#lcadd').onclick=()=>$('#lcrows').append(lcRow({name:'',folders:[],programs:false}));
 $('#lccancel').onclick=()=>$('#lcatedit').style.display='none';
 $('#lcsave').onclick=async()=>{const cats=[...$('#lcrows').children].map(r=>r.get());if(cats.some(c=>!c.name)){lcsmsg('Every category needs a name.',1);return}
- try{await api('PUT','/api/library/categories',cats);await api('POST','/api/library/scan');$('#lcatedit').style.display='none';LCAT='';await libLoad();libStatus({scanning:true,found:0})}catch(e){lcsmsg(e.message,1)}};
+ try{await api('PUT','/api/library/categories',cats);await api('POST','/api/library/scan');$('#lcatedit').style.display='none';LCAT='';await libLoad();libStatus({scanning:true,phase:0,done:0})}catch(e){lcsmsg(e.message,1)}};
 $('nav [data-tab=library]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='library'));libLoad()};
 $('nav').addEventListener('click',()=>{const on=$('nav button.on');const pr=on&&(on.dataset.tab==='profiles'||on.dataset.tab==='disks'||on.dataset.tab==='library');$('#save').style.display=pr?'none':'';$('#scopeLabel').style.display=pr?'none':''});
 $('nav').addEventListener('click',()=>{const on=$('nav button.on');document.querySelector('section').classList.toggle('wide',!!on&&on.dataset.tab==='library')});
