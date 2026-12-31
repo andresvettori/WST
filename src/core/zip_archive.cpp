@@ -246,3 +246,57 @@ bool readImageBytes(const std::string& path, std::vector<std::uint8_t>& bytes) {
 namespace wst {
 std::uint32_t zipCrc32(const std::uint8_t* d, std::size_t n) { return crc32Impl(d, n); }
 }
+
+#include <filesystem>
+namespace wst {
+
+bool isProgramName(const std::string& n) {
+    std::string l = n; for (auto& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (l.rfind("__macosx/", 0) == 0 || l.find("/._") != std::string::npos || l.rfind("._", 0) == 0) return false;
+    const auto dot = l.rfind('.');
+    if (dot == std::string::npos) return false;
+    const std::string e = l.substr(dot);
+    return e == ".prg" || e == ".app" || e == ".tos" || e == ".ttp";
+}
+
+std::vector<std::string> zipProgramNames(const std::string& archive) {
+    std::vector<std::string> names;
+    std::vector<std::uint8_t> z; std::vector<ZipEntry> es;
+    if (!slurp(archive, z) || !zipList(z, es)) return names;
+    for (const auto& e : es) if (isProgramName(e.name)) names.push_back(e.name);
+    std::string stem = std::filesystem::path(archive).stem().string(); for (auto& c : stem) c = char(std::tolower(static_cast<unsigned char>(c)));
+    auto depth = [](const std::string& s) { return std::count(s.begin(), s.end(), '/'); };
+    auto sameStem = [&](const std::string& s) { std::string b = std::filesystem::path(s).stem().string(); for (auto& c : b) c = char(std::tolower(static_cast<unsigned char>(c))); return b == stem; };
+    std::stable_sort(names.begin(), names.end(), [&](const std::string& a, const std::string& b) {
+        if (depth(a) != depth(b)) return depth(a) < depth(b);
+        if (sameStem(a) != sameStem(b)) return sameStem(a);
+        return naturalLess(a, b);
+    });
+    return names;
+}
+
+bool zipExtractAll(const std::string& archive, const std::string& destDir, std::string& err) {
+    namespace fs = std::filesystem;
+    err.clear();
+    std::vector<std::uint8_t> z; std::vector<ZipEntry> es;
+    if (!slurp(archive, z) || !zipList(z, es)) { err = "cannot read the ZIP archive"; return false; }
+    std::error_code ec;
+    fs::create_directories(destDir, ec);
+    for (const auto& e : es) {
+        const fs::path rel = fs::path(e.name).lexically_normal();
+        bool bad = rel.empty() || rel.is_absolute() || rel.has_root_name() || rel.has_root_directory();
+        for (const auto& part : rel) if (part == ".." || part.string().find(':') != std::string::npos) bad = true;
+        if (bad) { err = "unsafe name in the ZIP: " + e.name; return false; }
+        std::vector<std::uint8_t> data;
+        if (!zipExtract(z, e, data)) { err = "cannot extract " + e.name; return false; }
+        const fs::path out = fs::path(destDir) / rel;
+        fs::create_directories(out.parent_path(), ec);
+        std::ofstream f(out, std::ios::binary | std::ios::trunc);
+        if (!f) { err = "cannot write " + out.string(); return false; }
+        f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        if (!f) { err = "cannot write " + out.string(); return false; }
+    }
+    return true;
+}
+
+} // namespace wst

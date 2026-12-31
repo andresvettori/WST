@@ -23,6 +23,11 @@ bool isZipFile(const std::string& path);                         // by signature
 bool splitZipPath(const std::string& path, std::string& archive, std::string& entry);
 // Floppy images inside an archive (.st/.msa/.stx), in natural order; names usable after the '|'.
 std::vector<std::string> zipDiskNames(const std::string& archive);
+// Programs inside an archive (.prg/.app/.tos/.ttp): shallowest first, then the one named like the archive, then natural order.
+std::vector<std::string> zipProgramNames(const std::string& archive);
+bool isProgramName(const std::string& name);
+// Extracts every entry under destDir (names with "..", absolute paths or drive letters are refused). Empty err on success.
+bool zipExtractAll(const std::string& archive, const std::string& destDir, std::string& err);
 // Reads a file or a ZIP virtual path (an archive without '|' gives its first disk image).
 bool readImageBytes(const std::string& path, std::vector<std::uint8_t>& bytes);
 

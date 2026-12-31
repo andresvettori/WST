@@ -214,4 +214,12 @@ A `.zip` can be used wherever a floppy image is accepted (worker argument, drag 
 - A ZIP without an entry name boots its **first** disk image in natural order (`DISK2` before `DISK10`). A path of the form `archive.zip|ENTRY.ST` names an entry (`storage.floppyA.path` accepts it).
 - **Multi-disk games:** `Ctrl+PageDown` / `Ctrl+PageUp` in the emulator window put the next / previous image of the ZIP in A: (a notice shows `A: changing to NAME (2/3)`). Answer *No* to a "reboot?" prompt in the game as usual.
 - **The archive is never modified.** Writes to a disk from a ZIP always go to an overlay (`overlays/<key>.st`, one per entry) even when the profile says `direct`; `readonly` still means no writes. "Delete cached changes" resets it.
-- Not supported: programs (`.prg`) or folders inside a ZIP, nested archives, `.zip` in the Explorer association (the file picker and drag and drop are enough, and associating every ZIP with WST would be intrusive).
+- Not supported: nested archives, encrypted entries, ZIP64, and `.zip` in the Explorer association (use "Open with" or the command line; WST does not take over ZIP files).
+
+### Programs inside a ZIP (`.prg`, `.app`, `.tos`, `.ttp`)
+
+A ZIP that has **no floppy image** but a program (in the root or in any folder) runs that program: the archive is unpacked once into `<config>/zipcache/<archive>-<size>-<date>/` (all of it, so the program finds its data files) and the program starts from there exactly like a program in a normal folder (simple floppy pack or GEMDOS bridge, overlays for changes). Changing the archive unpacks it again and removes the old copy; the archive itself is never modified.
+
+- Which program: the shallowest one, then the one named like the archive, then natural order. Use `archive.zip|folder/GAME.PRG` to pick another one.
+- A ZIP with both floppy images and programs boots the floppy image unless `archive.zip|PROGRAM.PRG` names the program.
+- Entries with `..`, absolute paths or drive letters are refused. A ZIP with a program is opened from Explorer ("Open with"), the tray or the command line; dropping it on a running window only accepts ZIPs with floppy images.

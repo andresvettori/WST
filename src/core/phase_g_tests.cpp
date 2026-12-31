@@ -949,6 +949,35 @@ static int testZip() {
     if (after != zf) { std::fprintf(stderr, "ZIP: the archive was modified\n"); return 1; }
     if (!fsx::exists(side)) { std::fprintf(stderr, "ZIP: overlay was not written\n"); return 1; }
     if (!f.loadDisk(0, zp + "|GAME DISK2.ST", false, side) || f.disk(0).data[0] != 0x77) { std::fprintf(stderr, "ZIP: overlay not reloaded\n"); return 1; }
+    // Programs: names (depth, archive name, natural order) and a full extraction with sub folders
+    {
+        std::vector<F> pf = {{"B/DEEP.PRG", {1}}, {"zz.tos", {2}}, {"game.PRG", {3}}, {"A/x.app", {4}}, {"__MACOSX/._game.prg", {5}}, {"data.dat", {6}}};
+        std::vector<std::uint8_t> a, c;
+        for (const F& f : pf) {
+            const std::uint32_t off = std::uint32_t(a.size()), crc = zipCrc32(f.data.data(), f.data.size());
+            le32(a, 0x04034B50u); le16(a, 20); le16(a, 0); le16(a, 0); le32(a, 0); le32(a, crc); le32(a, std::uint32_t(f.data.size())); le32(a, std::uint32_t(f.data.size())); le16(a, std::uint32_t(f.name.size())); le16(a, 0);
+            a.insert(a.end(), f.name.begin(), f.name.end()); a.insert(a.end(), f.data.begin(), f.data.end());
+            le32(c, 0x02014B50u); le16(c, 20); le16(c, 20); le16(c, 0); le16(c, 0); le32(c, 0); le32(c, crc); le32(c, std::uint32_t(f.data.size())); le32(c, std::uint32_t(f.data.size()));
+            le16(c, std::uint32_t(f.name.size())); le16(c, 0); le16(c, 0); le16(c, 0); le16(c, 0); le32(c, 0); le32(c, off);
+            c.insert(c.end(), f.name.begin(), f.name.end());
+        }
+        const std::uint32_t co = std::uint32_t(a.size());
+        a.insert(a.end(), c.begin(), c.end());
+        le32(a, 0x06054B50u); le16(a, 0); le16(a, 0); le16(a, std::uint32_t(pf.size())); le16(a, std::uint32_t(pf.size())); le32(a, std::uint32_t(c.size())); le32(a, co); le16(a, 0);
+        const std::string pp = (dir / "game.zip").string();
+        { std::ofstream o(pp, std::ios::binary); o.write(reinterpret_cast<const char*>(a.data()), std::streamsize(a.size())); }
+        const std::vector<std::string> pn = zipProgramNames(pp);
+        if (pn.size() != 4 || pn[0] != "game.PRG" || pn[1] != "zz.tos" || pn[2] != "A/x.app" || pn[3] != "B/DEEP.PRG") { std::fprintf(stderr, "ZIP: program order wrong (%zu)\n", pn.size()); return 1; }
+        std::string err;
+        if (!zipExtractAll(pp, (dir / "out").string(), err) || !fsx::exists(dir / "out" / "B" / "DEEP.PRG") || !fsx::exists(dir / "out" / "data.dat")) { std::fprintf(stderr, "ZIP: extract all failed (%s)\n", err.c_str()); return 1; }
+        if (!zipDiskNames(pp).empty()) { std::fprintf(stderr, "ZIP: no disk images expected\n"); return 1; }
+        // an unsafe name is refused
+        std::vector<std::uint8_t> evil = a; const std::string from = "A/x.app", to = "../.app";
+        for (auto it = std::search(evil.begin(), evil.end(), from.begin(), from.end()); it != evil.end(); it = std::search(it, evil.end(), from.begin(), from.end())) std::copy(to.begin(), to.end(), it);
+        const std::string ep = (dir / "evil.zip").string();
+        { std::ofstream o(ep, std::ios::binary); o.write(reinterpret_cast<const char*>(evil.data()), std::streamsize(evil.size())); }
+        if (zipExtractAll(ep, (dir / "out2").string(), err)) { std::fprintf(stderr, "ZIP: a name with .. was accepted\n"); return 1; }
+    }
     fsx::remove_all(dir, ec);
     std::fprintf(stderr, "ZIP: ok\n");
     return 0;

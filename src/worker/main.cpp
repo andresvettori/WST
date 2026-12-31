@@ -206,6 +206,34 @@ int main(int argc, char** argv) {
         else if (lowerExt() == ".st" || lowerExt() == ".msa" || lowerExt() == ".stx" || lowerExt() == ".zip") programPath = a;   // floppy image to boot
         else programPath = a;
     }
+    // A ZIP with no floppy image (or "archive.zip|dir/PROG.PRG" naming a program) is unpacked once into <config>/zipcache and its
+    // program runs from there like any program folder (changes go to the usual overlays; the archive and the cache are not modified).
+    {
+        std::string za, ze;
+        if (!programPath.empty() && wst::splitZipPath(programPath, za, ze)) {
+            namespace fs = std::filesystem;
+            const std::vector<std::string> progs = wst::zipProgramNames(za);
+            std::string pick;
+            if (!ze.empty()) { for (const auto& p : progs) if (p == ze) pick = p; }
+            else if (wst::zipDiskNames(za).empty() && !progs.empty()) pick = progs[0];
+            if (!pick.empty()) {
+                std::error_code ec;
+                const auto sz = fs::file_size(za, ec); const auto mt = fs::last_write_time(za, ec).time_since_epoch().count();
+                const std::string key = wst::programKey(fs::absolute(za, ec)) + "-" + std::to_string(sz) + "-" + std::to_string(std::uint64_t(mt) & 0xFFFFFFFFu);
+                const fs::path root = cfgDir / "zipcache", dir = root / key;
+                if (!fs::exists(dir / ".wst-done", ec)) {
+                    for (const auto& old : fs::directory_iterator(root, ec))                // an older version of the same archive
+                        if (old.is_directory(ec) && old.path().filename().string().rfind(wst::programKey(fs::absolute(za, ec)) + "-", 0) == 0) fs::remove_all(old.path(), ec);
+                    std::string err;
+                    if (!wst::zipExtractAll(za, dir.string(), err)) { std::fprintf(stderr, "ZIP: %s\n", err.c_str()); fs::remove_all(dir, ec); return 1; }
+                    std::ofstream(dir / ".wst-done") << za << "\n";
+                }
+                programPath = (dir / fs::path(pick)).string();
+                std::fprintf(stderr, "ZIP: running %s from %s\n", pick.c_str(), dir.string().c_str());
+            } else if (!ze.empty() && wst::zipDiskNames(za).empty()) { std::fprintf(stderr, "ZIP: '%s' not found in %s\n", ze.c_str(), za.c_str()); return 1; }
+            else if (wst::zipDiskNames(za).empty()) { std::fprintf(stderr, "ZIP: no floppy image or program (.prg .app .tos .ttp) in %s\n", za.c_str()); return 1; }
+        }
+    }
     // Layers: global < kind < program < --profile file < command line.
     wst::Profile prof = wst::resolveProfile(cfgDir, programPath);
     if (!extraProfile.empty()) {
@@ -582,6 +610,7 @@ int main(int argc, char** argv) {
             namespace fs = std::filesystem;
             if (items.empty()) return;
             auto lowerExt = [](const std::string& p) { std::string x = fs::path(p).extension().string(); for (auto& ch : x) ch = char(std::tolower(static_cast<unsigned char>(ch))); return x; };
+            if (items.size() == 1 && lowerExt(items[0]) == ".zip" && wst::zipDiskNames(items[0]).empty()) { setNotice(wst::zipProgramNames(items[0]).empty() ? "No floppy image or program in that ZIP" : "A ZIP with a program is opened from Explorer or the command line, not dropped"); return; }
             std::vector<std::uint8_t> image; std::string path, side, what; bool wp = false;
             if (items.size() == 1 && (lowerExt(items[0]) == ".st" || lowerExt(items[0]) == ".msa" || lowerExt(items[0]) == ".stx" || (lowerExt(items[0]) == ".zip" && !wst::zipDiskNames(items[0]).empty()))) {
                 wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay;   // safe unless the profile says otherwise
