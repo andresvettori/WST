@@ -122,23 +122,15 @@ bool inflateRaw(const std::uint8_t* in, std::size_t inSize, std::vector<std::uin
     return true;
 }
 
-bool zipList(const std::vector<std::uint8_t>& z, std::vector<ZipEntry>& out) {
-    out.clear();
-    if (z.size() < 22) return false;
-    std::size_t eocd = std::string::npos;
-    for (std::size_t i = z.size() - 22 + 1; i-- > 0 && z.size() - i <= 22 + 65535;)
-        if (rd32(&z[i]) == 0x06054B50u) { eocd = i; break; }
-    if (eocd == std::string::npos) return false;
-    const unsigned n = rd16(&z[eocd + 10]);
-    std::size_t p = rd32(&z[eocd + 16]);
+static bool parseCd(const std::uint8_t* z, std::size_t zsize, std::size_t p, unsigned n, std::vector<ZipEntry>& out) {
     for (unsigned i = 0; i < n; ++i) {
-        if (p + 46 > z.size() || rd32(&z[p]) != 0x02014B50u) return false;
+        if (p + 46 > zsize || rd32(&z[p]) != 0x02014B50u) return false;
         ZipEntry e;
         const std::uint16_t flags = rd16(&z[p + 8]);
         e.method = rd16(&z[p + 10]); e.crc = rd32(&z[p + 16]); e.csize = rd32(&z[p + 20]); e.usize = rd32(&z[p + 24]);
         const std::size_t nl = rd16(&z[p + 28]), xl = rd16(&z[p + 30]), cl = rd16(&z[p + 32]);
         e.offset = rd32(&z[p + 42]);
-        if (p + 46 + nl + xl + cl > z.size()) return false;
+        if (p + 46 + nl + xl + cl > zsize) return false;
         e.name.assign(reinterpret_cast<const char*>(&z[p + 46]), nl);
         for (auto& c : e.name) if (c == '\\') c = '/';
         p += 46 + nl + xl + cl;
@@ -146,6 +138,16 @@ bool zipList(const std::vector<std::uint8_t>& z, std::vector<ZipEntry>& out) {
         if (!e.name.empty() && e.name.back() != '/') out.push_back(std::move(e));
     }
     return true;
+}
+
+bool zipList(const std::vector<std::uint8_t>& z, std::vector<ZipEntry>& out) {
+    out.clear();
+    if (z.size() < 22) return false;
+    std::size_t eocd = std::string::npos;
+    for (std::size_t i = z.size() - 22 + 1; i-- > 0 && z.size() - i <= 22 + 65535;)
+        if (rd32(&z[i]) == 0x06054B50u) { eocd = i; break; }
+    if (eocd == std::string::npos) return false;
+    return parseCd(z.data(), z.size(), rd32(&z[eocd + 16]), rd16(&z[eocd + 10]), out);
 }
 
 bool zipExtract(const std::vector<std::uint8_t>& z, const ZipEntry& e, std::vector<std::uint8_t>& out) {
@@ -219,8 +221,8 @@ bool splitZipPath(const std::string& path, std::string& archive, std::string& en
 
 std::vector<std::string> zipDiskNames(const std::string& archive) {
     std::vector<std::string> names;
-    std::vector<std::uint8_t> z; std::vector<ZipEntry> es;
-    if (!slurp(archive, z) || !zipList(z, es)) return names;
+    std::vector<ZipEntry> es;
+    if (!zipListFile(archive, es)) return names;
     for (const auto& e : es) if (isDiskName(e.name)) names.push_back(e.name);
     std::sort(names.begin(), names.end(), naturalLess);
     return names;
@@ -261,8 +263,8 @@ bool isProgramName(const std::string& n) {
 
 std::vector<std::string> zipProgramNames(const std::string& archive) {
     std::vector<std::string> names;
-    std::vector<std::uint8_t> z; std::vector<ZipEntry> es;
-    if (!slurp(archive, z) || !zipList(z, es)) return names;
+    std::vector<ZipEntry> es;
+    if (!zipListFile(archive, es)) return names;
     for (const auto& e : es) if (isProgramName(e.name)) names.push_back(e.name);
     std::string stem = std::filesystem::path(archive).stem().string(); for (auto& c : stem) c = char(std::tolower(static_cast<unsigned char>(c)));
     auto depth = [](const std::string& s) { return std::count(s.begin(), s.end(), '/'); };
@@ -300,3 +302,30 @@ bool zipExtractAll(const std::string& archive, const std::string& destDir, std::
 }
 
 } // namespace wst
+
+namespace wst {
+
+bool zipListFile(const std::string& path, std::vector<ZipEntry>& out) {
+    out.clear();
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    in.seekg(0, std::ios::end);
+    const std::uint64_t size = std::uint64_t(in.tellg());
+    if (size < 22 || size > 0xFFFFFFFFull) return false;
+    const std::uint64_t tail = std::min<std::uint64_t>(size, 22 + 65535);
+    std::vector<std::uint8_t> t(static_cast<std::size_t>(tail));
+    in.seekg(std::streamoff(size - tail));
+    if (!in.read(reinterpret_cast<char*>(t.data()), std::streamsize(tail))) return false;
+    std::size_t e = std::string::npos;
+    for (std::size_t i = t.size() - 22 + 1; i-- > 0;) if (rd32(&t[i]) == 0x06054B50u) { e = i; break; }
+    if (e == std::string::npos) return false;
+    const std::uint32_t cdSize = rd32(&t[e + 12]), cdOff = rd32(&t[e + 16]);
+    if (std::uint64_t(cdOff) + cdSize > size || cdSize > (64u << 20)) return false;
+    const unsigned n = rd16(&t[e + 10]);
+    std::vector<std::uint8_t> cd(cdSize);
+    in.seekg(std::streamoff(cdOff));
+    if (cdSize && !in.read(reinterpret_cast<char*>(cd.data()), std::streamsize(cdSize))) return false;
+    return parseCd(cd.data(), cd.size(), 0, n, out);
+}
+
+}

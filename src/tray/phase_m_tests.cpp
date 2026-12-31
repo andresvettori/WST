@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <thread>
+#include <chrono>
 #include <nlohmann/json.hpp>
 
 #define REQUIRE(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); return 1; } } while (0)
@@ -173,6 +175,37 @@ int main() {
             REQUIRE(blocked && blocked->status == 409);
             REQUIRE(c.Get("/api/disk/ls?" + enc, tok)->status == 200);
         }
+    }
+
+    // ---- game library: categories, scan, entries, launch checks ----
+    {
+        using J = nlohmann::json;
+        const fs::path games = root / "libgames";
+        fs::create_directories(games / "sub");
+        std::ofstream(games / "Alpha (1990)(X)(Disk 1 of 2).st") << "x";
+        std::ofstream(games / "Alpha (1990)(X)(Disk 2 of 2).st") << "x";
+        std::ofstream(games / "sub" / "Beta_Game.msa") << "x";
+        auto lib0 = J::parse(c.Get("/api/library", tok)->body);
+        REQUIRE(lib0["categories"].empty() && lib0["entries"].empty());
+        REQUIRE(c.Put("/api/library/categories", tok, J::array({J{{"name", ""}}}).dump(), "application/json")->status == 400);
+        REQUIRE(c.Put("/api/library/categories", tok, J::array({J{{"name", "A"}}, J{{"name", "A"}}}).dump(), "application/json")->status == 400);
+        REQUIRE(c.Put("/api/library/categories", tok, J::array({J{{"name", "Games"}, {"folders", J::array({games.string()})}}}).dump(), "application/json")->status == 200);
+        REQUIRE(c.Post("/api/library/scan", tok, "", "application/json")->status == 200);
+        for (int i = 0; i < 100; ++i) { if (!J::parse(c.Get("/api/library/status", tok)->body)["scanning"].get<bool>()) break; std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+        auto lib1 = J::parse(c.Get("/api/library", tok)->body);
+        REQUIRE(lib1["entries"].size() == 2 && lib1["categories"].size() == 1);
+        std::string alpha;
+        for (const auto& e : lib1["entries"]) if (e["t"] == "Alpha") alpha = e["id"];
+        REQUIRE(!alpha.empty());
+        auto det = J::parse(c.Get("/api/library/entry?id=" + alpha, tok)->body);
+        REQUIRE(det["files"].size() == 2 && det["category"] == "Games");
+        REQUIRE(c.Get("/api/library/entry?id=nope", tok)->status == 404);
+        REQUIRE(c.Post("/api/library/launch", tok, J{{"id", "nope"}}.dump(), "application/json")->status == 404);
+        REQUIRE(c.Get("/api/library")->status == 403);
+        REQUIRE(fs::exists(root / "cfg" / "library" / "library.json"));
+        // dropping the category removes its entries
+        REQUIRE(c.Put("/api/library/categories", tok, "[]", "application/json")->status == 200);
+        REQUIRE(J::parse(c.Get("/api/library", tok)->body)["entries"].empty());
     }
 
     web.stop();

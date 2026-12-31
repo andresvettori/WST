@@ -525,6 +525,101 @@ void WebUi::routes() {
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
         reply(res, 200, {{"ok", true}});
     });
+    // ---- game library: categories mapped to host folders ----
+    auto libFile = [this] { return cfgDir_ / "library" / "library.json"; };
+    auto libEnsure = [this, libFile] { if (!libLoaded_) { libraryLoad(libFile(), lib_); libLoaded_ = true; } };   // call with libMutex_ held
+    svr_->Get("/api/library", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(libMutex_);
+        libEnsure();
+        json cats = json::array(), ents = json::array();
+        for (const auto& c : lib_.categories) cats.push_back({{"name", c.name}, {"folders", c.folders}, {"programs", c.programs}});
+        for (const auto& e : lib_.entries) ents.push_back({{"id", e.id}, {"t", e.title}, {"c", e.category}, {"n", e.files.size()}});
+        reply(res, 200, {{"categories", cats}, {"entries", ents}, {"scanning", scanning_.load()}, {"found", scanFound_.load()}});
+    });
+    svr_->Get("/api/library/status", [this, guard](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        reply(res, 200, {{"scanning", scanning_.load()}, {"found", scanFound_.load()}});
+    });
+    svr_->Get("/api/library/entry", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        std::lock_guard<std::mutex> lk(libMutex_);
+        libEnsure();
+        const std::string id = req.get_param_value("id");
+        for (const auto& e : lib_.entries) if (e.id == id) return reply(res, 200, {{"id", e.id}, {"title", e.title}, {"category", e.category}, {"files", e.files}});
+        reply(res, 404, {{"error", "no such entry"}});
+    });
+    svr_->Put("/api/library/categories", [this, guard, libEnsure, libFile](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        const json b = json::parse(req.body, nullptr, false);
+        if (!b.is_array()) return reply(res, 400, {{"error", "an array of categories is required"}});
+        std::vector<LibCategory> cats;
+        for (const auto& c : b) {
+            if (!c.is_object() || !c.contains("name") || !c["name"].is_string()) return reply(res, 400, {{"error", "every category needs a name"}});
+            LibCategory cat; cat.name = c["name"].get<std::string>();
+            while (!cat.name.empty() && cat.name.back() == ' ') cat.name.pop_back();
+            if (cat.name.empty() || cat.name.size() > 60) return reply(res, 400, {{"error", "category names are 1 to 60 characters"}});
+            for (const auto& o : cats) if (o.name == cat.name) return reply(res, 400, {{"error", "duplicate category: " + cat.name}});
+            if (c.contains("folders") && c["folders"].is_array()) for (const auto& f : c["folders"]) if (f.is_string() && !f.get<std::string>().empty()) cat.folders.push_back(f.get<std::string>());
+            cat.programs = c.value("programs", false);
+            cats.push_back(std::move(cat));
+        }
+        std::lock_guard<std::mutex> lk(libMutex_);
+        libEnsure();
+        lib_.categories = std::move(cats);
+        lib_.entries.erase(std::remove_if(lib_.entries.begin(), lib_.entries.end(), [&](const LibEntry& e) {      // entries of a removed category go away
+            return std::none_of(lib_.categories.begin(), lib_.categories.end(), [&](const LibCategory& c) { return c.name == e.category; }); }), lib_.entries.end());
+        if (!librarySave(libFile(), lib_)) return reply(res, 500, {{"error", "cannot write library.json"}});
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Post("/api/library/scan", [this, guard, libEnsure, libFile](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        if (scanning_.exchange(true)) return reply(res, 200, {{"ok", true}, {"already", true}});
+        if (scanThread_.joinable()) scanThread_.join();
+        std::vector<LibCategory> cats;
+        { std::lock_guard<std::mutex> lk(libMutex_); libEnsure(); cats = lib_.categories; }
+        scanCancel_ = false; scanFound_ = 0;
+        scanThread_ = std::thread([this, cats, libFile] {
+            std::vector<LibEntry> found;
+            libraryScan(cats, found, &scanCancel_, &scanFound_);
+            if (!scanCancel_) {
+                std::lock_guard<std::mutex> lk(libMutex_);
+                lib_.entries = std::move(found);
+                librarySave(libFile(), lib_);
+            }
+            scanning_ = false;
+        });
+        reply(res, 200, {{"ok", true}});
+    });
+    svr_->Post("/api/library/launch", [this, guard, libEnsure](const httplib::Request& req, httplib::Response& res) {
+        if (!guard(req, res)) return;
+        const json b = json::parse(req.body, nullptr, false);
+        if (!b.is_object() || !b.contains("id") || !b["id"].is_string()) return reply(res, 400, {{"error", "id required"}});
+        std::string file;
+        {
+            std::lock_guard<std::mutex> lk(libMutex_);
+            libEnsure();
+            for (const auto& e : lib_.entries) if (e.id == b["id"].get<std::string>()) {
+                const std::size_t i = b.contains("index") && b["index"].is_number_unsigned() ? b["index"].get<std::size_t>() : 0;   // only files the scan found can be started
+                if (i < e.files.size()) file = e.files[i];
+            }
+        }
+        if (file.empty()) return reply(res, 404, {{"error", "no such entry"}});
+        std::error_code ec;
+        const fs::path zipPart = file.find('|') == std::string::npos ? fs::path(file) : fs::path(file.substr(0, file.find('|')));
+        if (!fs::exists(zipPart, ec)) return reply(res, 404, {{"error", "the file is gone: " + file}});
+        const fs::path dir = uiDir_.parent_path();
+        const fs::path worker = dir / L"worker.exe";
+        if (!fs::exists(worker, ec)) return reply(res, 500, {{"error", "worker.exe not found next to wst-tray.exe"}});
+        std::wstring cmd = quoteArg(worker.wstring()) + L" " + quoteArg(wide(file));
+        std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);
+        STARTUPINFOW si{}; si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(worker.c_str(), buf.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, dir.c_str(), &si, &pi))
+            return reply(res, 500, {{"error", "cannot start worker.exe (error " + std::to_string(GetLastError()) + ")"}});
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        reply(res, 200, {{"ok", true}});
+    });
     // ---- disk image editor (FAT12/16 images: floppies and hard disks) ----
     svr_->Get("/api/disk/info", [this, guard](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
@@ -630,6 +725,8 @@ bool WebUi::start(std::string& error) {
 }
 
 void WebUi::stop() {
+    scanCancel_ = true;
+    if (scanThread_.joinable()) scanThread_.join();
     if (svr_) svr_->stop();
     if (thread_.joinable()) thread_.join();
 }

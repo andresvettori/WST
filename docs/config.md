@@ -224,3 +224,13 @@ A ZIP that has **no floppy image** but a program (in the root or in any folder) 
 - Which program: the shallowest one, then the one named like the archive, then natural order. Use `archive.zip|folder/GAME.PRG` to pick another one.
 - A ZIP with both floppy images and programs boots the floppy image unless `archive.zip|PROGRAM.PRG` names the program.
 - Entries with `..`, absolute paths or drive letters are refused. A ZIP with a program is opened from Explorer ("Open with"), the tray or the command line; dropping it on a running window only accepts ZIPs with floppy images.
+
+## Library (tray: "Games & software")
+
+A catalogue of your games and software. **Categories** map names (Games, Utilities, Demos, DTP…) to folders of the computer; each category is scanned recursively for floppy images (`.st`, `.msa`, `.stx`), ZIP files with disk images and, if "Also list programs" is ticked, programs (`.prg`, `.app`, `.tos`, `.ttp`) and ZIPs that only hold programs. Nothing is copied or modified in those folders.
+
+- Several dumps of one game and the disks of a multi-disk game become **one title** per category (the title comes from the file name: dump tags, `(1990)(Publisher)`, `[a]`, `Disk 1 of 3`, `_Dump0`, `.scp.HxC` are dropped, `Night Breed, The` becomes `The Night Breed`). The files of a title are listed in natural order and the first one is started; the details panel starts any of them.
+- ZIPs with more than 24 disk images are treated as collections and skipped.
+- The list is kept in `<config>/library/library.json` (categories and titles). "Rescan" and "Save and scan" rebuild it; the scan runs in the background and the page shows its progress. Removing a category removes its titles.
+- The page has a filter box and a category list; a click shows the files of the title, double click (or "Start") opens it like any file: the worker resolves the profile of the file kind, the folder and the program as usual.
+- `wst_webui_dev <ui folder> <config folder>` serves the page on a loopback port for development.

@@ -5,6 +5,7 @@
 #include "midi_stream.h"
 #include "stx_image.h"
 #include "zip_archive.h"
+#include "library.h"
 #include "atari_dma_fdc.h"
 #include "fat_image.h"
 #include "gem_meta.h"
@@ -983,6 +984,51 @@ static int testZip() {
     return 0;
 }
 
+static int testLibrary() {
+    using namespace wst;
+    namespace fsx = std::filesystem;
+    struct T { const char* in; const char* want; };
+    const T titles[] = {
+        {"TurboOutRun_Kixx_Disk1of1_AtariST_Dump1.scp.HxC.stx", "Turbo Out Run Kixx"},
+        {"1943_Kixx_Disk1Of1_AtariST_Dump0.scp.image.aufit.1.3.stx", "1943 Kixx"},
+        {"GoldenAxe_16Blitz_Disk1Of2_AtariST_Dump0.scp.HxC.stx", "Golden Axe 16 Blitz"},
+        {"Night Breed - Interactive Movie, The (1990)(Ocean)(GB)(M3)(Disk 1 of 3).stx", "The Night Breed - Interactive Movie"},
+        {"Black Tiger (1989)(U.S. Gold)[!].stx", "Black Tiger"},
+        {"Bolo_ASH.stx", "Bolo ASH"},
+        {"another world delphine software fr.st", "Another World Delphine Software Fr"},
+        {"Prince of Persia (1990)(Domark)[cr Elite](Disk 2 of 2).st", "Prince of Persia"},
+    };
+    for (const T& t : titles) if (libraryTitle(t.in) != t.want) { std::fprintf(stderr, "LIBRARY: title of '%s' is '%s', expected '%s'\n", t.in, libraryTitle(t.in).c_str(), t.want); return 1; }
+    if (libraryKey("The Night Breed") != libraryKey("Night Breed")) { std::fprintf(stderr, "LIBRARY: keys differ for 'The'\n"); return 1; }
+    const fsx::path dir = fsx::temp_directory_path() / "wst-library-test";
+    std::error_code ec; fsx::remove_all(dir, ec);
+    fsx::create_directories(dir / "games" / "sub", ec); fsx::create_directories(dir / "utils", ec);
+    auto touch = [](const fsx::path& p) { std::ofstream o(p, std::ios::binary); o << "x"; };
+    touch(dir / "games" / "Game One (1990)(X)(Disk 2 of 2).st"); touch(dir / "games" / "Game One (1990)(X)(Disk 1 of 2).st");
+    touch(dir / "games" / "sub" / "Game_One_Dump0.scp.HxC.stx"); touch(dir / "games" / "sub" / "Other Game.msa");
+    touch(dir / "games" / "readme.txt"); touch(dir / "games" / "tool.prg"); touch(dir / "utils" / "Packer 2.prg"); touch(dir / "utils" / "disk.st");
+    std::vector<LibCategory> cats(2);
+    cats[0].name = "Games"; cats[0].folders = {(dir / "games").string(), (dir / "nowhere").string()};
+    cats[1].name = "Utils"; cats[1].folders = {(dir / "utils").string()}; cats[1].programs = true;
+    std::vector<LibEntry> es; std::atomic<unsigned> found{0};
+    libraryScan(cats, es, nullptr, &found);
+    // Games: "Game One" (3 files grouped: 2 disks + a dump), "Other Game"; no programs in Games. Utils: "Packer 2" and "disk"
+    if (es.size() != 4) { std::fprintf(stderr, "LIBRARY: %zu entries, expected 4\n", es.size()); return 1; }
+    const LibEntry* g1 = nullptr; for (const auto& e : es) if (e.category == "Games" && e.title == "Game One") g1 = &e;
+    if (!g1 || g1->files.size() != 3 || g1->files[0].find("Disk 1 of 2") == std::string::npos || g1->files[1].find("Disk 2 of 2") == std::string::npos) { std::fprintf(stderr, "LIBRARY: Game One not grouped/ordered\n"); return 1; }
+    bool prg = false; for (const auto& e : es) if (e.category == "Utils" && e.title == "Packer 2") prg = true;
+    if (!prg || found == 0) { std::fprintf(stderr, "LIBRARY: program of a category with programs missing\n"); return 1; }
+    std::vector<LibEntry> again; libraryScan(cats, again);
+    if (again.size() != es.size() || again[0].id != es[0].id) { std::fprintf(stderr, "LIBRARY: ids are not stable\n"); return 1; }
+    Library lib; lib.categories = cats; lib.entries = es;
+    const fsx::path jf = dir / "cfg" / "library.json";
+    Library back;
+    if (!librarySave(jf, lib) || !libraryLoad(jf, back) || back.entries.size() != es.size() || back.categories.size() != 2 || !back.categories[1].programs || back.entries[0].files != es[0].files) { std::fprintf(stderr, "LIBRARY: save/load failed\n"); return 1; }
+    fsx::remove_all(dir, ec);
+    std::fprintf(stderr, "LIBRARY: ok\n");
+    return 0;
+}
+
 static int testStx() {
     using namespace wst;
     auto le16 = [](std::vector<std::uint8_t>& v, unsigned x) { v.push_back(x & 255); v.push_back((x >> 8) & 255); };
@@ -1133,6 +1179,7 @@ int main(int argc, char** argv) {
     if (int rc = testFatImage()) return rc;
     if (int rc = testStx()) return rc;
     if (int rc = testZip()) return rc;
+    if (int rc = testLibrary()) return rc;
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;

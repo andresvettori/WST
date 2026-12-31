@@ -14,6 +14,7 @@ struct ZipEntry {
 };
 
 bool zipList(const std::vector<std::uint8_t>& zip, std::vector<ZipEntry>& out);
+bool zipListFile(const std::string& path, std::vector<ZipEntry>& out);   // reads only the end of the file (central directory): cheap for big archives
 bool zipExtract(const std::vector<std::uint8_t>& zip, const ZipEntry& e, std::vector<std::uint8_t>& out);   // checks the CRC-32
 std::uint32_t zipCrc32(const std::uint8_t* d, std::size_t n);
 bool inflateRaw(const std::uint8_t* in, std::size_t inSize, std::vector<std::uint8_t>& out, std::size_t expected);

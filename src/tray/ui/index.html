@@ -24,6 +24,18 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
 .set{font-size:12px;color:var(--dim)}.ov{border-left:3px solid var(--acc);padding-left:8px}
 #msg{min-height:20px;margin-top:8px}.ok{color:var(--acc)}.bad{color:var(--err)}
 .inst{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.inst .n{flex:1}
+section.wide{max-width:none}
+.libbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}.libbar input{max-width:360px}
+.libwrap{display:grid;grid-template-columns:190px 1fr;gap:16px}
+#lcatlist button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--fg);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
+#lcatlist button.on{background:#2a3b33}#lcatlist button:hover{background:#252a31}#lcatlist .n{float:right;color:var(--dim);font-size:12px}
+#lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
+.card:hover{border-color:#44505e}.card.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.card .art{height:96px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:#fff;text-shadow:0 1px 3px #0008}
+.card .t{padding:8px 10px 2px;font-size:13px;line-height:1.25;min-height:36px}.card .s{padding:0 10px 8px;font-size:11px;color:var(--dim)}
+#ldetail{position:sticky;bottom:0;margin-top:14px}#ldetail .f{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:12px}#ldetail .f span{flex:1;word-break:break-all;color:var(--dim)}
+.crow{border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px}.crow .fl{display:flex;gap:6px;margin:4px 0}
 </style></head><body>
 <header><h1>WST Settings</h1><span class="sp"></span><span class="set" id="scopeLabel"></span>
 <button class="b pri" id="save">Save</button></header>
@@ -36,6 +48,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
 <button data-scope="tos">TOS programs (.tos / .ttp)</button>
 <button data-scope="folder">A folder…</button>
 <button data-scope="program">One program…</button>
+<h2>Library</h2><button data-tab="library">Games &amp; software</button>
 <h2>Machines</h2><button data-tab="profiles">Profiles</button>
 <h2>Disks</h2><button data-tab="disks">Disk images</button>
 <h2>Running</h2><button data-tab="instances">Instances</button>
@@ -130,6 +143,17 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 4px;text-align:left}
   </div>
   <div class="set" style="margin-top:6px">Names on the disk are 8.3 (upper case); longer Windows names are shortened. Changes go straight into the image file, so close any emulator that uses it first. Images with a saved overlay cannot be edited.</div>
  </fieldset>
+</div>
+<div class="tab" data-tab="library">
+ <div class="libbar"><input id="lfilter" placeholder="Filter titles…" autocomplete="off"><button class="b" id="lscan">Rescan</button><button class="b" id="lcats">Categories…</button><span id="lstat" class="set"></span></div>
+ <fieldset id="lcatedit" style="display:none"><legend>Categories</legend>
+  <div class="set" style="margin-bottom:8px">Each category scans its folders (and their sub folders) for floppy images (.st .msa .stx), ZIP files with disk images and, if ticked, programs (.prg .app .tos .ttp). Several dumps and the disks of one game become a single title.</div>
+  <div id="lcrows"></div>
+  <div class="row"><button class="b" id="lcadd">Add category</button><button class="b pri" id="lcsave">Save and scan</button><button class="b" id="lccancel">Cancel</button></div>
+  <div id="lcmsg" style="min-height:20px;margin-top:6px"></div>
+ </fieldset>
+ <div class="libwrap"><div id="lcatlist"></div><div><div id="lgrid"></div><div id="lmore" style="display:none;margin-top:10px"><button class="b" id="lmorebtn">Show more</button></div><div id="lempty" class="set" style="display:none;padding:12px 4px"></div></div></div>
+ <fieldset id="ldetail" style="display:none"><legend id="ldtitle"></legend><div id="ldfiles"></div><div class="row" style="margin-top:8px"><button class="b pri" id="ldstart">Start</button><button class="b" id="ldclose">Close</button></div><div id="ldmsg" style="min-height:18px;margin-top:6px"></div></fieldset>
 </div>
 <datalist id="dl-midiout"></datalist><datalist id="dl-midiin"></datalist>
 <div class="tab" data-tab="instances"><fieldset><legend>Running programs</legend><div id="insts"></div></fieldset></div>
@@ -384,6 +408,52 @@ $('#dcreate').onclick=async()=>{
  b.path=r.path;b.label=$('#dlabel').value.trim();b.overwrite=true;
  try{await api('POST','/api/disk/new',b);$('#dnew').style.display='none';$('#dpath').value=r.path;dmsg('Image created.',0);await diskOpen()}catch(e){dmsg(e.message,1)}};
 $('nav [data-tab=disks]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='disks'))};
-$('nav').addEventListener('click',()=>{const on=$('nav button.on');const pr=on&&(on.dataset.tab==='profiles'||on.dataset.tab==='disks');$('#save').style.display=pr?'none':'';$('#scopeLabel').style.display=pr?'none':''});
+// ---- game library ----
+let LIB={categories:[],entries:[]},LCAT='',LSEL=null,LSHOW=300,LPOLL=0;
+const lhue=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h};
+function lcsmsg(t,bad){const m=$('#lcmsg');m.textContent=t;m.className=bad?'bad':'ok'}
+async function libLoad(){try{LIB=await api('GET','/api/library');libDraw();libStatus(LIB)}catch(e){$('#lstat').textContent=e.message}}
+function libStatus(r){const s=$('#lstat');s.textContent=r.scanning?'Scanning… '+r.found+' files looked at':(LIB.entries.length+' titles');if(r.scanning&&!LPOLL)LPOLL=setInterval(libPoll,700);if(!r.scanning&&LPOLL){clearInterval(LPOLL);LPOLL=0}$('#lscan').disabled=!!r.scanning}
+async function libPoll(){try{const r=await api('GET','/api/library/status');if(!r.scanning){clearInterval(LPOLL);LPOLL=0;await libLoad()}else libStatus(r)}catch(e){clearInterval(LPOLL);LPOLL=0}}
+function libDraw(){
+ const cl=$('#lcatlist');cl.innerHTML='';
+ const count=c=>LIB.entries.filter(e=>!c||e.c===c).length;
+ for(const c of ['',...LIB.categories.map(x=>x.name)]){const b=el('button',{className:LCAT===c?'on':'',onclick:()=>{LCAT=c;LSHOW=300;libDraw()}});b.append(c||'All',el('span',{className:'n',textContent:count(c)}));cl.append(b)}
+ const q=$('#lfilter').value.trim().toLowerCase();
+ const list=LIB.entries.filter(e=>(!LCAT||e.c===LCAT)&&(!q||e.t.toLowerCase().includes(q)));
+ const g=$('#lgrid');g.innerHTML='';
+ list.slice(0,LSHOW).forEach(e=>{const ini=e.t.replace(/^the /i,'').split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'?';
+  const art=el('div',{className:'art',textContent:ini});art.style.background='linear-gradient(135deg,hsl('+lhue(e.t)+' 45% 32%),hsl('+((lhue(e.t)+50)%360)+' 50% 20%))';
+  const card=el('div',{className:'card'+(LSEL&&LSEL.id===e.id?' sel':''),title:e.t},[art,el('div',{className:'t',textContent:e.t}),el('div',{className:'s',textContent:(LCAT?'':e.c+' · ')+(e.n>1?e.n+' files':'1 file')})]);
+  card.onclick=()=>libSelect(e);card.ondblclick=()=>libStart(e.id,0);g.append(card)});
+ $('#lmore').style.display=list.length>LSHOW?'block':'none';
+ const em=$('#lempty');em.style.display=list.length?'none':'block';
+ em.textContent=!LIB.categories.length?'No categories yet. Use "Categories…" to map folders of your computer to categories (Games, Utilities, Demos…).':(LIB.entries.length?'Nothing matches.':'Nothing found yet: press "Rescan".')
+}
+async function libSelect(e){LSEL=e;libDraw();const d=await api('GET','/api/library/entry?id='+encodeURIComponent(e.id));const box=$('#ldfiles');box.innerHTML='';$('#ldtitle').textContent=d.title+'  ·  '+d.category;$('#ldmsg').textContent='';
+ d.files.forEach((f,i)=>{const row=el('div',{className:'f'},[el('span',{textContent:f})]);if(d.files.length>1)row.append(el('button',{className:'b',textContent:'Start',onclick:()=>libStart(d.id,i)}));box.append(row)});
+ $('#ldstart').onclick=()=>libStart(d.id,0);$('#ldetail').style.display='block'}
+async function libStart(id,i){const m=$('#ldmsg');try{await api('POST','/api/library/launch',{id,index:i});m.textContent='Started.';m.className='ok'}catch(e){m.textContent=e.message;m.className='bad';$('#ldetail').style.display='block'}}
+$('#lfilter').oninput=()=>{LSHOW=300;libDraw()};
+$('#lmorebtn').onclick=()=>{LSHOW+=300;libDraw()};
+$('#ldclose').onclick=()=>{$('#ldetail').style.display='none';LSEL=null;libDraw()};
+$('#lscan').onclick=async()=>{try{await api('POST','/api/library/scan');LIB.scanning=true;libStatus({scanning:true,found:0})}catch(e){$('#lstat').textContent=e.message}};
+// category editor
+function lcRow(c){
+ const row=el('div',{className:'crow'}),name=el('input',{value:c.name,placeholder:'Category name (Games, Utilities, Demos…)'});
+ const fl=el('div');const addF=v=>{const i=el('input',{value:v,placeholder:'Folder on this computer'});const b=el('button',{className:'b',textContent:'Browse',type:'button',onclick:()=>pickInto(i,'folder','')});const x=el('button',{className:'b',textContent:'×',type:'button',title:'Remove the folder',onclick:()=>f.remove()});const f=el('div',{className:'fl'},[i,b,x]);fl.append(f)};
+ (c.folders.length?c.folders:['']).forEach(addF);
+ const prog=el('input',{type:'checkbox',checked:!!c.programs});
+ row.append(name,fl,el('div',{className:'row',style:'align-items:center'},[el('button',{className:'b',textContent:'Add folder',type:'button',onclick:()=>addF('')}),el('label',{style:'display:flex;gap:6px;align-items:center;margin:0'},[prog,document.createTextNode('Also list programs (.prg .app .tos .ttp)')]),el('span',{style:'flex:1'}),el('button',{className:'b',textContent:'Remove category',type:'button',onclick:()=>row.remove()})]));
+ row.get=()=>({name:name.value.trim(),folders:[...fl.querySelectorAll('input')].map(i=>i.value.trim()).filter(Boolean),programs:prog.checked});return row}
+$('#lcats').onclick=()=>{const r=$('#lcrows');r.innerHTML='';(LIB.categories.length?LIB.categories:[{name:'Games',folders:[],programs:false}]).forEach(c=>r.append(lcRow(c)));$('#lcmsg').textContent='';$('#lcatedit').style.display='block'};
+$('#lcadd').onclick=()=>$('#lcrows').append(lcRow({name:'',folders:[],programs:false}));
+$('#lccancel').onclick=()=>$('#lcatedit').style.display='none';
+$('#lcsave').onclick=async()=>{const cats=[...$('#lcrows').children].map(r=>r.get());if(cats.some(c=>!c.name)){lcsmsg('Every category needs a name.',1);return}
+ try{await api('PUT','/api/library/categories',cats);await api('POST','/api/library/scan');$('#lcatedit').style.display='none';LCAT='';await libLoad();libStatus({scanning:true,found:0})}catch(e){lcsmsg(e.message,1)}};
+$('nav [data-tab=library]').onclick=e=>{$$('nav button').forEach(x=>x.classList.toggle('on',x===e.target));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab==='library'));libLoad()};
+$('nav').addEventListener('click',()=>{const on=$('nav button.on');const pr=on&&(on.dataset.tab==='profiles'||on.dataset.tab==='disks'||on.dataset.tab==='library');$('#save').style.display=pr?'none':'';$('#scopeLabel').style.display=pr?'none':''});
+$('nav').addEventListener('click',()=>{const on=$('nav button.on');document.querySelector('section').classList.toggle('wide',!!on&&on.dataset.tab==='library')});
 load();
+if(location.hash==='#library')setTimeout(()=>$('nav [data-tab=library]').click(),1500);
 </script></body></html>

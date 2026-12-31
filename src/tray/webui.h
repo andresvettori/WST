@@ -5,6 +5,9 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <atomic>
+#include <mutex>
+#include "library.h"
 
 namespace httplib { class Server; }
 
@@ -23,6 +26,13 @@ private:
     void routes();
     bool authorized(const void* req) const;
     std::filesystem::path uiDir_, cfgDir_;
+    // game library (categories mapped to host folders, scanned entries); see library.h
+    std::mutex libMutex_;
+    Library lib_;
+    bool libLoaded_ = false;
+    std::atomic<bool> scanning_{false}, scanCancel_{false};
+    std::atomic<unsigned> scanFound_{0};
+    std::thread scanThread_;
     std::unique_ptr<httplib::Server> svr_;
     std::thread thread_;
     std::string token_;

@@ -15,3 +15,6 @@ if(BUILD_TESTING)
     target_link_libraries(wst_phase_m_tests PRIVATE wst_webui)
     add_test(NAME wst_phase_m COMMAND wst_phase_m_tests)
 endif()
+
+add_executable(wst_webui_dev webui_dev.cpp)
+target_link_libraries(wst_webui_dev PRIVATE wst_webui)
