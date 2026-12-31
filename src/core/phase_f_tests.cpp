@@ -49,7 +49,7 @@ static int testFdc() {
     REQUIRE(f.irq());
     const std::uint8_t st = rd(f, 0xFF8605);         // reading status clears INTRQ
     REQUIRE(!f.irq());
-    REQUIRE((st & 0x01) == 0 && (st & 0x04) != 0 && (st & 0x80) == 0);
+    REQUIRE((st & 0x01) == 0 && (st & 0x04) != 0 && (st & 0x80) != 0);   // bit 7 = motor on (WD1772)
 
     // Seek to track 5 with data register protocol.
     setMode(f, 0x86); f.write(0xFF8605, 5);          // data reg = 5

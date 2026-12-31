@@ -204,7 +204,7 @@ std::uint8_t AtariDmaFdc::readStatus() {
     intrq_ = false;                                       // reading status clears INTRQ
     std::uint8_t s = status_ & ~(kNotReady | 0x40);
     if (drive_ >= 0 && (disks_[drive_].writeProtected || !disks_[drive_].present()) && (typeI_ || (command_ & 0xE0) == 0xA0)) s |= 0x40;
-    if (!ready()) s |= kNotReady;
+    if (!ready() || cycles_ < motorUntil_ || (status_ & kBusy)) s |= kNotReady;   // bit 7 = motor on (WD1772; Hatari: 0x80 after a read sector, which Night Breed checks)
     if (typeI_) {
         s &= ~(kTrack0 | 0x02);
         if (drive_ >= 0 && head_[drive_] == 0) s |= kTrack0;
@@ -285,6 +285,7 @@ void AtariDmaFdc::writeCommand(std::uint8_t cmd) {
     intrq_ = false;
     command_ = cmd;
     status_ = kBusy;
+    motorUntil_ = cycles_ + 9 * kRevolution;                       // the motor spins for 9 revolutions after a command
     FloppyImage* img = image();
     static constexpr unsigned rateMs[4] = {6, 12, 2, 3};
     const unsigned stepCycles = rateMs[cmd & 3] * kCyclesPerMs;

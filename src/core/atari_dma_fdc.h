@@ -77,6 +77,7 @@ private:
     unsigned head_[2] = {0, 0};                          // physical head track per drive
     Op op_ = Op::None;
     std::int64_t countdown_ = 0;
+    std::uint64_t motorUntil_ = 0;   // cycle until which the drive motor is on (status bit 7)
     std::uint64_t cycles_ = 0;
     std::array<FloppyImage, 2> disks_{};
     AtariAcsi acsi_;
