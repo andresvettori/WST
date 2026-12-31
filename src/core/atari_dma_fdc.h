@@ -95,6 +95,12 @@ private:
     void finishRead();
     void finishWrite();
     void finishReadStx(FloppyImage& img);
+    struct StxSeg { const StxSector* sc = nullptr; std::int64_t start = 0, end = 0; unsigned done = 0; std::vector<std::uint8_t> buf; };
+    std::vector<StxSeg> stxSegs_;                         // sectors being transferred by the running Read Sector
+    std::uint8_t stxFinal_ = 0;                           // status bits the running command ends with
+    unsigned stxLastSector_ = 0;
+    bool stxDmaErr_ = false;
+    void stxSync(std::int64_t now);
     std::int64_t stxPlan(FloppyImage& img);               // cycles until the command completes on an STX image; picks the sector
     int stxSel_ = -1;
 };

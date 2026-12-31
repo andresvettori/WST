@@ -31,6 +31,7 @@ std::uint8_t* FloppyImage::sector(unsigned t, unsigned s, unsigned n) {
 }
 
 void AtariDmaFdc::reset() {
+    stxSegs_.clear();
     dmaAddress_ = 0;
     sectorCount_ = 0;
     mode_ = 0;
@@ -213,6 +214,7 @@ std::uint8_t AtariDmaFdc::readStatus() {
 }
 
 std::uint8_t AtariDmaFdc::read(std::uint32_t a) {
+    if (!stxSegs_.empty() && a >= 0xFF8605 && a <= 0xFF860D) stxSync(std::int64_t(cycles_));   // an STX read in progress: bring the DMA up to date
     switch (a) {
     case 0xFF8605:
         if (mode_ & 0x10) return static_cast<std::uint8_t>(sectorCount_);
@@ -265,6 +267,7 @@ void AtariDmaFdc::writeCommand(std::uint8_t cmd) {
     static const bool trace = std::getenv("WST_FDC_TRACE") != nullptr;
     if (trace) std::fprintf(stderr, "FDC t=%llu cmd %02X trk=%u sec=%u data=%u side=%d drv=%d dma=%06X cnt=%u\n", (unsigned long long)(cycles_ / 8000), cmd, track_, sector_, data_, side_, drive_, unsigned(dmaAddress_), sectorCount_);
     if ((cmd & 0xF0) == 0xD0) {                                    // force interrupt
+        if (!stxSegs_.empty()) { stxSync(std::int64_t(cycles_)); stxSegs_.clear(); }   // keep what was already transferred
         const bool wasBusy = (status_ & kBusy) != 0;
         op_ = Op::None;
         countdown_ = 0;
@@ -389,13 +392,20 @@ void AtariDmaFdc::finishWrite() {
 // ---- Pasti .STX images ----------------------------------------------------------------------------------------
 // The disk spins at 300 RPM: a track of N MFM bytes takes N * 256 cycles of the 8 MHz FDC clock. A sector's ID
 // field sits at bitPosition (just after the $FE address mark); commands wait for the index-relative position of
-// the wanted ID field, so protections that time sectors see plausible delays.
+// the wanted ID field. Read Sector builds a plan: each sector's data is delivered to the DMA progressively
+// (16-byte blocks, byte by byte over the sector's read time) because some loaders poll the DMA address while the
+// read is running. stxSync() moves the bytes that are due; it runs whenever the DMA registers are read, when a
+// command is forced to end, and at completion.
 std::int64_t AtariDmaFdc::stxPlan(FloppyImage& img) {
     constexpr std::int64_t kMfmByte = 256;
     stxSel_ = -1;
+    stxSegs_.clear();
+    stxFinal_ = 0;
+    stxDmaErr_ = false;
     const StxTrack* t = img.stx->find(head_[drive_], side_);
     const std::int64_t rev = t ? std::int64_t(t->bytes) * kMfmByte : std::int64_t(kRevolution);
     if (op_ == Op::ReadTrack) return rev + rev / 10;
+    if (op_ == Op::ReadSector) stxFinal_ = kRnf;
     if (!t || t->sectors.empty()) return 5 * rev;                 // nothing to find: five revolutions, then RNF
     const std::int64_t pos = std::int64_t(cycles_ % std::uint64_t(rev));
     std::int64_t best = -1;
@@ -410,42 +420,79 @@ std::int64_t AtariDmaFdc::stxPlan(FloppyImage& img) {
         if (best < 0 || delay < best) { best = delay; stxSel_ = int(i); }
     }
     if (stxSel_ < 0) return 5 * rev;
-    std::int64_t cycles = best + 10 * kMfmByte;                   // the ID field itself
-    if (op_ == Op::ReadSector) {
-        const StxSector& s = t->sectors[stxSel_];
-        cycles += std::int64_t(s.readTime ? s.readTime : s.size * 32u) * 8;
-        if ((command_ & 0x10) && sectorCount_ > 1) cycles += std::int64_t(sectorCount_ - 1) * 512 * 32 * 8;
+    if (op_ != Op::ReadSector) return std::max<std::int64_t>(best + 10 * kMfmByte, kCyclesPerMs);
+
+    static unsigned rng = 0x2545F491u;
+    const std::int64_t base = std::int64_t(cycles_);
+    std::int64_t tm = best;                                       // time (from now) at which the current ID field starts
+    unsigned want = sector_, left = sectorCount_;
+    const StxSector* s = &t->sectors[stxSel_];
+    stxFinal_ = 0;
+    while (true) {
+        tm += 10 * kMfmByte;                                      // the ID field
+        if (s->rnf()) { tm += 5 * rev; stxFinal_ |= kRnf; break; }
+        if (left == 0) { stxDmaErr_ = true; break; }
+        StxSeg g;
+        g.sc = s;
+        g.start = base + tm + 38 * kMfmByte;                      // GAP3a + GAP3b + 3xA1 + FB
+        const std::int64_t dur = std::int64_t(s->readTime ? s->readTime : s->size * 32u) * 8;
+        g.end = g.start + dur;
+        g.buf = s->data;
+        if (!s->fuzzy.empty())                                    // fuzzy bits read as random
+            for (unsigned i = 0; i < s->size; ++i) {
+                rng = rng * 1664525u + 1013904223u;
+                g.buf[i] = std::uint8_t((g.buf[i] & s->fuzzy[i]) | (std::uint8_t(rng >> 24) & ~s->fuzzy[i]));
+            }
+        stxSegs_.push_back(std::move(g));
+        tm = (g.end - base) + 2 * kMfmByte;                       // data CRC
+        --left;
+        if (s->deleted()) stxFinal_ |= 0x20;
+        if (s->crcError()) { stxFinal_ |= kCrc; break; }
+        if (!(command_ & 0x10)) break;
+        ++want;
+        if (left == 0) break;
+        const StxSector* n = nullptr;
+        std::int64_t bestN = -1;
+        for (const auto& c : t->sectors)
+            if (c.idTrack == track_ && c.idSector == want && !(c.rnf() && c.crcError())) {
+                std::int64_t d = std::int64_t(c.bitPosition) * 32 - 4 * kMfmByte - (pos + tm) % rev;
+                if (d < 0) d += rev;
+                if (bestN < 0 || d < bestN) { bestN = d; n = &c; }
+            }
+        if (!n) { tm += 5 * rev; stxFinal_ |= kRnf; break; }
+        tm += bestN;
+        s = n;
     }
-    return std::max<std::int64_t>(cycles, kCyclesPerMs);
+    stxLastSector_ = want;
+    return std::max<std::int64_t>(tm, kCyclesPerMs);
 }
 
-void AtariDmaFdc::finishReadStx(FloppyImage& img) {
-    const bool multi = (command_ & 0x10) != 0;
-    const StxTrack* t = img.stx->find(head_[drive_], side_);
-    static unsigned rng = 0x2545F491u;
-    while (true) {
-        if (!t) { status_ |= kRnf; break; }
-        const StxSector* sc = nullptr;
-        for (const auto& s : t->sectors)
-            if (s.idTrack == track_ && s.idSector == sector_ && !(s.rnf() && s.crcError())) { sc = &s; break; }
-        if (!sc || sc->rnf()) { status_ |= kRnf; break; }
-        if (sectorCount_ == 0 || !ram_ || dmaAddress_ + sc->size > ramSize_) { dmaError_ = sectorCount_ != 0; break; }
-        std::uint8_t* dst = ram_ + dmaAddress_;
-        std::memcpy(dst, sc->data.data(), sc->size);
-        if (!sc->fuzzy.empty())                                   // fuzzy bits read as random
-            for (unsigned i = 0; i < sc->size; ++i) {
-                rng = rng * 1664525u + 1013904223u;
-                dst[i] = std::uint8_t((dst[i] & sc->fuzzy[i]) | (std::uint8_t(rng >> 24) & ~sc->fuzzy[i]));
+void AtariDmaFdc::stxSync(std::int64_t now) {
+    while (!stxSegs_.empty()) {
+        StxSeg& g = stxSegs_.front();
+        if (now <= g.start) break;
+        const unsigned total = g.sc->size;
+        const unsigned upto = now >= g.end ? total : (unsigned(std::int64_t(total) * (now - g.start) / (g.end - g.start)) & ~15u);
+        if (upto > g.done) {
+            const unsigned n = upto - g.done;
+            if (ram_ && std::size_t(dmaAddress_) + n <= ramSize_) {
+                std::memcpy(ram_ + dmaAddress_, g.buf.data() + g.done, n);
+                if (dmaWriteHook_) dmaWriteHook_(dmaAddress_, n);
             }
-        if (dmaWriteHook_) dmaWriteHook_(dmaAddress_, sc->size);
-        dmaAddress_ += sc->size;
-        --sectorCount_;
-        if (sc->deleted()) status_ |= 0x20;                       // record type: deleted data mark
-        if (sc->crcError()) { status_ |= kCrc; break; }
-        if (!multi) break;
-        ++sector_;
-        if (sectorCount_ == 0) break;
+            dmaAddress_ += n;
+            g.done = upto;
+        }
+        if (g.done < total) break;
+        sectorCount_ = sectorCount_ > 0 ? sectorCount_ - 1 : 0;
+        stxSegs_.erase(stxSegs_.begin());
     }
+}
+
+void AtariDmaFdc::finishReadStx(FloppyImage&) {
+    stxSync(INT64_MAX);
+    status_ |= stxFinal_;
+    sector_ = static_cast<std::uint8_t>(stxLastSector_);
+    if (stxDmaErr_) dmaError_ = true;
     intrq_ = true;
 }
 
