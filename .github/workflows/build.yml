@@ -29,7 +29,7 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 90
     env:
-      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+      WST_VCPKG: ${{ github.workspace }}\vcpkg                  # not VCPKG_ROOT: msvc-dev-cmd overwrites that with the copy bundled in Visual Studio
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
       - uses: actions/checkout@v4
@@ -45,9 +45,10 @@ jobs:
       - name: vcpkg (pinned to the manifest baseline)
         shell: pwsh
         run: |
-          git clone https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT
-          git -C $env:VCPKG_ROOT checkout $env:VCPKG_COMMIT
-          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+          git clone https://github.com/microsoft/vcpkg.git $env:WST_VCPKG
+          git -C $env:WST_VCPKG checkout $env:VCPKG_COMMIT
+          & "$env:WST_VCPKG\bootstrap-vcpkg.bat" -disableMetrics
+          "VCPKG_ROOT=$env:WST_VCPKG" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV   # the preset reads it from the next steps on
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
 
       - name: Cache vcpkg packages
