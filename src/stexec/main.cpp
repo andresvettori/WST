@@ -115,16 +115,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (argc >= 2) {
         const std::wstring a1 = argv[1];
         std::string err;
+        // --quiet (installer): no message boxes, the exit code tells the result
+        bool def = false, quiet = false;
+        for (int i = 2; i < argc; ++i) { if (std::wstring(argv[i]) == L"--default") def = true; else if (std::wstring(argv[i]) == L"--quiet") quiet = true; }
         if (a1 == L"--register") {
-            const bool def = argc >= 3 && std::wstring(argv[2]) == L"--default";
-            if (!wst::registerAssociations(self, def, err)) { message(widen(err), true); return 1; }
-            message(def ? L"WST is now the default handler for .PRG .TOS .TTP .APP .ST .MSA."
+            if (!wst::registerAssociations(self, def, err)) { if (!quiet) message(widen(err), true); return 1; }
+            if (!quiet) message(def ? L"WST is now the default handler for .PRG .TOS .TTP .APP .ST .MSA."
                         : L"WST added to \"Open with\" for .PRG .TOS .TTP .APP .ST .MSA.\nUse --register --default to make it the default.", false);
             return 0;
         }
         if (a1 == L"--unregister") {
             wst::unregisterAssociations(err);
-            message(L"WST file associations removed.", false);
+            if (!quiet) message(L"WST file associations removed.", false);
             return 0;
         }
     }

@@ -20,6 +20,21 @@
       }
     },
     {
+      "name": "ci-release",
+      "displayName": "CI Release (GitHub Actions, Windows ARM64; vcpkg from VCPKG_ROOT)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/ci-release",
+      "architecture": {
+        "value": "arm64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "arm64-windows",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "windows-msvc-debug",
       "displayName": "Windows MSVC Debug",
       "inherits": "windows-msvc-base",

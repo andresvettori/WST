@@ -1106,3 +1106,10 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Run-time check on the TT: a hand-assembled PRG started from `\AUTO` under TOS 3.06 (68030mmu, 32 MHz, caches off) runs `FMOVE.L #2,FP0; FSQRT; FMOVE.D FP0,(A0)`, `FMOVECR #0,FP2` and `FMOVE.L #1,FP1; FATAN` and the stored doubles are `3FF6A09E667F3BCD` (sqrt 2), `400921FB54442D18` (pi) and `3FE921FB54442D18` (pi/4): exact.
 - EmuTOS 256K on a 68030 sets the `_FPU` cookie from what it finds: `0` with `none`, `0x00040000` with the 68881 and `0x00060000` with the 68882, so it tells the two coprocessors apart (FSAVE frame size).
 - Not covered (Moira limits): FSAVE exception/busy frames, packed decimal on the 68040, FPU timing.
+
+## Installer and build pipeline
+
+- `installer/wst.iss` (Inno Setup 6, ARM64 only, per-user, no elevation), `scripts/package-windows.ps1` (stages programs, DLLs, `ui`, the app-local VC++ runtime from `VCToolsRedistDir` or vswhere, EmuTOS images with a GPL notice, docs; builds the portable ZIP; calls ISCC when found) and `.github/workflows/build.yml` (ARM64 runner: vcpkg pinned to the manifest baseline, preset `ci-release`, EmuTOS 1.4 zips pinned by SHA-256, ctest with retry of failed tests, Inno Setup 6.7.4 pinned by SHA-256, artifacts, GitHub Release on `v*` tags). Nothing is installed on a developer machine: Inno Setup only exists on the runner.
+- `stexec --register|--unregister` got `--quiet`.
+- Checked locally: the ZIP stage from the release build (all programs, 9 DLLs, the 10 VC++ runtime DLLs, `ui`, 94 ROM/doc files; ZIP 15 MB) and a run of the staged `worker.exe` (finds the ROM next to it, starts a program). The workflow YAML parses. **Not run yet:** the pipeline itself and the `.iss` compile (they need the GitHub runner), and an install/uninstall on a clean machine.
+- Dependencies of the programs: `MSVCP140`/`VCRUNTIME140` (shipped), UCRT (part of Windows 10/11), `SDL2`, `slirp` and its glib/pcre/intl/iconv/brotli DLLs (shipped).

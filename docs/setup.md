@@ -206,3 +206,17 @@ scripts\build-windows.cmd release        rem worker, stexec, wst_frame_dump, wst
 ```
 
 `VSDEVCMD` may point to another `VsDevCmd.bat` if Visual Studio is installed elsewhere. If the MSVC version or install folder differs from `CMakePresets.json`, edit the preset (compiler, linker, ninja, vcpkg toolchain paths).
+
+## Installer and releases (GitHub Actions)
+
+The Windows ARM64 installer is built by the pipeline in `.github/workflows/build.yml`, not by hand:
+
+- Every push to `main` and every pull request is built (preset `ci-release`, vcpkg pinned to the manifest baseline) and tested (`ctest`, with the EmuTOS 1.4 images downloaded and checked by SHA-256), then packaged. The run's **Artifacts** hold `WST-<version>-arm64-setup.exe`, `WST-<version>-arm64-portable.zip` and `SHA256SUMS.txt`.
+- Pushing a tag `vX.Y.Z` also creates a GitHub Release with those files and generated notes (`git tag v0.1.0 && git push origin v0.1.0`).
+- The job needs a native Windows ARM64 runner (`windows-11-arm`, free for public repositories).
+
+What the installer does (`installer/wst.iss`, Inno Setup): per-user install under `%LOCALAPPDATA%\Programs\WST` (no administrator rights), Start-menu entries, optional file associations for `.PRG .TOS .TTP .APP .ST .MSA` (through `stexec --register`, as "Open with" or as the default), optional start of the tray icon at sign-in, the Visual C++ runtime next to the programs (nothing else to install) and the EmuTOS 1.4 images under `roms\`, where the programs look for them. Uninstalling removes the associations and asks whether to delete `%APPDATA%\WST` (settings, profiles, overlays); the default is to keep it. Upgrading is installing the new version over the old one (close the tray icon and the emulator windows first; Windows offers to do it).
+
+To package a local release build without Inno Setup: `pwsh scripts\package-windows.ps1 -BuildDir build\windows-msvc-release -NoInstaller` makes the staged folder and the portable ZIP in `dist\`. The ZIP is unpacked anywhere and runs from there; `stexec.exe --register` adds the file associations by hand.
+
+`stexec --register` and `--unregister` take `--quiet` (no message boxes; the installer uses it).
