@@ -7,6 +7,7 @@ add_library(wst_core STATIC
     natfeats.cpp
     hostfs.cpp
     gem_img.cpp
+    fat_image.cpp
     gem_meta.cpp
     slirp_backend.cpp
     atari_ikbd.cpp
@@ -61,6 +62,8 @@ endif()
 
 add_executable(wst_mkdisk mkdisk.cpp)
 target_link_libraries(wst_mkdisk PRIVATE wst_core)
+add_executable(wst_fatimg fatimg_tool.cpp)
+target_link_libraries(wst_fatimg PRIVATE wst_core)
 add_executable(wst_frame_dump frame_dump.cpp)
 target_link_libraries(wst_frame_dump PRIVATE wst_core)
 

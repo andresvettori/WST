@@ -1,5 +1,7 @@
 #include "natfeats.h"
 #include "gem_img.h"
+#include "fat_image.h"
+#include "fat_image.h"
 #include "gem_meta.h"
 #include "st_machine.h"
 #include "atari_ste_audio.h"
@@ -795,7 +797,77 @@ static int testGemMeta() {
     return 0;
 }
 
+static int testFatImage() {
+    using namespace wst;
+    namespace fsx = std::filesystem;
+    const fsx::path dir = fsx::temp_directory_path() / ("wst_fat_test_" + std::to_string(std::uint64_t(std::chrono::steady_clock::now().time_since_epoch().count())));
+    fsx::create_directories(dir);
+    auto fail = [&](const char* m, const std::string& e = "") { std::fprintf(stderr, "FATIMG: %s %s\n", m, e.c_str()); std::error_code ec; fsx::remove_all(dir, ec); return 1; };
+    std::string err;
+    auto bytes = [](std::size_t n, unsigned seed) { std::vector<std::uint8_t> v(n); for (std::size_t i = 0; i < n; ++i) v[i] = std::uint8_t((i * 31 + seed * 7 + (i >> 8)) & 255); return v; };
+    struct Case { const char* name; int kind; unsigned size; };       // kind 0 floppy, 1 AHDI hdd, 2 DOS hdd
+    for (const Case& c : {Case{"f360.st", 0, 360}, Case{"f720.st", 0, 720}, Case{"f1440.st", 0, 1440}, Case{"a.img", 1, 12}, Case{"d.img", 2, 12}}) {
+        const std::string path = (dir / c.name).string();
+        const bool made = c.kind == 0 ? createBlankFloppy(path, c.size, "TEST", false, err) : createBlankHdd(path, c.size, "TEST", c.kind == 1, false, err);
+        if (!made) return fail("create", err);
+        if (createBlankFloppy(path, 720, "", false, err)) return fail("create over an existing file must fail");
+        FatImage im;
+        if (!im.open(path, true, err) || im.partitions().size() != 1 || !im.partitions()[0].usable || !im.mount(0, err)) return fail("open", err);
+        if (im.label() != "TEST") return fail("label");
+        const std::uint64_t freeAtStart = im.freeBytes();
+        std::vector<FatEntry> l;
+        if (!im.list("", l, err) || !l.empty()) return fail("new volume not empty");
+        const auto a = bytes(5000, 1), b = bytes(1, 2), big = bytes(40000, 3);
+        if (!im.writeFile("", "a.dat", a, false, err) || !im.writeFile("", "b.dat", b, false, err)) return fail("write", err);
+        if (im.writeFile("", "A.DAT", b, false, err)) return fail("overwrite without flag must fail");
+        if (!im.makeDir("", "SUB", err) || !im.makeDir("SUB", "INNER", err) || !im.writeFile("SUB/INNER", "big.bin", big, false, err)) return fail("dirs", err);
+        std::vector<std::uint8_t> r;
+        if (!im.readFile("SUB\\INNER\\BIG.BIN", r, err) || r != big) return fail("read back", err);
+        if (!im.writeFile("", "a.dat", bytes(100, 9), true, err) || !im.readFile("A.DAT", r, err) || r != bytes(100, 9)) return fail("overwrite smaller", err);
+        if (!im.writeFile("", "a.dat", bytes(9000, 4), true, err) || !im.readFile("A.DAT", r, err) || r != bytes(9000, 4)) return fail("overwrite larger", err);
+        if (!im.writeFile("", "empty.txt", {}, false, err) || !im.readFile("EMPTY.TXT", r, err) || !r.empty()) return fail("empty file", err);
+        // A subdirectory must grow past one cluster.
+        for (int i = 0; i < 70; ++i) if (!im.writeFile("SUB", "f" + std::to_string(i) + ".t", bytes(10 + i, unsigned(i)), false, err)) return fail("many files", err);
+        if (!im.list("SUB", l, err) || l.size() != 71) return fail("list after growth", err + std::to_string(l.size()));
+        if (!im.rename("SUB/F5.T", "NEW.T", err) || !im.readFile("SUB/NEW.T", r, err) || r != bytes(15, 5)) return fail("rename", err);
+        if (im.rename("SUB/NEW.T", "F6.T", err)) return fail("rename onto an existing name must fail");
+        if (im.writeFile("", "bad name.x", b, false, err) || im.writeFile("", "toolongname.x", b, false, err)) return fail("invalid names must fail");
+        // Reopen: everything persists, including the FAT.
+        im.close();
+        FatImage re;
+        if (!re.open(path, false, err) || !re.mount(0, err)) return fail("reopen", err);
+        if (!re.readFile("SUB/INNER/BIG.BIN", r, err) || r != big || !re.readFile("SUB/F69.T", r, err) || r != bytes(79, 69)) return fail("persisted data", err);
+        if (re.writeFile("", "x", b, false, err)) return fail("read-only open must refuse writes");
+        re.close();
+        FatImage w2;
+        if (!w2.open(path, true, err) || !w2.mount(0, err)) return fail("reopen rw", err);
+        if (!w2.remove("SUB", err)) return fail("remove tree", err);
+        if (!w2.remove("a.dat", err) || !w2.remove("b.dat", err) || !w2.remove("empty.txt", err)) return fail("remove files", err);
+        if (w2.freeBytes() != freeAtStart) return fail("space not fully released", std::to_string(w2.freeBytes()) + " vs " + std::to_string(freeAtStart));
+        if (c.kind == 0) {   // a full disk is reported, nothing half-written
+            const auto huge = bytes(std::size_t(c.size) * 1024, 1);
+            if (w2.writeFile("", "huge.bin", huge, false, err)) return fail("full disk must fail");
+            if (w2.freeBytes() != freeAtStart) return fail("failed write changed the free space");
+        }
+        // Byte-swapped copy (raw drive image): same content through the swap path.
+        if (c.kind != 0) {
+            w2.close();
+            std::ifstream in(path, std::ios::binary); std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); in.close();
+            for (std::size_t i = 0; i + 1 < raw.size(); i += 2) std::swap(raw[i], raw[i + 1]);
+            const std::string sp = (dir / (std::string("sw") + c.name)).string();
+            { std::ofstream o(sp, std::ios::binary); o.write(raw.data(), std::streamsize(raw.size())); }
+            FatImage sw;
+            if (!sw.open(sp, true, err) || !sw.byteSwapped() || !sw.mount(0, err) || !sw.writeFile("", "s.dat", big, false, err)) return fail("byte-swapped image", err);
+            if (!sw.readFile("S.DAT", r, err) || r != big) return fail("byte-swapped read", err);
+        }
+    }
+    std::error_code ec; fsx::remove_all(dir, ec);
+    std::fprintf(stderr, "FATIMG: ok\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (int rc = testFatImage()) return rc;
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;
