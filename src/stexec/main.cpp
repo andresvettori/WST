@@ -120,8 +120,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         for (int i = 2; i < argc; ++i) { if (std::wstring(argv[i]) == L"--default") def = true; else if (std::wstring(argv[i]) == L"--quiet") quiet = true; }
         if (a1 == L"--register") {
             if (!wst::registerAssociations(self, def, err)) { if (!quiet) message(widen(err), true); return 1; }
-            if (!quiet) message(def ? L"WST is now the default handler for .PRG .TOS .TTP .APP .ST .MSA."
-                        : L"WST added to \"Open with\" for .PRG .TOS .TTP .APP .ST .MSA.\nUse --register --default to make it the default.", false);
+            if (!quiet) message(def ? L"WST is now the default handler for .PRG .TOS .TTP .APP .ST .MSA .STX."
+                        : L"WST added to \"Open with\" for .PRG .TOS .TTP .APP .ST .MSA .STX.\nUse --register --default to make it the default.", false);
             return 0;
         }
         if (a1 == L"--unregister") {

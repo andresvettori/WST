@@ -141,6 +141,23 @@ bool AtariDmaFdc::loadDisk(unsigned drive, const std::string& path, bool wp, con
         return true;
     };
     std::vector<std::uint8_t> bytes;
+    {   // Pasti .STX: parsed, read-only (no overlay, no save-back)
+        std::ifstream probe(path, std::ios::binary);
+        char magic[4] = {};
+        if (probe.read(magic, 4) && magic[0] == 'R' && magic[1] == 'S' && magic[2] == 'Y' && magic[3] == 0) {
+            if (!slurp(path, bytes)) return false;
+            auto stx = std::make_shared<StxImage>();
+            if (!stxParse(bytes, *stx)) return false;
+            FloppyImage& d = disks_[drive & 1];
+            d = FloppyImage{};
+            d.stx = stx;
+            d.path = path;
+            d.writeProtected = true;
+            d.tracks = stx->maxTrack + 1;
+            d.sides = stx->twoSides ? 2 : 1;
+            return true;
+        }
+    }
     bool overlay = false;
     if (!savePath.empty() && !wp && fs::exists(savePath)) overlay = slurp(savePath, bytes);   // previous session's changes
     if (!overlay && !slurp(path, bytes)) return false;
@@ -287,6 +304,7 @@ void AtariDmaFdc::writeCommand(std::uint8_t cmd) {
     else if ((cmd & 0xF0) == 0xC0) { op_ = Op::ReadAddress; }
     else if ((cmd & 0xF0) == 0xE0) { op_ = Op::ReadTrack; }
     else { op_ = Op::WriteTrack; }
+    if (ready() && img && img->stx) { countdown_ = stxPlan(*img); return; }
     // Real hardware retries for 5 revolutions before RNF; fail fast (~10 ms) with no disk.
     countdown_ = ready() && img ? 3 * kCyclesPerMs + std::int64_t(std::max(1u, sectorCount_)) * kCyclesPerMs
                                 : 10 * kCyclesPerMs;
@@ -321,6 +339,7 @@ void AtariDmaFdc::finishRead() {
     status_ &= ~kBusy;
     FloppyImage* img = image();
     if (!ready() || !img) { status_ |= kRnf; intrq_ = true; dmaError_ = true; return; }
+    if (img->stx) { finishReadStx(*img); return; }
     const bool multi = (command_ & 0x10) != 0;
     unsigned t = head_[drive_];
     bool any = false;
@@ -367,6 +386,69 @@ void AtariDmaFdc::finishWrite() {
     intrq_ = true;
 }
 
+// ---- Pasti .STX images ----------------------------------------------------------------------------------------
+// The disk spins at 300 RPM: a track of N MFM bytes takes N * 256 cycles of the 8 MHz FDC clock. A sector's ID
+// field sits at bitPosition (just after the $FE address mark); commands wait for the index-relative position of
+// the wanted ID field, so protections that time sectors see plausible delays.
+std::int64_t AtariDmaFdc::stxPlan(FloppyImage& img) {
+    constexpr std::int64_t kMfmByte = 256;
+    stxSel_ = -1;
+    const StxTrack* t = img.stx->find(head_[drive_], side_);
+    const std::int64_t rev = t ? std::int64_t(t->bytes) * kMfmByte : std::int64_t(kRevolution);
+    if (op_ == Op::ReadTrack) return rev + rev / 10;
+    if (!t || t->sectors.empty()) return 5 * rev;                 // nothing to find: five revolutions, then RNF
+    const std::int64_t pos = std::int64_t(cycles_ % std::uint64_t(rev));
+    std::int64_t best = -1;
+    for (std::size_t i = 0; i < t->sectors.size(); ++i) {
+        const StxSector& s = t->sectors[i];
+        if (op_ != Op::ReadAddress) {
+            if (s.idTrack != track_ || s.idSector != sector_) continue;
+            if (s.rnf() && s.crcError()) continue;                // an ID field with a bad CRC never matches
+        }
+        std::int64_t delay = std::int64_t(s.bitPosition) * 32 - 4 * kMfmByte - pos;
+        if (delay < 0) delay += rev;
+        if (best < 0 || delay < best) { best = delay; stxSel_ = int(i); }
+    }
+    if (stxSel_ < 0) return 5 * rev;
+    std::int64_t cycles = best + 10 * kMfmByte;                   // the ID field itself
+    if (op_ == Op::ReadSector) {
+        const StxSector& s = t->sectors[stxSel_];
+        cycles += std::int64_t(s.readTime ? s.readTime : s.size * 32u) * 8;
+        if ((command_ & 0x10) && sectorCount_ > 1) cycles += std::int64_t(sectorCount_ - 1) * 512 * 32 * 8;
+    }
+    return std::max<std::int64_t>(cycles, kCyclesPerMs);
+}
+
+void AtariDmaFdc::finishReadStx(FloppyImage& img) {
+    const bool multi = (command_ & 0x10) != 0;
+    const StxTrack* t = img.stx->find(head_[drive_], side_);
+    static unsigned rng = 0x2545F491u;
+    while (true) {
+        if (!t) { status_ |= kRnf; break; }
+        const StxSector* sc = nullptr;
+        for (const auto& s : t->sectors)
+            if (s.idTrack == track_ && s.idSector == sector_ && !(s.rnf() && s.crcError())) { sc = &s; break; }
+        if (!sc || sc->rnf()) { status_ |= kRnf; break; }
+        if (sectorCount_ == 0 || !ram_ || dmaAddress_ + sc->size > ramSize_) { dmaError_ = sectorCount_ != 0; break; }
+        std::uint8_t* dst = ram_ + dmaAddress_;
+        std::memcpy(dst, sc->data.data(), sc->size);
+        if (!sc->fuzzy.empty())                                   // fuzzy bits read as random
+            for (unsigned i = 0; i < sc->size; ++i) {
+                rng = rng * 1664525u + 1013904223u;
+                dst[i] = std::uint8_t((dst[i] & sc->fuzzy[i]) | (std::uint8_t(rng >> 24) & ~sc->fuzzy[i]));
+            }
+        if (dmaWriteHook_) dmaWriteHook_(dmaAddress_, sc->size);
+        dmaAddress_ += sc->size;
+        --sectorCount_;
+        if (sc->deleted()) status_ |= 0x20;                       // record type: deleted data mark
+        if (sc->crcError()) { status_ |= kCrc; break; }
+        if (!multi) break;
+        ++sector_;
+        if (sectorCount_ == 0) break;
+    }
+    intrq_ = true;
+}
+
 void AtariDmaFdc::complete() {
     if (std::getenv("WST_FDC_TRACE")) std::fprintf(stderr, "FDC complete op=%d\n", int(op_));
     const Op op = op_;
@@ -377,10 +459,36 @@ void AtariDmaFdc::complete() {
     case Op::WriteSector: finishWrite(); break;
     case Op::ReadAddress:                                         // ID field not exposed: report track as sector
         status_ &= ~kBusy;
-        if (!ready()) status_ |= kRnf; else sector_ = track_;
+        if (!ready()) status_ |= kRnf;
+        else if (FloppyImage* im = image(); im && im->stx) {
+            const StxTrack* t = im->stx->find(head_[drive_], side_);
+            if (!t || stxSel_ < 0 || stxSel_ >= int(t->sectors.size())) status_ |= kRnf;
+            else {
+                const StxSector& s = t->sectors[stxSel_];
+                sector_ = s.idTrack;
+                if (s.rnf() && s.crcError()) status_ |= kCrc;
+            }
+        } else sector_ = track_;
         intrq_ = true;
         break;
-    case Op::ReadTrack: case Op::WriteTrack:                      // raw track access/formatting: not supported
+    case Op::ReadTrack:
+        status_ &= ~kBusy;
+        if (FloppyImage* im = ready() ? image() : nullptr; im && im->stx) {
+            const StxTrack* t = im->stx->find(head_[drive_], side_);
+            std::vector<std::uint8_t> raw = t ? im->stx->trackBytes(*t) : std::vector<std::uint8_t>(6250, 0x4E);
+            std::size_t n = std::min<std::size_t>(raw.size(), std::size_t(sectorCount_) * 512);
+            n &= ~std::size_t(15);                               // the DMA moves 16-byte blocks
+            if (ram_ && n && dmaAddress_ + n <= ramSize_) {
+                std::memcpy(ram_ + dmaAddress_, raw.data(), n);
+                if (dmaWriteHook_) dmaWriteHook_(dmaAddress_, static_cast<std::uint32_t>(n));
+                dmaAddress_ += static_cast<std::uint32_t>(n);
+                const unsigned used = static_cast<unsigned>((n + 511) / 512);
+                sectorCount_ = sectorCount_ > used ? sectorCount_ - used : 0;
+            }
+        } else status_ |= kRnf;
+        intrq_ = true;
+        break;
+    case Op::WriteTrack:                      // raw track access/formatting: not supported
         status_ &= ~kBusy;
         status_ |= kRnf;
         intrq_ = true;

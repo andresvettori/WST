@@ -227,7 +227,7 @@ fs::path configDir() {
 
 std::string programKind(const fs::path& program) {
     const std::string e = lower(program.extension().string());
-    if (e == ".st" || e == ".msa") return "game";
+    if (e == ".st" || e == ".msa" || e == ".stx") return "game";
     if (e == ".tos" || e == ".ttp") return "tos";
     if (e == ".prg" || e == ".app") return "gem";
     return "";

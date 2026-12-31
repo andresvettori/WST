@@ -156,7 +156,7 @@ void showMenu(HWND hwnd) {
     AppendMenuW(menu, MF_STRING, ID_CFG, L"Edit config.json (advanced)");
     AppendMenuW(menu, MF_STRING, ID_DIR, L"Open configuration folder");
     AppendMenuW(menu, MF_STRING | (autostartOn() ? MF_CHECKED : 0), ID_AUTOSTART, L"Start with Windows");
-    AppendMenuW(menu, MF_STRING, ID_REGISTER, L"Add to \"Open with\" (.prg .st .msa ...)");
+    AppendMenuW(menu, MF_STRING, ID_REGISTER, L"Add to \"Open with\" (.prg .st .msa .stx ...)");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, ID_QUIT, L"Exit tray");
     POINT pt; GetCursorPos(&pt);

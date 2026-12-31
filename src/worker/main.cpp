@@ -202,7 +202,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-autorun") noAutorun = true;
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (lowerExt() == ".img") cli.rom = a;
-        else if (lowerExt() == ".st" || lowerExt() == ".msa") programPath = a;   // floppy image to boot
+        else if (lowerExt() == ".st" || lowerExt() == ".msa" || lowerExt() == ".stx") programPath = a;   // floppy image to boot
         else programPath = a;
     }
     // Layers: global < kind < program < --profile file < command line.
@@ -581,7 +581,7 @@ int main(int argc, char** argv) {
             if (items.empty()) return;
             auto lowerExt = [](const std::string& p) { std::string x = fs::path(p).extension().string(); for (auto& ch : x) ch = char(std::tolower(static_cast<unsigned char>(ch))); return x; };
             std::vector<std::uint8_t> image; std::string path, side, what; bool wp = false;
-            if (items.size() == 1 && (lowerExt(items[0]) == ".st" || lowerExt(items[0]) == ".msa")) {
+            if (items.size() == 1 && (lowerExt(items[0]) == ".st" || lowerExt(items[0]) == ".msa" || lowerExt(items[0]) == ".stx")) {
                 const wst::DiskMode dm = prof.floppyA ? prof.floppyA->mode : wst::DiskMode::Overlay;   // safe unless the profile says otherwise
                 path = items[0]; wp = dm == wst::DiskMode::ReadOnly;
                 if (dm == wst::DiskMode::Overlay) { side = (cfgDir / "overlays" / (wst::programKey(path) + ".st")).string(); std::error_code ec; fs::create_directories(cfgDir / "overlays", ec); }

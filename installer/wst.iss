@@ -38,7 +38,7 @@ CloseApplications=yes
 RestartApplications=no
 
 [Tasks]
-Name: "assoc"; Description: "Open Atari programs and disk images (.PRG .TOS .TTP .APP .ST .MSA) with WST"; GroupDescription: "File types:"
+Name: "assoc"; Description: "Open Atari programs and disk images (.PRG .TOS .TTP .APP .ST .MSA .STX) with WST"; GroupDescription: "File types:"
 Name: "assoc\default"; Description: "Make WST the default program for them (otherwise it is listed under ""Open with"")"; Flags: unchecked
 Name: "autostart"; Description: "Start the WST tray icon when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a desktop shortcut to the profile selector"; GroupDescription: "Shortcuts:"; Flags: unchecked

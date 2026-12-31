@@ -16,6 +16,7 @@ const Ext kExts[] = {
     {L".app", L"WST.AtariProgram", L"Atari ST program"},
     {L".st",  L"WST.AtariDisk",    L"Atari ST disk image"},
     {L".msa", L"WST.AtariDisk",    L"Atari ST disk image"},
+    {L".stx", L"WST.AtariDisk",    L"Atari ST disk image"},
 };
 const wchar_t* kBackup = L"WST.PreviousDefault";
 

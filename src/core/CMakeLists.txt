@@ -8,6 +8,7 @@ add_library(wst_core STATIC
     hostfs.cpp
     gem_img.cpp
     fat_image.cpp
+    stx_image.cpp
     gem_meta.cpp
     slirp_backend.cpp
     atari_ikbd.cpp

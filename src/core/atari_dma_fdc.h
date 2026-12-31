@@ -6,7 +6,9 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <memory>
 #include "atari_acsi.h"
+#include "stx_image.h"
 
 namespace wst {
 
@@ -19,7 +21,8 @@ struct FloppyImage {
     bool msa = false;            // source file is .MSA: repacked on flush
     bool writeProtected = false; // writes get WP error, never saved
     std::string savePath;        // where flush writes (empty = path); lets callers keep originals intact
-    bool present() const { return !data.empty(); }
+    bool present() const { return !data.empty() || stx; }
+    std::shared_ptr<StxImage> stx;   // Pasti .STX image: read-only, sector-accurate (ID fields, CRC errors, fuzzy bits, timing)
     bool configure();                                    // derive geometry from BPB/size
     std::uint8_t* sector(unsigned track, unsigned side, unsigned sector);  // sector is 1-based
 };
@@ -91,6 +94,9 @@ private:
     void finishTypeI();
     void finishRead();
     void finishWrite();
+    void finishReadStx(FloppyImage& img);
+    std::int64_t stxPlan(FloppyImage& img);               // cycles until the command completes on an STX image; picks the sector
+    int stxSel_ = -1;
 };
 
 }

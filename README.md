@@ -2,7 +2,7 @@
 
 **An Atari ST / STE / TT030 emulator that behaves like part of Windows.**
 
-WST runs Atari programs the way Windows runs native ones: double-click a `.PRG`, `.TOS`, `.APP`, `.ST` or `.MSA` file in Explorer and it opens in its own window, one emulator instance per program. It can also boot a complete machine (TOS, EmuTOS, MagiC, FreeMiNT with XaAES) from hard-disk images, with a profile per setup, a tray icon, a browser-based configuration page and optional network access.
+WST runs Atari programs the way Windows runs native ones: double-click a `.PRG`, `.TOS`, `.APP`, `.ST`, `.MSA` or `.STX` file in Explorer and it opens in its own window, one emulator instance per program. It can also boot a complete machine (TOS, EmuTOS, MagiC, FreeMiNT with XaAES) from hard-disk images, with a profile per setup, a tray icon, a browser-based configuration page and optional network access.
 
 It is written in C++20 for Windows (ARM64 first), uses the [Moira](https://github.com/dirkwhoffmann/Moira) 68000-family core, SDL2 for video, audio and input, and libslirp for networking. It is MIT licensed.
 
@@ -62,7 +62,7 @@ CPU clock is configurable (8 to 128 MHz). The caches of the 68020/68030 are mode
 - **Video**: ST and STE shifter (low, medium, high, STE scrolling), TT shifter (TT low 320x480, TT medium 640x480, TT high 1280x960), monochrome and colour monitor selection, overscan, per-line palette changes, GLUE timing with HBL/VBL and Timer B on display enable.
 - **Sound**: YM2149 PSG, STE DMA sound (mono/stereo, 6.25 to 50 kHz, TT clock rates), Microwire volume/tone. Audio is paced by emulated time, so TT 60/71 Hz modes keep the right pitch.
 - **Interrupts and timers**: complete MFP 68901 (timers A-D, GPIP, priorities), second MFP and SCU on the TT, ACIA with an IKBD (keyboard, mouse, joystick, clock) implementation.
-- **Storage**: floppy controller (WD1772 + DMA) with `.ST` and `.MSA` images; ACSI and IDE hard-disk buses with raw images (partitioned or not); GEMDOS host-folder bridge; NVRAM; real-time clock.
+- **Storage**: floppy controller (WD1772 + DMA) with `.ST`, `.MSA` and Pasti `.STX` images (the latter read-only); ACSI and IDE hard-disk buses with raw images (partitioned or not); GEMDOS host-folder bridge; NVRAM; real-time clock.
 - **Serial**: Z8530 SCC register-level model (the TT's serial chip). There is no host serial backend yet.
 - **Network**: NatFeats `ETHERNET` (the FreeMiNT `nfeth` driver) with a libslirp NAT backend. See [Networking](#networking).
 - **Input**: keyboard, mouse (with optional capture), joystick and Jagpad/STE pad mapping from host controllers, double-click assist for TOS' tight double-click window.

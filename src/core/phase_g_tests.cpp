@@ -3,6 +3,8 @@
 #include "fat_image.h"
 #include "atari_acia.h"
 #include "midi_stream.h"
+#include "stx_image.h"
+#include "atari_dma_fdc.h"
 #include "fat_image.h"
 #include "gem_meta.h"
 #include "st_machine.h"
@@ -846,6 +848,82 @@ static int testMidi() {
     return 0;
 }
 
+static int testStx() {
+    using namespace wst;
+    auto le16 = [](std::vector<std::uint8_t>& v, unsigned x) { v.push_back(x & 255); v.push_back((x >> 8) & 255); };
+    auto le32 = [&](std::vector<std::uint8_t>& v, std::uint32_t x) { le16(v, x & 0xFFFF); le16(v, x >> 16); };
+    // One track (0, side 0) with four sectors: good (id 1), CRC error (id 2), no data / RNF (id 3), fuzzy (id 4, low nibble random).
+    std::vector<std::uint8_t> fz(512, 0xF0), d1(512), d2(512, 0x22), d4(512, 0xAA);
+    for (int i = 0; i < 512; ++i) d1[i] = std::uint8_t(i * 7);
+    std::vector<std::uint8_t> trk;
+    le32(trk, 0); le32(trk, 512); le16(trk, 4); le16(trk, 1); le16(trk, 6250); trk.push_back(0); trk.push_back(1);
+    struct S { std::uint32_t off; unsigned pos; std::uint8_t id, st; };
+    const S ss[4] = {{0, 800, 1, 0}, {512, 6000, 2, 0x08}, {0, 12000, 3, 0x10}, {1024, 20000, 4, 0x80}};
+    for (const S& s : ss) {
+        le32(trk, s.off); le16(trk, s.pos); le16(trk, 0);
+        trk.push_back(0); trk.push_back(0); trk.push_back(s.id); trk.push_back(2);
+        trk.push_back(0x12); trk.push_back(0x34); trk.push_back(s.st); trk.push_back(0);
+    }
+    trk.insert(trk.end(), fz.begin(), fz.end());                  // fuzzy mask
+    trk.insert(trk.end(), d1.begin(), d1.end());
+    trk.insert(trk.end(), d2.begin(), d2.end());
+    trk.insert(trk.end(), d4.begin(), d4.end());
+    const std::uint32_t bs = std::uint32_t(trk.size());
+    trk[0] = bs & 255; trk[1] = (bs >> 8) & 255; trk[2] = (bs >> 16) & 255; trk[3] = (bs >> 24) & 255;
+    std::vector<std::uint8_t> file = {'R', 'S', 'Y', 0, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0};
+    file.insert(file.end(), trk.begin(), trk.end());
+    StxImage im;
+    if (!stxParse(file, im) || im.tracks.size() != 1 || im.tracks[0].sectors.size() != 4 || im.maxTrack != 0) { std::fprintf(stderr, "STX: parse failed\n"); return 1; }
+    const auto raw = im.trackBytes(im.tracks[0]);
+    if (raw.size() != 6250) { std::fprintf(stderr, "STX: synthesized track is %zu bytes\n", raw.size()); return 1; }
+
+    const std::string path = (std::filesystem::temp_directory_path() / "wst_test.stx").string();
+    { std::ofstream o(path, std::ios::binary); o.write(reinterpret_cast<const char*>(file.data()), std::streamsize(file.size())); }
+    AtariDmaFdc fdc;
+    fdc.reset();
+    std::vector<std::uint8_t> ram(0x10000, 0);
+    fdc.setMemory(ram.data(), ram.size());
+    if (!fdc.loadDisk(0, path) || !fdc.disk(0).stx) { std::fprintf(stderr, "STX: loadDisk failed\n"); return 1; }
+    fdc.setDriveSelect(0x01);                                     // drive A, side 0
+    auto wr = [&](unsigned mode, std::uint8_t v) { fdc.write(0xFF8606, std::uint8_t(mode >> 8)); fdc.write(0xFF8607, std::uint8_t(mode)); fdc.write(0xFF8605, v); };
+    auto readSector = [&](unsigned sec, unsigned count, std::uint8_t cmd) -> std::uint8_t {
+        std::fill(ram.begin(), ram.end(), std::uint8_t(0));
+        fdc.write(0xFF8609, 0); fdc.write(0xFF860B, 0x10); fdc.write(0xFF860D, 0);
+        wr(0x90, std::uint8_t(count));
+        wr(0x84, std::uint8_t(sec));
+        wr(0x80, cmd);
+        fdc.tick(200000000);
+        fdc.write(0xFF8606, 0); fdc.write(0xFF8607, 0x80);
+        return fdc.read(0xFF8605);
+    };
+    std::uint8_t st = readSector(1, 1, 0x80);
+    if ((st & 0x1C) || std::memcmp(&ram[0x1000], d1.data(), 512)) { std::fprintf(stderr, "STX: good sector wrong (st=%02X)\n", st); return 1; }
+    st = readSector(2, 1, 0x80);
+    if (!(st & 0x08) || std::memcmp(&ram[0x1000], d2.data(), 512)) { std::fprintf(stderr, "STX: CRC error sector wrong (st=%02X)\n", st); return 1; }
+    st = readSector(3, 1, 0x80);
+    if (!(st & 0x10)) { std::fprintf(stderr, "STX: RNF sector wrong (st=%02X)\n", st); return 1; }
+    st = readSector(9, 1, 0x80);
+    if (!(st & 0x10)) { std::fprintf(stderr, "STX: missing sector must be RNF (st=%02X)\n", st); return 1; }
+    st = readSector(4, 1, 0x80);
+    bool stable = true, varies = false;
+    for (int i = 0; i < 512; ++i) { stable = stable && (ram[0x1000 + i] & 0xF0) == 0xA0; varies = varies || (ram[0x1000 + i] & 0x0F) != 0x0A; }
+    if ((st & 0x1C) || !stable || !varies) { std::fprintf(stderr, "STX: fuzzy sector wrong (st=%02X)\n", st); return 1; }
+    st = readSector(1, 1, 0xC0);                                  // read address
+    fdc.write(0xFF8606, 0); fdc.write(0xFF8607, 0x84);
+    if ((st & 0x1C) || fdc.read(0xFF8605) != 0) { std::fprintf(stderr, "STX: read address wrong (st=%02X)\n", st); return 1; }
+    std::fill(ram.begin(), ram.end(), std::uint8_t(0));
+    fdc.write(0xFF8609, 0); fdc.write(0xFF860B, 0x10); fdc.write(0xFF860D, 0);
+    wr(0x90, 13);
+    wr(0x80, 0xE0);                                               // read track
+    fdc.tick(200000000);
+    if (std::memcmp(&ram[0x1000], raw.data(), 6240)) { std::fprintf(stderr, "STX: read track wrong\n"); return 1; }
+    st = readSector(1, 1, 0xA0);                                  // write sector: images are read-only
+    if (!(st & 0x40)) { std::fprintf(stderr, "STX: write must report write protect (st=%02X)\n", st); return 1; }
+    std::error_code ec; std::filesystem::remove(path, ec);
+    std::fprintf(stderr, "STX: ok\n");
+    return 0;
+}
+
 static int testFatImage() {
     using namespace wst;
     namespace fsx = std::filesystem;
@@ -918,6 +996,7 @@ static int testFatImage() {
 int main(int argc, char** argv) {
     if (int rc = testMidi()) return rc;
     if (int rc = testFatImage()) return rc;
+    if (int rc = testStx()) return rc;
     if (int rc = testSlirpNet()) return rc;
     if (int rc = testSlirp()) return rc;
     if (int rc = testNatFeats()) return rc;

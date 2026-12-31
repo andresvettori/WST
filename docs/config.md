@@ -19,7 +19,7 @@ Directory: `%APPDATA%\WST` (override with `WST_CONFIG_DIR` or `--config-dir`). W
 }
 ```
 
-- Floppy `mode`: `direct` (write back to the image; `.msa` is repacked), `overlay` (default: original untouched, changes kept in `overlays/<key>.st` and reloaded next run), `readonly` (WP error on write).
+- Floppy `mode`: `direct` (write back to the image; `.msa` is repacked), `overlay` (default: original untouched, changes kept in `overlays/<key>.st` and reloaded next run), `readonly` (WP error on write). Pasti `.stx` images are always read-only (writes report write protect; no overlay is created).
 - `drives` maps host folders to GEMDOS drives C:..P: (letters A:/B: are floppies). Launching a program whose folder is not under a drive adds that folder as an extra drive (C: if none).
 - `model` is informational for now (ROM size decides ST/STE).
 - Worker: a `.st`/`.msa` positional argument boots that image in A:.
