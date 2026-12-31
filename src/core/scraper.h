@@ -81,6 +81,8 @@ public:
     unsigned migrateLegacy(const std::vector<LibEntry>& entries, const std::vector<std::string>& categoryNames);
     // Deletes the art and records of titles that are no longer in the library.
     ScrapeCleanup cleanup(const std::vector<LibEntry>& entries);
+    // How many distinct titles of `entries` have not been looked up yet (what a resumed lookup would still do).
+    unsigned pending(const std::vector<LibEntry>& entries) const;
     bool info(const std::string& id, ScrapeInfo& out) const;
     std::filesystem::path mediaFile(const std::string& id, const std::string& kind) const;   // kind: cover, ss, title; empty if absent
     bool hasCover(const std::string& id) const { return !mediaFile(id, "cover").empty(); }

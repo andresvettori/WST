@@ -446,6 +446,14 @@ ScrapeCleanup Scraper::cleanup(const std::vector<LibEntry>& entries) {
     return out;
 }
 
+unsigned Scraper::pending(const std::vector<LibEntry>& entries) const {
+    std::set<std::string> seen;
+    unsigned n = 0;
+    std::lock_guard<std::mutex> lk(m_);
+    for (const auto& e : entries) { const std::string id = libraryMediaId(e.title); if (seen.insert(id).second && !state_.count(id)) ++n; }
+    return n;
+}
+
 ScrapeResult Scraper::testAccount() {
     opt_ = ScrapeOptions{}; opt_.paceMs = 0; cancel_ = nullptr; stop_ = ScrapeResult{};
     rollDay();

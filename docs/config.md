@@ -260,3 +260,5 @@ Starting a game copies **its whole folder** (every sub folder, same names and st
 Category field **profile** (`Start with profile` in the editor): the named profile (a folder in `<config>/profiles`) used to start the titles of that category, e.g. a TOS 1.62 STE profile for games (`worker --profile-name`).
 
 With TOS 1.x (not EmuTOS) the bridge now also answers `DESKTOP.INF` on the boot drive with the autorun line (`#Z`), because TOS 1.x reads that name where EmuTOS reads `EMUDESK.INF`. Before, a program too big for the 720K floppy pack did not start under TOS 1.62 (it stayed at the desktop).
+
+Resuming a cover-art lookup: after a cancel, a stop (quota, network) or closing the tray, the button reads **"Resume: fetch the N titles still missing"** (for the selected category) and carries on with the titles not looked up yet; the status line says how many are still to do and why the last run stopped.

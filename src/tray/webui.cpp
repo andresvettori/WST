@@ -693,11 +693,20 @@ void WebUi::routes() {
         reply(res, 200, {{"ok", true}});
     });
     // ---- ScreenScraper: cover art, description and screenshots (asynchronous; always inside the account's quotas) ----
-    svr_->Get("/api/scraper", [this, guard, ssEnsure, ssAccount](const httplib::Request& req, httplib::Response& res) {
+    svr_->Get("/api/scraper", [this, guard, ssEnsure, ssAccount, libEnsure](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
         std::lock_guard<std::mutex> lk(ssMutex_);
         ssEnsure();
         const ScrapeSummary sm = scraper_->summary();
+        unsigned pending = 0;
+        {
+            const std::string cat = req.get_param_value("c");
+            std::lock_guard<std::mutex> l3(libMutex_);
+            libEnsure();
+            std::vector<LibEntry> sel;
+            for (const auto& e : lib_.entries) if (cat.empty() || e.category == cat) sel.push_back(e);
+            pending = scraper_->pending(sel);
+        }
         const ScrapeAccount a = ssAccount();
         const ScrapeQuota& q = sm.quota;
         json last = json::object();
@@ -705,7 +714,7 @@ void WebUi::routes() {
         reply(res, 200, {{"available", !a.devId.empty()}, {"user", a.user}, {"hasPassword", !a.password.empty()},
                          {"running", ssRunning_.load()}, {"canceling", ssCancel_.load() && ssRunning_.load()},
                          {"total", ssProg_.total.load()}, {"done", ssProg_.done.load()}, {"found", ssProg_.found.load()}, {"missing", ssProg_.missing.load()},
-                         {"titlesFound", sm.done}, {"titlesMissing", sm.missing},
+                         {"titlesFound", sm.done}, {"titlesMissing", sm.missing}, {"pending", pending},
                          {"quota", {{"used", q.used}, {"max", q.maxPerDay}, {"ko", q.ko}, {"maxKo", q.maxKo}, {"blocked", !q.blockedDay.empty() && q.blockedDay == q.day}, {"why", q.blockedWhy}}},
                          {"last", last}});
     });

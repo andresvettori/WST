@@ -436,7 +436,7 @@ async function libPoll(){try{const r=await api('GET','/api/library/status');if(!
 function libDraw(){
  const cl=$('#lcatlist');cl.innerHTML='';
  const count=c=>LIB.entries.filter(e=>!c||e.c===c).length;
- for(const c of ['',...LIB.categories.map(x=>x.name)]){const b=el('button',{className:LCAT===c?'on':'',onclick:()=>{LCAT=c;LSHOW=300;libDraw();ssDraw()}});b.append(c||'All',el('span',{className:'n',textContent:count(c)}));cl.append(b)}
+ for(const c of ['',...LIB.categories.map(x=>x.name)]){const b=el('button',{className:LCAT===c?'on':'',onclick:()=>{LCAT=c;LSHOW=300;libDraw();ssLoad()}});b.append(c||'All',el('span',{className:'n',textContent:count(c)}));cl.append(b)}
  const q=$('#lfilter').value.trim().toLowerCase();
  const list=LIB.entries.filter(e=>(!LCAT||e.c===LCAT)&&(!q||e.t.toLowerCase().includes(q)));
  const g=$('#lgrid');g.innerHTML='';
@@ -461,19 +461,20 @@ function ldInfo(d){const b=$('#ldinfo'),s=$('#ldshots');b.innerHTML='';s.innerHT
  if(i.synopsis)m.append(el('div',{style:'margin-top:6px;color:var(--fg)',textContent:i.synopsis}));b.append(m);
  for(const k of['ss','title'])if(d.images.includes(k))s.append(el('img',{src:mediaUrl(d.id,k)}))}
 let SS={},SSP=0,SSN=0;
-async function ssLoad(){try{SS=await api('GET','/api/scraper');ssDraw()}catch(e){}}
+async function ssLoad(){try{SS=await api('GET','/api/scraper?c='+encodeURIComponent(LCAT));ssDraw()}catch(e){}}
 function ssDraw(){const r=SS,p=$('#ssp');if(!r||r.available===undefined)return;p.style.display='';
  const go=$('#ssgo'),cn=$('#sscancel'),pb=$('#ssprog'),st=$('#ssstat');
  if(!r.available){st.textContent='This build has no ScreenScraper identity, so cover art is not available.';go.style.display='none';$('#ssquota').textContent='';return}
- go.textContent=LCAT?'Fetch cover art and info for "'+LCAT+'"':'Fetch cover art and info for all categories';
+ const part=r.titlesFound+r.titlesMissing>0&&r.pending>0;
+ go.textContent=part?('Resume: fetch the '+r.pending+' titles still missing'+(LCAT?' in "'+LCAT+'"':'')):(LCAT?'Fetch cover art and info for "'+LCAT+'"':'Fetch cover art and info for all categories');
  go.style.display=r.running?'none':'';$('#sscleanup').style.display=r.running?'none':'';cn.style.display=r.running?'':'none';cn.disabled=!!r.canceling;
  if(r.running){const pc=r.total?Math.floor(100*r.done/r.total):0;pb.style.display='';pb.classList.remove('ind');pb.firstElementChild.style.width=pc+'%';
   st.textContent=(r.canceling?'Cancelling… ':'')+r.done+' of '+r.total+' titles ('+pc+' %) · '+r.found+' with info, '+r.missing+' not found'}
- else{pb.style.display='none';st.textContent=(r.last&&r.last.message)?r.last.message:(r.titlesFound+' titles have info, '+r.titlesMissing+' were not found')}
+ else{pb.style.display='none';st.textContent=((r.last&&r.last.message)?r.last.message+' ':'')+r.titlesFound+' titles have info, '+r.titlesMissing+' were not found'+(r.pending?', '+r.pending+' still to look up.':'.')}
  const q=r.quota;$('#ssquota').textContent='Requests today: '+q.used+' of '+q.max+' · "not found" answers: '+q.ko+' of '+q.maxKo+' (it stops before reaching the limits)'+(q.blocked?' · blocked until tomorrow':'');
  if(document.activeElement.id!=='ssuser')$('#ssuser').value=r.user||'';$('#sspass').placeholder=r.hasPassword?'(saved)':'';
  if(r.running&&!SSP)SSP=setInterval(ssPoll,1000);if(!r.running&&SSP){clearInterval(SSP);SSP=0}}
-async function ssPoll(){try{const was=SS.running;SS=await api('GET','/api/scraper');ssDraw();if(was&&!SS.running)await libLoad();else if(SS.running&&++SSN%10===0)await libLoad()}catch(e){clearInterval(SSP);SSP=0}}
+async function ssPoll(){try{const was=SS.running;SS=await api('GET','/api/scraper?c='+encodeURIComponent(LCAT));ssDraw();if(was&&!SS.running)await libLoad();else if(SS.running&&++SSN%10===0)await libLoad()}catch(e){clearInterval(SSP);SSP=0}}
 const ssmsg=(t,bad)=>{const m=$('#ssmsg');m.textContent=t;m.className=bad?'bad':'ok'};
 $('#ssgo').onclick=async()=>{try{await api('POST','/api/scraper/start',{category:LCAT,retryMissing:$('#ssretry').checked});await ssLoad()}catch(e){$('#ssstat').textContent=e.message}};
 $('#sscleanup').onclick=async()=>{try{const r=await api('POST','/api/scraper/cleanup');$('#ssstat').textContent=r.folders?('Removed the art of '+r.folders+' titles that are no longer in the library ('+(r.bytes/1048576).toFixed(1)+' MB).'):'Nothing to clean up.';await ssLoad()}catch(e){$('#ssstat').textContent=e.message}};

@@ -1120,6 +1120,8 @@ static int testScraper() {
         const int before = requests;
         s.run(es, opt, nullptr, nullptr);
         if (requests != before) { std::fprintf(stderr, "SCRAPER: recovered titles were asked again\n"); return 1; }
+        if (s.pending(es) != 0) { std::fprintf(stderr, "SCRAPER: pending after a full run\n"); return 1; }
+        { std::vector<LibEntry> more = es; more.push_back(LibEntry{}); more.back().title = "Brand New"; if (s.pending(more) != 1) { std::fprintf(stderr, "SCRAPER: pending count\n"); return 1; } }
         const ScrapeCleanup cl = s.cleanup({es[0]});
         if (cl.folders != 1 || cl.state != 2 || !s.hasCover(now0) || s.hasCover(libraryMediaId(es[1].title)) || cl.bytes == 0) { std::fprintf(stderr, "SCRAPER: cleanup (%u folders, %u records)\n", cl.folders, cl.state); return 1; }
     }
