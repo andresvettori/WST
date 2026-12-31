@@ -54,3 +54,16 @@ GPLv3 ASE source is not incorporated into WST under the WST MIT license.
 ## References (no code copied)
 
 Hatari (GPL) and ASE (GPLv3) were read for hardware behaviour and architecture only; their code is not part of WST. FreeMiNT (GPL) and ARAnyM sources were read for the NatFeats / `nfeth` protocol.
+
+## Munt (libmt32emu)
+
+The Roland MT-32 / CM-32L emulation (`midi.out = "mt32"`) uses libmt32emu from the Munt project, licensed under the
+GNU Lesser General Public License v2.1 or later:
+
+https://github.com/munt/munt (release `munt_2_8_4`, source in `third_party/munt/mt32emu`, unmodified)
+
+Copyright (C) 2003-2026 Dean Beeler, Jerome Fisher, Sergey V. Mikayev and contributors.
+
+WST builds it as a separate shared library (`mt32emu-2.dll`, loaded at run time only when the MT-32 output is selected), so it can be
+replaced by a modified build of the same library. The license texts are in `third_party/munt/mt32emu/COPYING.LESSER.txt` and
+`COPYING.txt`. The MT-32 ROM images are not included and must come from the user.

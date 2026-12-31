@@ -64,6 +64,7 @@ struct Profile {
     std::optional<std::string> clipboardFolder; // FreeMiNT: the clipboard folder (SCRAP.TXT, SCRAP.IMG) offered as a HOSTFS drive with this letter, synced with Windows (text and pictures)
     std::optional<std::string> midiOut;         // MIDI OUT: "default" (Windows default synthesizer), "none", or part of a device name; default "default"
     std::optional<std::string> midiIn;          // MIDI IN: "none" (default) or part of a device name
+    std::optional<std::string> midiMt32Roms;    // folder with the MT-32 control + PCM ROM files, for midi.out = "mt32" (Munt)
 };
 
 // Later layers win field by field.

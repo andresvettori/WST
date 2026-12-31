@@ -33,7 +33,7 @@ Profile merge(const Profile& b, const Profile& o) {
     Profile r = b;
     over(r.model, o.model); over(r.rom, o.rom); over(r.ramKb, o.ramKb); over(r.cpu, o.cpu); over(r.cpuMhz, o.cpuMhz); over(r.ttRamKb, o.ttRamKb); over(r.cpuCaches, o.cpuCaches); over(r.fpu, o.fpu);
     over(r.floppyA, o.floppyA); over(r.floppyB, o.floppyB); over(r.drives, o.drives); over(r.hostfs, o.hostfs); over(r.hardDisks, o.hardDisks); over(r.gemdos, o.gemdos); over(r.onFolderChange, o.onFolderChange);
-    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.networkHostAccess, o.networkHostAccess); over(r.clipboardSync, o.clipboardSync); over(r.clipboardNf, o.clipboardNf); over(r.clipboardFolder, o.clipboardFolder); over(r.midiOut, o.midiOut); over(r.midiIn, o.midiIn); over(r.autorunFloppies, o.autorunFloppies);
+    over(r.scale, o.scale); over(r.monitor, o.monitor); over(r.fullscreen, o.fullscreen); over(r.volume, o.volume); over(r.captureMouse, o.captureMouse); over(r.joystick, o.joystick); over(r.doubleClickAssist, o.doubleClickAssist); over(r.networkMode, o.networkMode); over(r.networkBackend, o.networkBackend); over(r.networkHostAccess, o.networkHostAccess); over(r.clipboardSync, o.clipboardSync); over(r.clipboardNf, o.clipboardNf); over(r.clipboardFolder, o.clipboardFolder); over(r.midiOut, o.midiOut); over(r.midiMt32Roms, o.midiMt32Roms); over(r.midiIn, o.midiIn); over(r.autorunFloppies, o.autorunFloppies);
     return r;
 }
 
@@ -122,6 +122,7 @@ Profile profileFromJson(const std::string& text, std::string& error) {
         if (auto n = j.find("midi"); n != j.end() && n->is_object()) {
             if (n->contains("out") && (*n)["out"].is_string()) p.midiOut = (*n)["out"].get<std::string>();
             if (n->contains("in") && (*n)["in"].is_string()) p.midiIn = (*n)["in"].get<std::string>();
+            if (n->contains("mt32Roms") && (*n)["mt32Roms"].is_string()) p.midiMt32Roms = (*n)["mt32Roms"].get<std::string>();
         }
         if (auto n = j.find("network"); n != j.end() && n->is_object()) {
             if (n->contains("mode") && (*n)["mode"].is_string()) p.networkMode = (*n)["mode"].get<std::string>();
@@ -187,10 +188,11 @@ std::string profileToJson(const Profile& p) {
         if (p.clipboardFolder) cb["folder"] = *p.clipboardFolder;
         j["clipboard"] = cb;
     }
-    if (p.midiOut || p.midiIn) {
+    if (p.midiOut || p.midiIn || p.midiMt32Roms) {
         json m = json::object();
         if (p.midiOut) m["out"] = *p.midiOut;
         if (p.midiIn) m["in"] = *p.midiIn;
+        if (p.midiMt32Roms) m["mt32Roms"] = *p.midiMt32Roms;
         j["midi"] = m;
     }
     return j.dump(2) + "\n";

@@ -209,7 +209,7 @@ const PF=[
  ['Clipboard',[['clipboard.sync','Share the GEM clipboard with Windows (experimental)','sel',YN],
   ['clipboard.nf','FreeMiNT clipboard (NatFeats CLIPBRD, needs aranym.xfs)','sel',YN],
   ['clipboard.folder','FreeMiNT clipboard as a host folder drive (a letter such as V; text and pictures, needs hostfs.xfs)','text']]],
- ['MIDI',[['midi.out','MIDI out: default (Windows synthesizer), none, or part of a device name','combo','dl-midiout'],['midi.in','MIDI in: none (default) or part of a device name','combo','dl-midiin']]],
+ ['MIDI',[['midi.out','MIDI out: default (Windows synthesizer), mt32 (built-in Roland MT-32 emulation), none, or part of a device name','combo','dl-midiout'],['midi.mt32Roms','MT-32 ROM folder (control + PCM ROM files; WST does not include them)','dir'],['midi.in','MIDI in: none (default) or part of a device name','combo','dl-midiin']]],
 ];
 let pname='',pcur={};
 const pq=n=>'?name='+encodeURIComponent(n);
@@ -219,7 +219,7 @@ function mkSel(opts,val,on){const s=el('select');opts.forEach(([v,l])=>s.append(
 function showProfTab(list){$('#pl').style.display=list?'':'none';$('#pe').style.display=list?'none':''}
 async function pickInto(inp,type,kind){const r=await api('POST','/api/pick?type='+type+'&kind='+kind);if(r.path){inp.value=r.path;inp.dispatchEvent(new Event('input'))}}
 async function loadMidi(){try{const r=await api('GET','/api/midi');
- for(const [id,a] of [['dl-midiout',['default','none',...r.out]],['dl-midiin',['none',...r.in]]]){const d=document.getElementById(id);d.innerHTML='';a.forEach(n=>{const o=document.createElement('option');o.value=n;d.appendChild(o)})}}catch(e){}}
+ for(const [id,a] of [['dl-midiout',['default','mt32','none',...r.out]],['dl-midiin',['none',...r.in]]]){const d=document.getElementById(id);d.innerHTML='';a.forEach(n=>{const o=document.createElement('option');o.value=n;d.appendChild(o)})}}catch(e){}}
 loadMidi();
 async function loadProfiles(){
  try{const a=await api('GET','/api/profiles');const tb=$('#ptab tbody');tb.innerHTML='';$('#pempty').style.display=a.length?'none':'';
@@ -259,6 +259,7 @@ function renderProf(){
    inp.dataset.pf=path;inp.dataset.t=type;
    const lab=el('label',{},[document.createTextNode(label)]);
    if(type==='path'){const b=el('button',{className:'b',textContent:'Browse'});b.type='button';b.onclick=()=>pickInto(inp,'file',x);const row=el('div',{className:'row'},[inp,b]);lab.append(row)}
+   else if(type==='dir'){const b=el('button',{className:'b',textContent:'Browse'});b.type='button';b.onclick=()=>pickInto(inp,'folder','');const row=el('div',{className:'row'},[inp,b]);lab.append(row)}
    else lab.append(inp);
    fs.append(lab)});f.append(fs)});
  const hb=$('#phd tbody');hb.innerHTML='';

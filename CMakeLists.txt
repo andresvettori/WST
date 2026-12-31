@@ -22,6 +22,12 @@ add_subdirectory(third_party/moira/Moira moira-build)
 target_compile_definitions(moira PUBLIC MOIRA_PRECISE_TIMING=true)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# Munt libmt32emu (LGPL 2.1): Roland MT-32 emulation as a shared library next to the worker, loaded at run time only when midi.out is "mt32".
+set(libmt32emu_SHARED ON CACHE BOOL "" FORCE)
+set(libmt32emu_C_INTERFACE ON CACHE BOOL "" FORCE)
+set(libmt32emu_CPP_INTERFACE OFF CACHE BOOL "" FORCE)
+set(libmt32emu_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+add_subdirectory(third_party/munt/mt32emu munt-build EXCLUDE_FROM_ALL)
 add_subdirectory(src/core)
 add_subdirectory(src/ipc)
 add_subdirectory(src/worker)

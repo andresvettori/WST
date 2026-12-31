@@ -30,6 +30,7 @@
 #include "win_clip_image.h"
 #include "win_gem_player.h"
 #include "win_midi.h"
+#include "mt32_synth.h"
 
 namespace {
 
@@ -346,10 +347,17 @@ int main(int argc, char** argv) {
             machine.natFeats()->setHostFs(std::move(hm));
         }
         if (prof.cpuCaches && !*prof.cpuCaches) { machine.iCache.setEmulated(false); machine.dCache.setEmulated(false); std::fprintf(stderr, "CPU caches: off\n"); }
+        wst::Mt32Synth mt32;   // midi.out = "mt32": Munt renders the guest's MIDI into the audio stream instead of a Windows device
         wst::WinMidi midi;     // the ACIA MIDI port <-> Windows MIDI devices (the output opens when the guest first sends a byte)
         {
-            std::fprintf(stderr, "%s\n", midi.configureOut(prof.midiOut ? *prof.midiOut : "default").c_str());
+            const std::string midiOutSpec = prof.midiOut ? *prof.midiOut : "default";
+            if (midiOutSpec == "mt32") {
+                std::fprintf(stderr, "%s\n", mt32.open(prof.midiMt32Roms ? *prof.midiMt32Roms : std::string(), wst::AtariYm2149::kSampleRate).c_str());
+                machine.acia().setMidiTx([&mt32](std::uint8_t b) { mt32.sendByte(b); });
+            } else {
+            std::fprintf(stderr, "%s\n", midi.configureOut(midiOutSpec).c_str());
             machine.acia().setMidiTx([&midi](std::uint8_t b) { midi.sendByte(b); });
+            }
             if (prof.midiIn) {
                 wst::AtariAcia* ac = &machine.acia();
                 std::fprintf(stderr, "%s\n", midi.configureIn(*prof.midiIn, [ac](std::uint8_t b) { ac->midiReceive(b); }).c_str());
@@ -963,6 +971,7 @@ int main(int argc, char** argv) {
                 if (audio && queued == 0 && !paused) { static const std::vector<std::int16_t> cushion(2 * 3840, 0); SDL_QueueAudio(audio, cushion.data(), static_cast<Uint32>(cushion.size() * sizeof(std::int16_t))); }
                 std::size_t n;
                 while ((n = machine.drainAudio(audioBuf.data(), audioBuf.size() / 2)) > 0) {
+                    mt32.mixInto(audioBuf.data(), n);
                     if (volume < 100) for (std::size_t k = 0; k < n * 2; ++k) audioBuf[k] = std::int16_t(audioBuf[k] * volume / 100);
                     if (wav) { std::fwrite(audioBuf.data(), 4, n, wav); wavFrames += n; }
                     if (audio && queued < wst::AtariYm2149::kSampleRate / 5) SDL_QueueAudio(audio, audioBuf.data(), static_cast<Uint32>(n * 4));
