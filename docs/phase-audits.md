@@ -1181,3 +1181,11 @@ mono, the other rates, the frame-end -> MFP timer A / GPIP 7 path, and buffers i
 - Found while doing it: under TOS 1.62 a program that does not fit the 720K pack stayed at the desktop, because the bridge only answered `EMUDESK.INF` (EmuTOS) and TOS 1.x asks for `DESKTOP.INF`; now both are answered. A generated AHDI hard-disk image was tried first and does not work: TOS 1.x has no partition driver of its own (the PPERA image carries one in its boot sector).
 - Crash found and fixed: titles in the Atari character set made `json::dump` throw (invalid UTF-8) in the scan thread, which ended the program. Titles are converted to UTF-8, JSON output replaces invalid bytes, and the scan and lookup threads catch exceptions.
 - Library entries carry `alts` and `notes`; categories carry `profile`; ScreenScraper searches also try the alternative names, and does not ask for a file name for a game that lives in an image.
+
+## Library: renaming a category no longer loses the fetched art (user report)
+
+- Cause: a title's art folder and its "looked up" record were named after the **entry id** (category + title). Renaming "Games" to "Games PPERA" changed every id: the covers disappeared from the page, a running lookup kept writing under the old names and the next one started again, leaving the old folders as dead weight.
+- Now the art is keyed by the **title alone** (`libraryMediaId`): it survives renames and moves of categories, and the same game in two categories shares its art. The entry id (category + title) is still what the page and the launch use.
+- Renames: the category editor sends the original name (`orig`), the server keeps the titles of a renamed category (new category and ids, no rescan needed) instead of dropping them.
+- Recovery: `Scraper::migrateLegacy` moves art stored under the old category-based names to the new ones (it tries the current category names, their words and word prefixes as the old name; run when the library page loads and before a lookup). Checked on a copy of the user's real data: 45 covers came back and nothing was asked again.
+- Clean-up: "Clean up unused art" (`POST /api/scraper/cleanup`) deletes the art and records of titles that are no longer in the library and reports how many folders / MB were freed (on that copy: 19 folders, 3.5 MB).

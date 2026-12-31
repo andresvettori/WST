@@ -124,6 +124,16 @@ std::string libraryKey(const std::string& title) {
     return k;
 }
 
+std::string libraryEntryId(const std::string& category, const std::string& title) {
+    char id[20]; std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(fnv(category + "\n" + libraryKey(title))));
+    return id;
+}
+
+std::string libraryMediaId(const std::string& title) {
+    char id[20]; std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(fnv("media\n" + libraryKey(title))));
+    return id;
+}
+
 bool libraryScan(const std::vector<LibCategory>& cats, std::vector<LibEntry>& out, LibCache& cache, LibProgress* progress,
                  const std::atomic<bool>* cancel, const std::function<void()>& checkpoint) {
     struct Cand { std::size_t cat; std::string path, name; int kind; std::uint64_t size; std::int64_t mtime; };   // kind: 0 floppy image, 1 program, 2 zip

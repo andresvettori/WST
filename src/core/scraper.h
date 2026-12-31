@@ -58,6 +58,7 @@ struct ScrapeOptions {
 };
 
 struct ScrapeSummary { ScrapeQuota quota; unsigned done = 0, missing = 0; };
+struct ScrapeCleanup { unsigned folders = 0, state = 0; std::uint64_t bytes = 0; };
 
 // ---- pure helpers (tested) ----
 std::string scrapeUrl(const ScrapeAccount& a, const std::string& endpoint, const std::vector<std::pair<std::string, std::string>>& params);
@@ -76,6 +77,10 @@ public:
     ScrapeResult run(const std::vector<LibEntry>& entries, const ScrapeOptions& opt, ScrapeProgress* progress, const std::atomic<bool>* cancel);
     ScrapeResult testAccount();                                          // one request: shows the quota of the account
     ScrapeSummary summary() const;
+    // Moves art stored under the old category-based ids to the title-based ones (see libraryMediaId); returns how many folders moved.
+    unsigned migrateLegacy(const std::vector<LibEntry>& entries, const std::vector<std::string>& categoryNames);
+    // Deletes the art and records of titles that are no longer in the library.
+    ScrapeCleanup cleanup(const std::vector<LibEntry>& entries);
     bool info(const std::string& id, ScrapeInfo& out) const;
     std::filesystem::path mediaFile(const std::string& id, const std::string& kind) const;   // kind: cover, ss, title; empty if absent
     bool hasCover(const std::string& id) const { return !mediaFile(id, "cover").empty(); }

@@ -47,6 +47,10 @@ struct LibProgress {
 // "TurboOutRun_Kixx_Disk1of1_AtariST_Dump1.scp.HxC.stx" -> "Turbo Out Run Kixx"; "Night Breed - Interactive Movie, The (1990)(Ocean)(Disk 1 of 3).stx" -> "The Night Breed - Interactive Movie".
 std::string libraryTitle(const std::string& fileName);
 std::string libraryKey(const std::string& title);                 // lower case letters and digits only, no leading "the"
+// Entry id: category + title (what the UI and the launch refer to). Media id: the title alone, so renaming or moving a category never loses
+// the cover art already fetched, and the same game in two categories shares its art.
+std::string libraryEntryId(const std::string& category, const std::string& title);
+std::string libraryMediaId(const std::string& title);
 
 // Fills `out` (sorted by title) from the categories' folders. Returns false (and leaves `out` alone) when `cancel` stopped it; `cache`
 // keeps what was learned about ZIPs either way. `checkpoint` is called about every 2 seconds while analysing (to save the cache).

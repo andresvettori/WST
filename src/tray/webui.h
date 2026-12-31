@@ -39,6 +39,7 @@ private:
     std::mutex ssMutex_, ssLastMutex_;
     std::unique_ptr<Scraper> scraper_;
     std::atomic<bool> ssRunning_{false}, ssCancel_{false};
+    bool ssMigrated_ = false;               // under ssMutex_: art of renamed categories already looked for
     ScrapeProgress ssProg_;
     ScrapeResult ssLast_;
     std::thread ssThread_;

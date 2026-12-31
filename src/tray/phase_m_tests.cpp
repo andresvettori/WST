@@ -206,6 +206,13 @@ int main() {
         REQUIRE(c.Post("/api/library/launch", tok, J{{"id", "nope"}}.dump(), "application/json")->status == 404);
         REQUIRE(c.Get("/api/library")->status == 403);
         REQUIRE(fs::exists(root / "cfg" / "library" / "library.json"));
+        // renaming a category (the editor sends "orig") keeps its titles instead of dropping them
+        REQUIRE(c.Put("/api/library/categories", tok, J::array({J{{"name", "Games PPERA"}, {"orig", "Games"}, {"folders", J::array({games.string()})}}}).dump(), "application/json")->status == 200);
+        {
+            auto lib2 = J::parse(c.Get("/api/library", tok)->body);
+            REQUIRE(lib2["entries"].size() == 2 && lib2["entries"][0]["c"] == "Games PPERA" && lib2["entries"][0]["id"] != lib1["entries"][0]["id"]);
+        }
+        REQUIRE(c.Post("/api/scraper/cleanup", tok, "", "application/json")->status == 200);
         // dropping the category removes its entries
         REQUIRE(c.Put("/api/library/categories", tok, "[]", "application/json")->status == 200);
         REQUIRE(J::parse(c.Get("/api/library", tok)->body)["entries"].empty());

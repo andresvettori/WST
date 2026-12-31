@@ -151,7 +151,7 @@ section.wide{max-width:none}
  <div class="libbar"><input id="lfilter" placeholder="Filter titles…" autocomplete="off"><button class="b" id="lscan">Rescan</button><button class="b" id="lstop" style="display:none">Cancel</button><button class="b" id="lcats">Categories…</button><span id="lstat" class="set"></span></div>
  <div id="lprog" class="lprog" style="display:none"><i></i></div>
 <fieldset id="ssp" style="display:none"><legend>Cover art and descriptions (ScreenScraper)</legend>
- <div class="row"><button class="b pri" id="ssgo">Fetch cover art and info</button><button class="b" id="sscancel" style="display:none">Cancel</button><label class="set" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ssretry"> also try again the titles that were not found</label></div>
+ <div class="row"><button class="b pri" id="ssgo">Fetch cover art and info</button><button class="b" id="sscancel" style="display:none">Cancel</button><button class="b" id="sscleanup" title="Delete the art and info of titles that are no longer in the library">Clean up unused art</button><label class="set" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="ssretry"> also try again the titles that were not found</label></div>
  <div id="ssstat" class="set"></div><div id="ssprog" class="lprog" style="display:none"><i></i></div><div id="ssquota" class="set"></div>
  <details style="margin-top:6px"><summary class="set" style="cursor:pointer">ScreenScraper account (optional, gives you your own daily quota)</summary>
   <div class="row">User <input id="ssuser" type="text" autocomplete="off"> Password <input id="sspass" type="password" autocomplete="new-password"><button class="b" id="sssave">Save</button><button class="b" id="sstest">Test</button><span id="ssmsg" class="set"></span></div>
@@ -466,7 +466,7 @@ function ssDraw(){const r=SS,p=$('#ssp');if(!r||r.available===undefined)return;p
  const go=$('#ssgo'),cn=$('#sscancel'),pb=$('#ssprog'),st=$('#ssstat');
  if(!r.available){st.textContent='This build has no ScreenScraper identity, so cover art is not available.';go.style.display='none';$('#ssquota').textContent='';return}
  go.textContent=LCAT?'Fetch cover art and info for "'+LCAT+'"':'Fetch cover art and info for all categories';
- go.style.display=r.running?'none':'';cn.style.display=r.running?'':'none';cn.disabled=!!r.canceling;
+ go.style.display=r.running?'none':'';$('#sscleanup').style.display=r.running?'none':'';cn.style.display=r.running?'':'none';cn.disabled=!!r.canceling;
  if(r.running){const pc=r.total?Math.floor(100*r.done/r.total):0;pb.style.display='';pb.classList.remove('ind');pb.firstElementChild.style.width=pc+'%';
   st.textContent=(r.canceling?'Cancelling… ':'')+r.done+' of '+r.total+' titles ('+pc+' %) · '+r.found+' with info, '+r.missing+' not found'}
  else{pb.style.display='none';st.textContent=(r.last&&r.last.message)?r.last.message:(r.titlesFound+' titles have info, '+r.titlesMissing+' were not found')}
@@ -476,6 +476,7 @@ function ssDraw(){const r=SS,p=$('#ssp');if(!r||r.available===undefined)return;p
 async function ssPoll(){try{const was=SS.running;SS=await api('GET','/api/scraper');ssDraw();if(was&&!SS.running)await libLoad();else if(SS.running&&++SSN%10===0)await libLoad()}catch(e){clearInterval(SSP);SSP=0}}
 const ssmsg=(t,bad)=>{const m=$('#ssmsg');m.textContent=t;m.className=bad?'bad':'ok'};
 $('#ssgo').onclick=async()=>{try{await api('POST','/api/scraper/start',{category:LCAT,retryMissing:$('#ssretry').checked});await ssLoad()}catch(e){$('#ssstat').textContent=e.message}};
+$('#sscleanup').onclick=async()=>{try{const r=await api('POST','/api/scraper/cleanup');$('#ssstat').textContent=r.folders?('Removed the art of '+r.folders+' titles that are no longer in the library ('+(r.bytes/1048576).toFixed(1)+' MB).'):'Nothing to clean up.';await ssLoad()}catch(e){$('#ssstat').textContent=e.message}};
 $('#sscancel').onclick=async()=>{try{await api('POST','/api/scraper/cancel');await ssLoad()}catch(e){}};
 $('#sssave').onclick=async()=>{try{await api('PUT','/api/scraper/account',{user:$('#ssuser').value.trim(),password:$('#sspass').value});$('#sspass').value='';ssmsg('Saved.');await ssLoad()}catch(e){ssmsg(e.message,1)}};
 $('#sstest').onclick=async()=>{ssmsg('Testing…');try{const r=await api('POST','/api/scraper/test');ssmsg(r.message,!r.ok);await ssLoad()}catch(e){ssmsg(e.message,1)}};
@@ -492,7 +493,7 @@ function lcRow(c){
  const prog=el('input',{type:'checkbox',checked:!!c.programs});
  const pr=el('input',{value:c.profile||'',placeholder:'(the usual choice)',style:'max-width:240px'});pr.setAttribute('list','dl-profiles');
  row.append(name,fl,el('div',{className:'row',style:'align-items:center'},[el('button',{className:'b',textContent:'Add folder',type:'button',onclick:()=>addF('')}),el('button',{className:'b',textContent:'Add disk image',type:'button',title:'A hard-disk image with a game list (GAMELIST.TXT): its games are listed in place',onclick:()=>{const i=addF('');pickInto(i,'file','hd')}}),el('label',{style:'display:flex;gap:6px;align-items:center;margin:0'},[prog,document.createTextNode('Also list programs (.prg .app .tos .ttp)')]),el('label',{style:'display:flex;gap:6px;align-items:center;margin:0'},[document.createTextNode('Start with profile'),pr]),el('span',{style:'flex:1'}),el('button',{className:'b',textContent:'Remove category',type:'button',onclick:()=>row.remove()})]));
- row.get=()=>({name:name.value.trim(),folders:[...fl.querySelectorAll('input')].map(i=>i.value.trim()).filter(Boolean),programs:prog.checked,profile:pr.value.trim()});return row}
+ row.get=()=>({name:name.value.trim(),orig:c.name||'',folders:[...fl.querySelectorAll('input')].map(i=>i.value.trim()).filter(Boolean),programs:prog.checked,profile:pr.value.trim()});return row}
 $('#lcats').onclick=async()=>{try{const ps=await api('GET','/api/profiles');const dl=$('#dl-profiles');dl.innerHTML='';ps.forEach(p=>dl.append(el('option',{value:p.name})))}catch(e){}const r=$('#lcrows');r.innerHTML='';(LIB.categories.length?LIB.categories:[{name:'Games',folders:[],programs:false}]).forEach(c=>r.append(lcRow(c)));$('#lcmsg').textContent='';$('#lcatedit').style.display='block'};
 $('#lcadd').onclick=()=>$('#lcrows').append(lcRow({name:'',folders:[],programs:false}));
 $('#lccancel').onclick=()=>$('#lcatedit').style.display='none';

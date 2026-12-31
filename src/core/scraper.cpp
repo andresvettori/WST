@@ -7,6 +7,7 @@
 #include <ctime>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -329,9 +330,10 @@ bool Scraper::fetchMedia(const fs::path& d, const std::string& id, const ScrapeI
 }
 
 Scraper::Outcome Scraper::scrapeEntry(const LibEntry& e) {
-    const fs::path d = dir_ / "media" / e.id;
+    const std::string mid = libraryMediaId(e.title);
+    const fs::path d = dir_ / "media" / mid;
     ScrapeInfo info;
-    if (!this->info(e.id, info)) {                                                            // not looked up yet (or interrupted before the answer was saved)
+    if (!this->info(mid, info)) {                                                            // not looked up yet (or interrupted before the answer was saved)
         bool found = false;
         std::string file = e.files.empty() ? std::string() : e.files[0];
         std::string name;
@@ -365,7 +367,7 @@ Scraper::Outcome Scraper::scrapeEntry(const LibEntry& e) {
         for (const auto& m : info.medias) j["medias"].push_back({{"type", m.type}, {"region", m.region}, {"format", m.format}});
         writeFile(d / "info.json", j.dump(1, ' ', false, json::error_handler_t::replace));
     }
-    return fetchMedia(d, e.id, info) ? Outcome::Found : Outcome::Stopped;
+    return fetchMedia(d, mid, info) ? Outcome::Found : Outcome::Stopped;
 }
 
 ScrapeResult Scraper::run(const std::vector<LibEntry>& entries, const ScrapeOptions& opt, ScrapeProgress* prog, const std::atomic<bool>* cancel) {
@@ -374,7 +376,7 @@ ScrapeResult Scraper::run(const std::vector<LibEntry>& entries, const ScrapeOpti
     std::vector<const LibEntry*> todo;
     {
         std::lock_guard<std::mutex> lk(m_);
-        for (const auto& e : entries) { const auto it = state_.find(e.id); if (it == state_.end() || (it->second == 'm' && opt.retryMissing)) todo.push_back(&e); }
+        for (const auto& e : entries) { const auto it = state_.find(libraryMediaId(e.title)); if (it == state_.end() || (it->second == 'm' && opt.retryMissing)) todo.push_back(&e); }
     }
     const ScrapeSummary s0 = summary();
     if (prog) { prog->total = static_cast<unsigned>(entries.size()); prog->done = static_cast<unsigned>(entries.size() - todo.size()); prog->found = s0.done; prog->missing = s0.missing; prog->running = true; }
@@ -382,7 +384,7 @@ ScrapeResult Scraper::run(const std::vector<LibEntry>& entries, const ScrapeOpti
     for (const LibEntry* e : todo) {
         const Outcome o = scrapeEntry(*e);
         if (o == Outcome::Stopped) break;
-        { std::lock_guard<std::mutex> lk(m_); state_[e->id] = o == Outcome::Found ? 'd' : 'm'; }
+        { std::lock_guard<std::mutex> lk(m_); state_[libraryMediaId(e->title)] = o == Outcome::Found ? 'd' : 'm'; }
         if (prog) { ++prog->done; (o == Outcome::Found ? prog->found : prog->missing)++; }
         const auto now = std::chrono::steady_clock::now();
         if (now - last > std::chrono::seconds(2)) { save(); last = now; }
@@ -390,6 +392,58 @@ ScrapeResult Scraper::run(const std::vector<LibEntry>& entries, const ScrapeOpti
     save();
     if (prog) prog->running = false;
     return stop_;
+}
+
+unsigned Scraper::migrateLegacy(const std::vector<LibEntry>& entries, const std::vector<std::string>& categoryNames) {
+    // Before, a title's art lived in a folder named after category + title. After a category was renamed those folders were orphaned.
+    // Candidate old names: the current names, their word prefixes and their words ("Games PPERA" <- "Games").
+    std::vector<std::string> names;
+    auto addName = [&](const std::string& n) { if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n); };
+    for (const auto& c : categoryNames) {
+        addName(c);
+        for (std::size_t p = c.find(' '); p != std::string::npos; p = c.find(' ', p + 1)) { addName(c.substr(0, p)); }
+        for (std::size_t a = 0; a < c.size();) { const auto b = std::min(c.find(' ', a), c.size()); addName(c.substr(a, b - a)); a = b + 1; }
+    }
+    unsigned moved = 0;
+    std::error_code ec;
+    const fs::path media = dir_ / "media";
+    if (!fs::is_directory(media, ec)) return 0;
+    for (const auto& e : entries) {
+        const std::string now = libraryMediaId(e.title);
+        for (const std::string& n : names) {
+            const std::string old = libraryEntryId(n, e.title);
+            if (old == now) continue;
+            const fs::path from = media / old, to = media / now;
+            const bool hasDir = fs::is_directory(from, ec);
+            std::lock_guard<std::mutex> lk(m_);
+            const auto st = state_.find(old);
+            if (!hasDir && st == state_.end()) continue;
+            if (hasDir && !fs::exists(to, ec)) { fs::rename(from, to, ec); if (!ec) ++moved; }
+            else if (hasDir) fs::remove_all(from, ec);                       // the art is already there under the new name
+            if (st != state_.end()) { if (!state_.count(now)) state_[now] = st->second; state_.erase(old); }
+            break;
+        }
+    }
+    if (moved) save();
+    return moved;
+}
+
+ScrapeCleanup Scraper::cleanup(const std::vector<LibEntry>& entries) {
+    ScrapeCleanup out;
+    std::set<std::string> keep;
+    for (const auto& e : entries) keep.insert(libraryMediaId(e.title));
+    std::error_code ec;
+    const fs::path media = dir_ / "media";
+    if (fs::is_directory(media, ec))
+        for (const auto& d : fs::directory_iterator(media, ec)) {
+            if (!d.is_directory(ec) || keep.count(d.path().filename().string())) continue;
+            for (const auto& f : fs::recursive_directory_iterator(d.path(), ec)) if (f.is_regular_file(ec)) out.bytes += f.file_size(ec);
+            fs::remove_all(d.path(), ec);
+            ++out.folders;
+        }
+    std::lock_guard<std::mutex> lk(m_);
+    for (auto it = state_.begin(); it != state_.end();) { if (!keep.count(it->first)) { it = state_.erase(it); ++out.state; } else ++it; }
+    return out;
 }
 
 ScrapeResult Scraper::testAccount() {

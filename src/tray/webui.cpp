@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <sstream>
@@ -551,7 +552,8 @@ void WebUi::routes() {
         {
             std::lock_guard<std::mutex> l2(ssMutex_);
             ssEnsure();
-            for (const auto& e : lib_.entries) ents.push_back({{"id", e.id}, {"t", e.title}, {"c", e.category}, {"n", e.files.size()}, {"m", scraper_->hasCover(e.id) ? 1 : 0}});
+            if (!ssMigrated_) { std::vector<std::string> names; for (const auto& ct : lib_.categories) names.push_back(ct.name); scraper_->migrateLegacy(lib_.entries, names); ssMigrated_ = true; }
+            for (const auto& e : lib_.entries) ents.push_back({{"id", e.id}, {"t", e.title}, {"c", e.category}, {"n", e.files.size()}, {"m", scraper_->hasCover(libraryMediaId(e.title)) ? 1 : 0}});
         }
         reply(res, 200, {{"categories", cats}, {"entries", ents}, {"scanning", scanning_.load()}, {"complete", lib_.scanComplete}});
     });
@@ -575,10 +577,10 @@ void WebUi::routes() {
             std::lock_guard<std::mutex> l2(ssMutex_);
             ssEnsure();
             ScrapeInfo si;
-            if (scraper_->info(e.id, si)) {
+            if (scraper_->info(libraryMediaId(e.title), si)) {
                 out["info"] = {{"name", si.name}, {"synopsis", si.synopsis}, {"publisher", si.publisher}, {"developer", si.developer}, {"players", si.players}, {"year", si.year}, {"genres", si.genres}};
                 json shots = json::array();
-                for (const char* k : {"cover", "ss", "title"}) if (!scraper_->mediaFile(e.id, k).empty()) shots.push_back(k);
+                for (const char* k : {"cover", "ss", "title"}) if (!scraper_->mediaFile(libraryMediaId(e.title), k).empty()) shots.push_back(k);
                 out["images"] = shots;
             }
             return reply(res, 200, out);
@@ -590,6 +592,7 @@ void WebUi::routes() {
         const json b = json::parse(req.body, nullptr, false);
         if (!b.is_array()) return reply(res, 400, {{"error", "an array of categories is required"}});
         std::vector<LibCategory> cats;
+        std::map<std::string, std::string> renames;                          // old name -> new name (the editor sends "orig" for categories that already existed)
         for (const auto& c : b) {
             if (!c.is_object() || !c.contains("name") || !c["name"].is_string()) return reply(res, 400, {{"error", "every category needs a name"}});
             LibCategory cat; cat.name = c["name"].get<std::string>();
@@ -598,6 +601,7 @@ void WebUi::routes() {
             for (const auto& o : cats) if (o.name == cat.name) return reply(res, 400, {{"error", "duplicate category: " + cat.name}});
             if (c.contains("folders") && c["folders"].is_array()) for (const auto& f : c["folders"]) if (f.is_string() && !f.get<std::string>().empty()) cat.folders.push_back(f.get<std::string>());
             cat.programs = c.value("programs", false);
+            if (c.contains("orig") && c["orig"].is_string() && !c["orig"].get<std::string>().empty() && c["orig"].get<std::string>() != cat.name) renames[c["orig"].get<std::string>()] = cat.name;
             if (c.contains("profile") && c["profile"].is_string()) {
                 cat.profile = c["profile"].get<std::string>();
                 std::error_code pe;
@@ -609,6 +613,15 @@ void WebUi::routes() {
         std::lock_guard<std::mutex> lk(libMutex_);
         libEnsure();
         lib_.categories = std::move(cats);
+        for (auto& e : lib_.entries) {                                       // a renamed category keeps its titles (and their art: it is keyed by title)
+            const auto r = renames.find(e.category);
+            if (r == renames.end()) continue;
+            const bool oldStillThere = std::any_of(lib_.categories.begin(), lib_.categories.end(), [&](const LibCategory& c) { return c.name == e.category; });
+            if (oldStillThere) continue;
+            e.category = r->second;
+            e.id = libraryEntryId(e.category, e.title);
+        }
+        { std::lock_guard<std::mutex> l2(ssMutex_); ssMigrated_ = false; }
         lib_.entries.erase(std::remove_if(lib_.entries.begin(), lib_.entries.end(), [&](const LibEntry& e) {      // entries of a removed category go away
             return std::none_of(lib_.categories.begin(), lib_.categories.end(), [&](const LibCategory& c) { return c.name == e.category; }); }), lib_.entries.end());
         if (!librarySave(libFile(), lib_)) return reply(res, 500, {{"error", "cannot write library.json"}});
@@ -744,7 +757,14 @@ void WebUi::routes() {
         if (ssThread_.joinable()) ssThread_.join();
         std::vector<LibEntry> entries;
         { std::lock_guard<std::mutex> lk(libMutex_); libEnsure(); for (const auto& e : lib_.entries) if (category.empty() || e.category == category) entries.push_back(e); }
-        { std::lock_guard<std::mutex> lk(ssMutex_); ssEnsure(); }
+        {
+            std::lock_guard<std::mutex> lk(ssMutex_);
+            ssEnsure();
+            std::vector<std::string> names; std::vector<LibEntry> all;
+            { std::lock_guard<std::mutex> l3(libMutex_); for (const auto& ct : lib_.categories) names.push_back(ct.name); all = lib_.entries; }
+            scraper_->migrateLegacy(all, names);
+            ssMigrated_ = true;
+        }
         ssCancel_ = false;
         { std::lock_guard<std::mutex> l2(ssLastMutex_); ssLast_ = ScrapeResult{}; }
         ssThread_ = std::thread([this, entries = std::move(entries), retry] {
@@ -762,12 +782,24 @@ void WebUi::routes() {
         if (ssRunning_.load()) ssCancel_ = true;
         reply(res, 200, {{"ok", true}});
     });
-    svr_->Get("/api/library/media", [this, guard, ssEnsure](const httplib::Request& req, httplib::Response& res) {
+    svr_->Post("/api/scraper/cleanup", [this, guard, ssEnsure, libEnsure](const httplib::Request& req, httplib::Response& res) {   // removes art and records of titles that are not in the library any more
+        if (!guard(req, res)) return;
+        if (ssRunning_.load()) return reply(res, 409, {{"error", "Cancel the running lookup first."}});
+        std::vector<LibEntry> all;
+        { std::lock_guard<std::mutex> lk(libMutex_); libEnsure(); all = lib_.entries; }
+        std::lock_guard<std::mutex> lk(ssMutex_);
+        ssEnsure();
+        const ScrapeCleanup c = scraper_->cleanup(all);
+        reply(res, 200, {{"folders", c.folders}, {"records", c.state}, {"bytes", c.bytes}});
+    });
+    svr_->Get("/api/library/media", [this, guard, ssEnsure, libEnsure](const httplib::Request& req, httplib::Response& res) {
         if (!guard(req, res)) return;
         const std::string k = req.get_param_value("k");
         if (k != "cover" && k != "ss" && k != "title") return reply(res, 400, {{"error", "bad kind"}});
+        std::string mid;
+        { std::lock_guard<std::mutex> lk(libMutex_); libEnsure(); for (const auto& e : lib_.entries) if (e.id == req.get_param_value("id")) mid = libraryMediaId(e.title); }
         fs::path p;
-        { std::lock_guard<std::mutex> lk(ssMutex_); ssEnsure(); p = scraper_->mediaFile(req.get_param_value("id"), k); }
+        if (!mid.empty()) { std::lock_guard<std::mutex> lk(ssMutex_); ssEnsure(); p = scraper_->mediaFile(mid, k); }
         if (p.empty()) return reply(res, 404, {{"error", "no image"}});
         std::ifstream in(p, std::ios::binary);
         std::stringstream ss; ss << in.rdbuf();

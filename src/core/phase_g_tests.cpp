@@ -1097,7 +1097,7 @@ static int testScraper() {
         const ScrapeSummary sm = s.summary();
         ScrapeInfo i1;
         if (res.stop != ScrapeStop::None || sm.done != 2 || sm.missing != 1 || prog.done != 3 || prog.total != 3) { std::fprintf(stderr, "SCRAPER: run summary done=%u missing=%u stop=%d\n", sm.done, sm.missing, int(res.stop)); return 1; }
-        if (!s.info("aaaa", i1) || i1.publisher != "Ocean" || !s.hasCover("aaaa") || !s.hasCover("bbbb") || !s.mediaFile("aaaa", "ss").empty() || s.hasCover("cccc")) { std::fprintf(stderr, "SCRAPER: stored info / media\n"); return 1; }
+        if (!s.info(libraryMediaId(es[0].title), i1) || i1.publisher != "Ocean" || !s.hasCover(libraryMediaId(es[0].title)) || !s.hasCover(libraryMediaId(es[1].title)) || !s.mediaFile(libraryMediaId(es[0].title), "ss").empty() || s.hasCover(libraryMediaId(es[2].title))) { std::fprintf(stderr, "SCRAPER: stored info / media\n"); return 1; }
         if (sm.quota.used != static_cast<unsigned>(requests) || sm.quota.ko == 0) { std::fprintf(stderr, "SCRAPER: quota counters\n"); return 1; }
     }
     const int after = requests;
@@ -1107,6 +1107,21 @@ static int testScraper() {
         ScrapeOptions retry = opt; retry.retryMissing = true;
         s.run(es, retry, nullptr, nullptr);
         if (requests <= after) { std::fprintf(stderr, "SCRAPER: retryMissing did nothing\n"); return 1; }
+    }
+    {   // art fetched under the old category-based folder names is found again after the category was renamed, and unused art can be cleaned
+        const std::string now0 = libraryMediaId(es[0].title), old0 = libraryEntryId("Games", es[0].title);
+        std::string js; { std::ifstream in(dir / "scrape.json"); js.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()); }
+        fsx::rename(dir / "media" / now0, dir / "media" / old0, ec);
+        if (const auto p = js.find(now0); p != std::string::npos) js.replace(p, now0.size(), old0);
+        { std::ofstream o(dir / "scrape.json", std::ios::trunc); o << js; }
+        Scraper s(acct, dir, http, now);
+        if (s.hasCover(now0)) { std::fprintf(stderr, "SCRAPER: art should be orphaned before the migration\n"); return 1; }
+        if (s.migrateLegacy(es, {"Games PPERA"}) != 1 || !s.hasCover(now0) || s.summary().done != 2) { std::fprintf(stderr, "SCRAPER: legacy art not recovered\n"); return 1; }
+        const int before = requests;
+        s.run(es, opt, nullptr, nullptr);
+        if (requests != before) { std::fprintf(stderr, "SCRAPER: recovered titles were asked again\n"); return 1; }
+        const ScrapeCleanup cl = s.cleanup({es[0]});
+        if (cl.folders != 1 || cl.state != 2 || !s.hasCover(now0) || s.hasCover(libraryMediaId(es[1].title)) || cl.bytes == 0) { std::fprintf(stderr, "SCRAPER: cleanup (%u folders, %u records)\n", cl.folders, cl.state); return 1; }
     }
     fsx::remove_all(dir, ec);
     // the server refuses for the day: stop, remember it, ask nothing more until the next day, then finish
